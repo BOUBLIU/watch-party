@@ -69,8 +69,10 @@ class AddonService {
     }
     final body = utf8.decode(res.bodyBytes);
     if (body.trimLeft().startsWith('<')) {
-      throw Exception('ce lien mène à une page web, pas à un addon. '
-          'Copie le lien du bouton « Install » (stremio://…/manifest.json).');
+      throw Exception(
+        'ce lien mène à une page web, pas à un addon. '
+        'Copie le lien du bouton « Install » (stremio://…/manifest.json).',
+      );
     }
     return jsonDecode(body);
   }
@@ -121,22 +123,21 @@ class AddonService {
   /// n'empêchent pas d'afficher les résultats des autres.
   Future<StreamResults> streams(List<String> addonUrls, String type, String videoId) async {
     final errors = <String>[];
-    final lists = await Future.wait(addonUrls.map((url) async {
-      try {
-        final addon = await manifest(url);
-        if (!addon.supports('stream', type)) return <StreamSource>[];
-        final json = await _get('${addon.baseUrl}/stream/$type/${Uri.encodeComponent(videoId)}.json');
-        final list = json is Map ? json['streams'] : null;
-        if (list is! List) return <StreamSource>[];
-        return list
-            .map((s) => StreamSource.fromJson(addon.name, s))
-            .whereType<StreamSource>()
-            .toList();
-      } catch (e) {
-        errors.add('${normalize(url).split('/').skip(2).first} : $e');
-        return <StreamSource>[];
-      }
-    }));
+    final lists = await Future.wait(
+      addonUrls.map((url) async {
+        try {
+          final addon = await manifest(url);
+          if (!addon.supports('stream', type)) return <StreamSource>[];
+          final json = await _get('${addon.baseUrl}/stream/$type/${Uri.encodeComponent(videoId)}.json');
+          final list = json is Map ? json['streams'] : null;
+          if (list is! List) return <StreamSource>[];
+          return list.map((s) => StreamSource.fromJson(addon.name, s)).whereType<StreamSource>().toList();
+        } catch (e) {
+          errors.add('${normalize(url).split('/').skip(2).first} : $e');
+          return <StreamSource>[];
+        }
+      }),
+    );
     final all = lists.expand((l) => l).toList();
     // Les sources lisibles d'abord, dans l'ordre des addons.
     all.sort((a, b) => (b.playable ? 1 : 0) - (a.playable ? 1 : 0));
@@ -146,24 +147,30 @@ class AddonService {
   /// Sous-titres en ligne : addons installés + OpenSubtitles (gratuit, sans compte).
   Future<List<SubtitleSource>> subtitles(List<String> addonUrls, String type, String videoId) async {
     final urls = {...addonUrls.map(normalize), 'https://opensubtitles-v3.strem.io'};
-    final lists = await Future.wait(urls.map((url) async {
-      try {
-        final addon = await manifest(url);
-        if (!addon.resources.contains('subtitles')) return <SubtitleSource>[];
-        final json = await _get('${addon.baseUrl}/subtitles/$type/${Uri.encodeComponent(videoId)}.json');
-        final list = json is Map ? json['subtitles'] : null;
-        if (list is! List) return <SubtitleSource>[];
-        return [
-          for (final s in list)
-            if (s is Map && s['url'] is String)
-              SubtitleSource(url: s['url'] as String, lang: (s['lang'] ?? '?').toString(), addonName: addon.name),
-        ];
-      } catch (_) {
-        return <SubtitleSource>[];
-      }
-    }));
+    final lists = await Future.wait(
+      urls.map((url) async {
+        try {
+          final addon = await manifest(url);
+          if (!addon.resources.contains('subtitles')) return <SubtitleSource>[];
+          final json = await _get('${addon.baseUrl}/subtitles/$type/${Uri.encodeComponent(videoId)}.json');
+          final list = json is Map ? json['subtitles'] : null;
+          if (list is! List) return <SubtitleSource>[];
+          return [
+            for (final s in list)
+              if (s is Map && s['url'] is String)
+                SubtitleSource(url: s['url'] as String, lang: (s['lang'] ?? '?').toString(), addonName: addon.name),
+          ];
+        } catch (_) {
+          return <SubtitleSource>[];
+        }
+      }),
+    );
     final all = lists.expand((l) => l).toList();
-    int rank(String lang) => switch (lang) { 'fre' || 'fra' || 'fr' => 0, 'eng' || 'en' => 1, _ => 2 };
+    int rank(String lang) => switch (lang) {
+      'fre' || 'fra' || 'fr' => 0,
+      'eng' || 'en' => 1,
+      _ => 2,
+    };
     all.sort((a, b) => rank(a.lang).compareTo(rank(b.lang)));
     return all;
   }

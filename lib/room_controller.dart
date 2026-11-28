@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -17,22 +19,97 @@ enum RoomStatus { idle, connecting, connected, lost }
 class RoomController extends ChangeNotifier {
   RoomController(this.settings) {
     _subs.addAll([
-      player.stream.buffering.listen((b) => _client?.send({'type': 'status', 'buffering': b})),
+      player.stream.buffering.listen(_onBuffering),
       player.stream.error.listen(_onPlayerError),
       player.stream.playing.listen((_) => notifyListeners()),
+      player.stream.width.listen((_) => _fitTexture()),
+      player.stream.height.listen((_) => _fitTexture()),
     ]);
-    _syncTimer = Timer.periodic(const Duration(seconds: 1), (_) => _correctDrift());
+    unawaited(_tunePlayer());
+    _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _correctDrift());
   }
 
   final Settings settings;
   final addons = AddonService();
   late final Player player = Player(
-    configuration: const PlayerConfiguration(
+    configuration: PlayerConfiguration(
       title: 'Watch Party',
-      bufferSize: 128 * 1024 * 1024,
+      // Grosse mémoire tampon : une 4K en streaming dépasse souvent 60 Mb/s.
+      bufferSize: (Platform.isAndroid ? 256 : 768) * 1024 * 1024,
     ),
   );
   late final VideoController video = VideoController(player);
+
+  /// Réglages libmpv pour une lecture fluide en streaming, surtout en 4K.
+  Future<void> _tunePlayer() async {
+    final native = player.platform;
+    if (native is! NativePlayer) return;
+    final props = <String, String>{
+      // Lit loin à l'avance pour absorber les ralentissements réseau.
+      'cache': 'yes',
+      'demuxer-readahead-secs': '180',
+      'cache-secs': '180',
+      'demuxer-max-back-bytes': '${64 * 1024 * 1024}',
+      'network-timeout': '30',
+      // Avances rapides précises à l'image près (nécessaire pour la synchro).
+      'hr-seek': 'yes',
+      // Profil « rapide » : mise à l'échelle simple, pas d'analyse HDR image par image.
+      // Gain énorme en 4K (surtout HDR), différence de qualité imperceptible.
+      'scale': 'bilinear',
+      'dscale': 'bilinear',
+      'cscale': 'bilinear',
+      'dither': 'no',
+      'correct-downscaling': 'no',
+      'linear-downscaling': 'no',
+      'sigmoid-upscaling': 'no',
+      'deband': 'no',
+      'hdr-compute-peak': 'no',
+      'interpolation': 'no',
+      'framedrop': 'vo',
+    };
+    for (final e in props.entries) {
+      try {
+        await native.setProperty(e.key, e.value);
+      } catch (_) {}
+    }
+  }
+
+  /// Sur PC, rend la vidéo directement à la taille de l'écran : une 4K affichée
+  /// sur un écran 1080p n'a pas besoin d'une texture 4K (4× moins de travail).
+  Future<void> _fitTexture() async {
+    if (!Platform.isWindows) return;
+    final w = player.state.width, h = player.state.height;
+    if (w == null || h == null || w == 0 || h == 0) return;
+    final displays = PlatformDispatcher.instance.displays;
+    if (displays.isEmpty) return;
+    final screen = displays.map((d) => d.size).reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
+    final scale = math.min(1.0, math.min(screen.width / w, screen.height / h));
+    try {
+      await video.setSize(width: (w * scale).round(), height: (h * scale).round());
+    } catch (_) {}
+  }
+
+  Timer? _bufferingDebounce;
+  bool _reportedBuffering = false;
+
+  /// Signale au salon qu'on charge (après 0,7 s, pour ignorer les micro-coupures),
+  /// afin qu'il mette tout le monde en pause le temps de rattraper.
+  void _onBuffering(bool buffering) {
+    _bufferingDebounce?.cancel();
+    if (buffering) {
+      _bufferingDebounce = Timer(const Duration(milliseconds: 700), () {
+        if (player.state.buffering && watching && current != null) _reportBuffering(true);
+      });
+    } else {
+      _reportBuffering(false);
+    }
+  }
+
+  void _reportBuffering(bool value) {
+    if (_reportedBuffering == value) return;
+    _reportedBuffering = value;
+    _client?.send({'type': 'status', 'buffering': value});
+  }
 
   final _subs = <StreamSubscription>[];
   Timer? _syncTimer;
@@ -99,7 +176,8 @@ class RoomController extends ChangeNotifier {
       await _connect('127.0.0.1', server.port!, server.code, isHost: true);
     } on SocketException catch (e) {
       await leave();
-      error = 'Impossible d\'ouvrir le port ${settings.port} (${e.osError?.message ?? e.message}). '
+      error =
+          'Impossible d\'ouvrir le port ${settings.port} (${e.osError?.message ?? e.message}). '
           'Change de port dans les réglages.';
       notifyListeners();
     } catch (e) {
@@ -171,14 +249,17 @@ class RoomController extends ChangeNotifier {
     _lastCode = code;
     error = null;
     _loadedVersion = -1;
+    _reportedBuffering = false;
     _msgSub = client.messages.listen(_onMessage);
-    unawaited(client.done.then((_) {
-      if (_client == client) {
-        _client = null;
-        error = 'Connexion au salon perdue.';
-        _setStatus(RoomStatus.lost);
-      }
-    }));
+    unawaited(
+      client.done.then((_) {
+        if (_client == client) {
+          _client = null;
+          error = 'Connexion au salon perdue.';
+          _setStatus(RoomStatus.lost);
+        }
+      }),
+    );
     _setStatus(RoomStatus.connected);
   }
 
@@ -283,12 +364,29 @@ class RoomController extends ChangeNotifier {
       return;
     }
     if (_opening || !watching) return;
-    final expected = _expected();
-    if ((_localPosition - expected).abs() > 1.0) {
-      await player.seek(_dur(expected));
+    // Départ programmé (« tout le monde démarre dans 0,4 s ») : on se cale à
+    // l'arrêt sur la bonne image, puis on lance pile au bon moment.
+    final startIn = remote.updatedAt - _client!.serverNow();
+    if (remote.playing && startIn > 0) {
+      if (player.state.playing) await player.pause();
+      if ((_localPosition - remote.position).abs() > 0.1) await _syncSeek(remote.position);
+      _scheduledStart?.cancel();
+      final version = remote.version, at = remote.updatedAt;
+      _scheduledStart = Timer(Duration(milliseconds: startIn), () {
+        if (remote.version == version && remote.updatedAt == at && remote.playing && watching) {
+          _settleUntil = DateTime.now().add(const Duration(milliseconds: 800));
+          unawaited(player.play());
+        }
+      });
+      return;
     }
+    final expected = _expected();
     if (remote.playing && !player.state.playing) await player.play();
     if (!remote.playing && player.state.playing) await player.pause();
+    // Une action (avance, pause…) vient d'arriver : on se cale tout de suite.
+    if ((_localPosition - expected).abs() > (remote.playing ? 0.5 : 0.15)) {
+      await _syncSeek(remote.playing ? expected + 0.1 : expected);
+    }
   }
 
   Future<void> _openRemote(MediaInfo media, {bool keepSource = false}) async {
@@ -302,13 +400,14 @@ class RoomController extends ChangeNotifier {
     try {
       final start = _expected();
       await player.open(
-        Media(_urlFor(media),
-            httpHeaders: usingRelay ? null : media.httpHeaders, start: start > 1 ? _dur(start) : null),
+        Media(
+          _urlFor(media),
+          httpHeaders: usingRelay ? null : media.httpHeaders,
+          start: start > 1 ? _dur(start) : null,
+        ),
         play: false,
       );
-      await player.stream.duration
-          .firstWhere((d) => d > Duration.zero)
-          .timeout(const Duration(seconds: 60));
+      await player.stream.duration.firstWhere((d) => d > Duration.zero).timeout(const Duration(seconds: 60));
     } catch (_) {
       // Délai dépassé : on continue, la correction de dérive prendra le relais.
     } finally {
@@ -340,6 +439,7 @@ class RoomController extends ChangeNotifier {
 
   void setWatching(bool value) {
     watching = value;
+    if (!value) _reportBuffering(false);
     if (value) {
       unawaited(_applyRemote());
     } else {
@@ -351,7 +451,8 @@ class RoomController extends ChangeNotifier {
     if (inRoom && current != null) {
       final playing = !remote.playing;
       _sendTransport(playing ? 'play' : 'pause', _localPosition, playing: playing);
-      playing ? await player.play() : await player.pause();
+      // La lecture démarre au moment programmé, en même temps que les autres.
+      playing ? await _applyRemote() : await player.pause();
     } else {
       await player.playOrPause();
     }
@@ -379,42 +480,84 @@ class RoomController extends ChangeNotifier {
       media: remote.media,
       playing: playing,
       position: position,
-      updatedAt: _client!.serverNow(),
+      updatedAt: _client!.serverNow() + (type == 'play' ? SyncServer.resumeLeadMs : 0),
       version: remote.version,
       by: myName,
     );
     notifyListeners();
   }
 
-  /// Toutes les secondes : rattrape doucement (vitesse ±5 %) les petits écarts,
-  /// et saute directement à la bonne position pour les gros.
+  Timer? _scheduledStart;
+
+  /// Écart lissé (moyenne glissante) pour ne pas réagir au bruit de mesure.
+  double? _driftEma;
+
+  /// Après une avance rapide, on laisse le lecteur se stabiliser avant de mesurer.
+  DateTime _settleUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Toutes les 0,5 s : corrige l'écart avec le salon.
+  /// - écart < 40 ms : rien ;
+  /// - jusqu'à 1,5 s : ajuste la vitesse proportionnellement (au plus ±5 %),
+  ///   ce qui rattrape sans coupure ni saut visible ;
+  /// - au-delà : saut direct à la bonne position.
   Future<void> _correctDrift() async {
     if (!inRoom || !watching || _opening || current == null || remote.media == null) return;
     if (remote.version != _loadedVersion) return;
     if (player.state.buffering || player.state.duration == Duration.zero) {
+      _driftEma = null;
       if (player.state.rate != 1.0) await player.setRate(1.0);
       return;
     }
     final expected = _expected();
     final d = player.state.duration.inMilliseconds / 1000.0;
     if (d > 0 && expected >= d - 1) return; // fin du film
-    drift = _localPosition - expected;
+    if (remote.updatedAt > _client!.serverNow()) return; // départ programmé en cours
+
     if (remote.playing != player.state.playing) {
       remote.playing ? await player.play() : await player.pause();
     }
+    if (DateTime.now().isBefore(_settleUntil)) return;
+
+    final raw = _localPosition - expected;
+
     if (!remote.playing) {
-      if (drift.abs() > 0.5) await player.seek(_dur(expected));
+      _driftEma = null;
+      drift = raw;
+      if (raw.abs() > 0.25) await _syncSeek(expected);
       if (player.state.rate != 1.0) await player.setRate(1.0);
-    } else if (drift.abs() > 2.5) {
-      await player.setRate(1.0);
-      await player.seek(_dur(expected + 0.2));
-    } else if (drift.abs() > 0.3) {
-      final rate = drift > 0 ? 0.95 : 1.05;
-      if (player.state.rate != rate) await player.setRate(rate);
-    } else if (player.state.rate != 1.0) {
-      await player.setRate(1.0);
+      notifyListeners();
+      return;
     }
+
+    if (raw.abs() > 1.5) {
+      drift = raw;
+      // Petite avance pour compenser le temps que prend le saut lui-même.
+      await _syncSeek(expected + 0.15);
+      notifyListeners();
+      return;
+    }
+
+    final ema = _driftEma == null ? raw : _driftEma! * 0.6 + raw * 0.4;
+    _driftEma = ema;
+    drift = ema;
+
+    double rate;
+    if (ema.abs() < 0.04) {
+      rate = 1.0;
+    } else {
+      // Rattrape l'écart en ~4 s, vitesse bornée à ±5 %.
+      rate = (1.0 - ema / 4.0).clamp(0.95, 1.05);
+      rate = (rate * 200).round() / 200; // pas de 0,5 % : évite des changements incessants
+    }
+    if ((player.state.rate - rate).abs() > 0.001) await player.setRate(rate);
     notifyListeners();
+  }
+
+  Future<void> _syncSeek(double seconds) async {
+    _driftEma = null;
+    if (player.state.rate != 1.0) await player.setRate(1.0);
+    await player.seek(_dur(seconds < 0 ? 0 : seconds));
+    _settleUntil = DateTime.now().add(const Duration(milliseconds: 1500));
   }
 
   static Duration _dur(double seconds) => Duration(milliseconds: (seconds * 1000).round());
@@ -454,6 +597,8 @@ class RoomController extends ChangeNotifier {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _scheduledStart?.cancel();
+    _bufferingDebounce?.cancel();
     for (final s in _subs) {
       s.cancel();
     }

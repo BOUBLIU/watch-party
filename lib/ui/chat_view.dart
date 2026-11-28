@@ -52,75 +52,89 @@ class _ChatViewState extends State<ChatView> {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             room.markChatRead();
             if (_scroll.hasClients) {
-              _scroll.animateTo(_scroll.position.maxScrollExtent,
-                  duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+              _scroll.animateTo(
+                _scroll.position.maxScrollExtent,
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+              );
             }
           });
         }
-        return Column(children: [
-          if (!widget.compact)
-            const ListTile(leading: Icon(Icons.chat_bubble_outline), title: Text('Discussion')),
-          Expanded(
-            child: ListView.builder(
-              controller: _scroll,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              itemCount: room.chat.length,
-              itemBuilder: (context, i) {
-                final m = room.chat[i];
-                if (m.system) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Text(m.text,
+        return Column(
+          children: [
+            if (!widget.compact) const ListTile(leading: Icon(Icons.chat_bubble_outline), title: Text('Discussion')),
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                itemCount: room.chat.length,
+                itemBuilder: (context, i) {
+                  final m = room.chat[i];
+                  if (m.system) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        m.text,
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  );
-                }
-                final mine = m.from == room.myName;
-                return Align(
-                  alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    decoration: BoxDecoration(
-                      color: mine ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(14),
+                        style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                      ),
+                    );
+                  }
+                  final mine = m.from == room.myName;
+                  return Align(
+                    alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      decoration: BoxDecoration(
+                        color: mine ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!mine) Text(m.from, style: theme.textTheme.labelSmall),
+                          Text(m.text),
+                        ],
+                      ),
                     ),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      if (!mine) Text(m.from, style: theme.textTheme.labelSmall),
-                      Text(m.text),
-                    ]),
-                  ),
-                );
-              },
-            ),
-          ),
-          SizedBox(
-            height: 40,
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              for (final e in emojis)
-                IconButton(
-                  onPressed: () => room.sendReaction(e),
-                  icon: Text(e, style: const TextStyle(fontSize: 20)),
-                  padding: EdgeInsets.zero,
-                ),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  decoration: const InputDecoration(hintText: 'Message…', isDense: true),
-                  onSubmitted: (_) => _send(),
-                  textInputAction: TextInputAction.send,
-                ),
+                  );
+                },
               ),
-              IconButton(onPressed: _send, icon: const Icon(Icons.send)),
-            ]),
-          ),
-        ]);
+            ),
+            SizedBox(
+              height: 40,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final e in emojis)
+                    IconButton(
+                      onPressed: () => room.sendReaction(e),
+                      icon: Text(e, style: const TextStyle(fontSize: 20)),
+                      padding: EdgeInsets.zero,
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      decoration: const InputDecoration(hintText: 'Message…', isDense: true),
+                      onSubmitted: (_) => _send(),
+                      textInputAction: TextInputAction.send,
+                    ),
+                  ),
+                  IconButton(onPressed: _send, icon: const Icon(Icons.send)),
+                ],
+              ),
+            ),
+          ],
+        );
       },
     );
   }

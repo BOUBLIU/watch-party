@@ -16,8 +16,9 @@ class DetailPage extends StatefulWidget {
 }
 
 class _DetailPageState extends State<DetailPage> {
-  late final Future<MetaItem?> _meta =
-      widget.room.addons.meta(widget.item.type, widget.item.id).catchError((_) => widget.item);
+  late final Future<MetaItem?> _meta = widget.room.addons
+      .meta(widget.item.type, widget.item.id)
+      .catchError((_) => widget.item);
   int? _season;
 
   @override
@@ -42,46 +43,62 @@ class _DetailPageState extends State<DetailPage> {
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (meta.poster != null)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.network(meta.poster!, width: 140, fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox(width: 140)),
-                  ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(meta.name, style: theme.textTheme.headlineSmall),
-                    const SizedBox(height: 6),
-                    Text([
-                      if (meta.releaseInfo != null) meta.releaseInfo!,
-                      if (meta.imdbRating != null) '★ ${meta.imdbRating}',
-                      ...meta.genres.take(3),
-                    ].join(' · ')),
-                    const SizedBox(height: 12),
-                    if (meta.description != null) Text(meta.description!),
-                    const SizedBox(height: 16),
-                    if (!isSeries)
-                      FilledButton.icon(
-                        onPressed: () => _pickSource(meta, meta.id, meta.name),
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(widget.room.inRoom ? 'Lancer pour le salon' : 'Choisir une source'),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (meta.poster != null)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.network(
+                        meta.poster!,
+                        width: 140,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(width: 140),
                       ),
-                  ]),
-                ),
-              ]),
+                    ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(meta.name, style: theme.textTheme.headlineSmall),
+                        const SizedBox(height: 6),
+                        Text(
+                          [
+                            if (meta.releaseInfo != null) meta.releaseInfo!,
+                            if (meta.imdbRating != null) '★ ${meta.imdbRating}',
+                            ...meta.genres.take(3),
+                          ].join(' · '),
+                        ),
+                        const SizedBox(height: 12),
+                        if (meta.description != null) Text(meta.description!),
+                        const SizedBox(height: 16),
+                        if (!isSeries)
+                          FilledButton.icon(
+                            onPressed: () => _pickSource(meta, meta.id, meta.name),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(widget.room.inRoom ? 'Lancer pour le salon' : 'Choisir une source'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
               if (isSeries) ...[
                 const SizedBox(height: 24),
                 if (seasons.isNotEmpty)
-                  Wrap(spacing: 8, runSpacing: 8, children: [
-                    for (final s in seasons)
-                      ChoiceChip(
-                        label: Text(s == 0 ? 'Bonus' : 'Saison $s'),
-                        selected: s == _season,
-                        onSelected: (_) => setState(() => _season = s),
-                      ),
-                  ]),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final s in seasons)
+                        ChoiceChip(
+                          label: Text(s == 0 ? 'Bonus' : 'Saison $s'),
+                          selected: s == _season,
+                          onSelected: (_) => setState(() => _season = s),
+                        ),
+                    ],
+                  ),
                 const SizedBox(height: 8),
                 for (final ep in episodes)
                   ListTile(
@@ -89,8 +106,12 @@ class _DetailPageState extends State<DetailPage> {
                         ? CircleAvatar(child: Text('${ep.episode}'))
                         : ClipRRect(
                             borderRadius: BorderRadius.circular(6),
-                            child: Image.network(ep.thumbnail!, width: 96, fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => CircleAvatar(child: Text('${ep.episode}'))),
+                            child: Image.network(
+                              ep.thumbnail!,
+                              width: 96,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => CircleAvatar(child: Text('${ep.episode}')),
+                            ),
                           ),
                     title: Text('${ep.episode}. ${ep.title ?? 'Épisode ${ep.episode}'}'),
                     subtitle: ep.overview == null
@@ -111,9 +132,11 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   void _pickSource(MetaItem meta, String videoId, String title) {
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => SourcesPage(room: widget.room, meta: meta, videoId: videoId, title: title),
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SourcesPage(room: widget.room, meta: meta, videoId: videoId, title: title),
+      ),
+    );
   }
 }
 
@@ -130,8 +153,11 @@ class SourcesPage extends StatefulWidget {
 }
 
 class _SourcesPageState extends State<SourcesPage> {
-  late final Future<StreamResults> _results =
-      widget.room.addons.streams(widget.room.settings.addons, widget.meta.type, widget.videoId);
+  late final Future<StreamResults> _results = widget.room.addons.streams(
+    widget.room.settings.addons,
+    widget.meta.type,
+    widget.videoId,
+  );
   String _filter = '';
 
   Future<void> _launch(StreamSource s) async {
@@ -170,11 +196,10 @@ class _SourcesPageState extends State<SourcesPage> {
               builder: (context, snap) {
                 if (snap.connectionState != ConnectionState.done) {
                   return const Center(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      CircularProgressIndicator(),
-                      SizedBox(height: 12),
-                      Text('Recherche des sources…'),
-                    ]),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Recherche des sources…')],
+                    ),
                   );
                 }
                 final res = snap.data!;
@@ -182,51 +207,52 @@ class _SourcesPageState extends State<SourcesPage> {
                 final list = res.streams
                     .where((s) => f.isEmpty || '${s.name} ${s.description}'.toLowerCase().contains(f))
                     .toList();
-                return Column(children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.filter_list),
-                        hintText: 'Filtrer (1080p, 4K, FRENCH, MULTI…)',
-                        isDense: true,
-                      ),
-                      onChanged: (v) => setState(() => _filter = v),
-                    ),
-                  ),
-                  for (final e in res.errors)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(Icons.warning_amber, color: theme.colorScheme.error),
-                      title: Text('Addon en erreur — $e'),
-                    ),
-                  if (list.isEmpty)
-                    const Expanded(child: Center(child: Text('Aucune source trouvée.'))),
-                  if (list.isNotEmpty)
-                    Expanded(
-                      child: ListView.separated(
-                        itemCount: list.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (context, i) {
-                          final s = list[i];
-                          return ListTile(
-                            enabled: s.playable,
-                            leading: Icon(s.playable ? Icons.play_circle_outline : Icons.block),
-                            title: Text(s.name.replaceAll('\n', ' ')),
-                            subtitle: Text(
-                              s.playable
-                                  ? s.description
-                                  : '${s.description}\nTorrent brut : non lisible directement. Utilise l\'addon TorBox.',
-                              maxLines: 4,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            isThreeLine: true,
-                            onTap: s.playable ? () => _launch(s) : null,
-                          );
-                        },
+                return Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: TextField(
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.filter_list),
+                          hintText: 'Filtrer (1080p, 4K, FRENCH, MULTI…)',
+                          isDense: true,
+                        ),
+                        onChanged: (v) => setState(() => _filter = v),
                       ),
                     ),
-                ]);
+                    for (final e in res.errors)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(Icons.warning_amber, color: theme.colorScheme.error),
+                        title: Text('Addon en erreur — $e'),
+                      ),
+                    if (list.isEmpty) const Expanded(child: Center(child: Text('Aucune source trouvée.'))),
+                    if (list.isNotEmpty)
+                      Expanded(
+                        child: ListView.separated(
+                          itemCount: list.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, i) {
+                            final s = list[i];
+                            return ListTile(
+                              enabled: s.playable,
+                              leading: Icon(s.playable ? Icons.play_circle_outline : Icons.block),
+                              title: Text(s.name.replaceAll('\n', ' ')),
+                              subtitle: Text(
+                                s.playable
+                                    ? s.description
+                                    : '${s.description}\nTorrent brut : non lisible directement. Utilise l\'addon TorBox.',
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              isThreeLine: true,
+                              onTap: s.playable ? () => _launch(s) : null,
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                );
               },
             ),
     );

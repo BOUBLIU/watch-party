@@ -31,14 +31,14 @@ class MediaInfo {
   final Map<String, String>? httpHeaders;
 
   Map<String, dynamic> toJson() => {
-        'title': title,
-        'url': url,
-        if (poster != null) 'poster': poster,
-        if (metaType != null) 'metaType': metaType,
-        if (metaId != null) 'metaId': metaId,
-        if (videoId != null) 'videoId': videoId,
-        if (httpHeaders != null) 'httpHeaders': httpHeaders,
-      };
+    'title': title,
+    'url': url,
+    if (poster != null) 'poster': poster,
+    if (metaType != null) 'metaType': metaType,
+    if (metaId != null) 'metaId': metaId,
+    if (videoId != null) 'videoId': videoId,
+    if (httpHeaders != null) 'httpHeaders': httpHeaders,
+  };
 
   static MediaInfo? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -52,9 +52,7 @@ class MediaInfo {
       metaType: json['metaType'] as String?,
       metaId: json['metaId'] as String?,
       videoId: json['videoId'] as String?,
-      httpHeaders: headers is Map
-          ? headers.map((k, v) => MapEntry(k.toString(), v.toString()))
-          : null,
+      httpHeaders: headers is Map ? headers.map((k, v) => MapEntry(k.toString(), v.toString())) : null,
     );
   }
 }
@@ -71,6 +69,7 @@ class PlaybackState {
     this.updatedAt = 0,
     this.version = 0,
     this.by,
+    this.waitingFor,
   });
 
   final MediaInfo? media;
@@ -88,6 +87,9 @@ class PlaybackState {
   /// Nom de la personne à l'origine du dernier changement.
   final String? by;
 
+  /// Pause automatique : le salon attend que cette personne ait fini de charger.
+  final String? waitingFor;
+
   double positionAt(int serverNowMs) {
     if (!playing) return position;
     final elapsed = (serverNowMs - updatedAt) / 1000.0;
@@ -95,13 +97,14 @@ class PlaybackState {
   }
 
   Map<String, dynamic> toJson() => {
-        'media': media?.toJson(),
-        'playing': playing,
-        'position': position,
-        'updatedAt': updatedAt,
-        'version': version,
-        if (by != null) 'by': by,
-      };
+    'media': media?.toJson(),
+    'playing': playing,
+    'position': position,
+    'updatedAt': updatedAt,
+    'version': version,
+    if (by != null) 'by': by,
+    if (waitingFor != null) 'waitingFor': waitingFor,
+  };
 
   static PlaybackState fromJson(Object? json) {
     if (json is! Map) return PlaybackState();
@@ -112,6 +115,7 @@ class PlaybackState {
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
       version: (json['version'] as num?)?.toInt() ?? 0,
       by: json['by'] as String?,
+      waitingFor: json['waitingFor'] as String?,
     );
   }
 }
@@ -123,15 +127,14 @@ class Member {
   final bool buffering;
   final bool host;
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'buffering': buffering, 'host': host};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'buffering': buffering, 'host': host};
 
   static Member fromJson(Map json) => Member(
-        id: json['id'].toString(),
-        name: (json['name'] as String?) ?? '?',
-        buffering: json['buffering'] == true,
-        host: json['host'] == true,
-      );
+    id: json['id'].toString(),
+    name: (json['name'] as String?) ?? '?',
+    buffering: json['buffering'] == true,
+    host: json['host'] == true,
+  );
 }
 
 class ChatMessage {
@@ -144,11 +147,11 @@ class ChatMessage {
   Map<String, dynamic> toJson() => {'from': from, 'text': text, 'at': at, 'system': system};
 
   static ChatMessage fromJson(Map json) => ChatMessage(
-        from: (json['from'] as String?) ?? '?',
-        text: (json['text'] as String?) ?? '',
-        at: (json['at'] as num?)?.toInt() ?? 0,
-        system: json['system'] == true,
-      );
+    from: (json['from'] as String?) ?? '?',
+    text: (json['text'] as String?) ?? '',
+    at: (json['at'] as num?)?.toInt() ?? 0,
+    system: json['system'] == true,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -195,25 +198,15 @@ class MetaItem {
       description: json['description'] as String?,
       releaseInfo: json['releaseInfo']?.toString(),
       imdbRating: json['imdbRating']?.toString(),
-      genres: (json['genres'] as List?)?.map((e) => e.toString()).toList() ??
-          const [],
-      videos: videos is List
-          ? videos.map(MetaVideo.fromJson).whereType<MetaVideo>().toList()
-          : const [],
+      genres: (json['genres'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      videos: videos is List ? videos.map(MetaVideo.fromJson).whereType<MetaVideo>().toList() : const [],
     );
   }
 }
 
 /// Épisode d'une série.
 class MetaVideo {
-  MetaVideo({
-    required this.id,
-    required this.season,
-    required this.episode,
-    this.title,
-    this.thumbnail,
-    this.overview,
-  });
+  MetaVideo({required this.id, required this.season, required this.episode, this.title, this.thumbnail, this.overview});
 
   final String id;
   final int season;
@@ -227,9 +220,7 @@ class MetaVideo {
     return MetaVideo(
       id: json['id'].toString(),
       season: (json['season'] as num?)?.toInt() ?? 0,
-      episode: (json['episode'] as num?)?.toInt() ??
-          (json['number'] as num?)?.toInt() ??
-          0,
+      episode: (json['episode'] as num?)?.toInt() ?? (json['number'] as num?)?.toInt() ?? 0,
       title: (json['name'] ?? json['title'])?.toString(),
       thumbnail: json['thumbnail'] as String?,
       overview: (json['overview'] ?? json['description'])?.toString(),
@@ -269,15 +260,13 @@ class StreamSource {
     if (hints is Map) {
       final proxy = hints['proxyHeaders'];
       if (proxy is Map && proxy['request'] is Map) {
-        headers = (proxy['request'] as Map)
-            .map((k, v) => MapEntry(k.toString(), v.toString()));
+        headers = (proxy['request'] as Map).map((k, v) => MapEntry(k.toString(), v.toString()));
       }
     }
     return StreamSource(
       addonName: addonName,
       name: (json['name'] ?? addonName).toString(),
-      description:
-          (json['description'] ?? json['title'] ?? '').toString().trim(),
+      description: (json['description'] ?? json['title'] ?? '').toString().trim(),
       url: url is String && url.startsWith('http') ? url : null,
       infoHash: infoHash?.toString(),
       httpHeaders: headers,

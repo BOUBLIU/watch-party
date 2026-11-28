@@ -85,24 +85,30 @@ class _SettingsTabState extends State<SettingsTab> {
               ),
             ),
           ),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              controller: _addon,
-              decoration: InputDecoration(
-                labelText: 'URL du manifeste',
-                hintText: 'https://…/manifest.json',
-                errorText: _addonError,
-                errorMaxLines: 3,
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _addon,
+                decoration: InputDecoration(
+                  labelText: 'URL du manifeste',
+                  hintText: 'https://…/manifest.json',
+                  errorText: _addonError,
+                  errorMaxLines: 3,
+                ),
+                onSubmitted: (_) => _addAddon(),
               ),
-              onSubmitted: (_) => _addAddon(),
             ),
-          ),
-          const SizedBox(width: 8),
-          _adding
-              ? const SizedBox(width: 40, height: 40, child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()))
-              : FilledButton(onPressed: _addAddon, child: const Text('Ajouter')),
-        ]),
+            const SizedBox(width: 8),
+            _adding
+                ? const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()),
+                  )
+                : FilledButton(onPressed: _addAddon, child: const Text('Ajouter')),
+          ],
+        ),
         const SizedBox(height: 24),
         Text('Réseau', style: theme.textTheme.titleMedium),
         const SizedBox(height: 12),
@@ -119,8 +125,10 @@ class _SettingsTabState extends State<SettingsTab> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Invité : lire via le PC de l\'hôte'),
-          subtitle: const Text('À activer si le lien TorBox direct ne se lance pas chez toi. '
-              'Utilise la connexion montante de l\'hôte. (Bascule aussi automatiquement en cas d\'erreur.)'),
+          subtitle: const Text(
+            'À activer si le lien TorBox direct ne se lance pas chez toi. '
+            'Utilise la connexion montante de l\'hôte. (Bascule aussi automatiquement en cas d\'erreur.)',
+          ),
           value: settings.preferRelay,
           onChanged: (v) => setState(() => widget.room.setRelay(v)),
         ),

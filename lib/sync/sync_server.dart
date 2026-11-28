@@ -22,6 +22,16 @@ class SyncServer {
   int _nextId = 1;
   HttpClient? _relayClient;
 
+  /// Vrai quand le serveur a mis la lecture en pause parce que quelqu'un charge.
+  bool _autoPaused = false;
+  Timer? _waitTimer;
+
+  /// Durée maximale d'attente d'une personne qui charge, avant de reprendre sans elle.
+  static const maxWait = Duration(seconds: 20);
+
+  /// Petit délai avant la reprise, pour que l'ordre arrive partout avant de démarrer.
+  static const resumeLeadMs = 400;
+
   int? get port => _http?.port;
   bool get running => _http != null;
   PlaybackState get state => _state;
@@ -42,6 +52,7 @@ class SyncServer {
   }
 
   Future<void> stop() async {
+    _waitTimer?.cancel();
     for (final c in List.of(_clients)) {
       await c.socket.close(WebSocketStatus.goingAway, 'Salon fermé');
     }
@@ -111,7 +122,69 @@ class SyncServer {
     if (client.name != null) {
       _system('${client.name} est parti·e');
       _broadcastMembers();
+      _maybeResume();
     }
+  }
+
+  // ------------------------------------------------- Attente automatique
+
+  /// Quelqu'un charge pendant la lecture : tout le monde se met en pause
+  /// au même endroit, pour ne pas creuser l'écart.
+  void _waitFor(_Client c) {
+    if (!_state.playing || _state.media == null) return;
+    final t = now();
+    _autoPaused = true;
+    _state = PlaybackState(
+      media: _state.media,
+      playing: false,
+      position: _state.positionAt(t),
+      updatedAt: t,
+      version: _state.version,
+      by: _state.by,
+      waitingFor: c.name,
+    );
+    _waitTimer?.cancel();
+    _waitTimer = Timer(maxWait, () => _resume());
+    _broadcastState();
+  }
+
+  void _maybeResume() {
+    if (!_autoPaused) return;
+    final stillLoading = _clients.where((c) => c.name != null && c.buffering).toList();
+    if (stillLoading.isEmpty) {
+      _resume();
+    } else if (_state.waitingFor != stillLoading.first.name) {
+      _state = PlaybackState(
+        media: _state.media,
+        playing: false,
+        position: _state.position,
+        updatedAt: _state.updatedAt,
+        version: _state.version,
+        by: _state.by,
+        waitingFor: stillLoading.first.name,
+      );
+      _broadcastState();
+    }
+  }
+
+  void _resume() {
+    _waitTimer?.cancel();
+    if (!_autoPaused) return;
+    _autoPaused = false;
+    _state = PlaybackState(
+      media: _state.media,
+      playing: true,
+      position: _state.position,
+      updatedAt: now() + resumeLeadMs,
+      version: _state.version,
+      by: _state.by,
+    );
+    _broadcastState();
+  }
+
+  void _cancelWait() {
+    _autoPaused = false;
+    _waitTimer?.cancel();
   }
 
   void _onMessage(_Client c, Map msg) {
@@ -141,6 +214,7 @@ class SyncServer {
       case 'load':
         final media = MediaInfo.fromJson(msg['media']);
         if (media == null) return;
+        _cancelWait();
         _state = PlaybackState(
           media: media,
           playing: false,
@@ -156,13 +230,18 @@ class SyncServer {
       case 'seek':
         if (_state.media == null) return;
         final pos = (msg['position'] as num?)?.toDouble() ?? _state.positionAt(now());
+        // Une action manuelle (lecture/pause) remplace l'attente automatique ;
+        // une avance rapide pendant l'attente la conserve.
+        if (type != 'seek') _cancelWait();
         _state = PlaybackState(
           media: _state.media,
           playing: type == 'play' ? true : (type == 'pause' ? false : _state.playing),
           position: pos < 0 ? 0 : pos,
-          updatedAt: now(),
+          // Démarrage programmé un peu plus tard, pour que tout le monde parte ensemble.
+          updatedAt: now() + (type == 'play' ? resumeLeadMs : 0),
           version: _state.version,
           by: c.name,
+          waitingFor: _autoPaused ? _state.waitingFor : null,
         );
         _broadcastState();
       case 'status':
@@ -170,12 +249,12 @@ class SyncServer {
         if (buffering != c.buffering) {
           c.buffering = buffering;
           _broadcastMembers();
+          buffering ? _waitFor(c) : _maybeResume();
         }
       case 'chat':
         final text = (msg['text'] as String?)?.trim() ?? '';
         if (text.isEmpty) return;
-        _addChat(ChatMessage(
-            from: c.name!, text: text.length > 500 ? text.substring(0, 500) : text, at: now()));
+        _addChat(ChatMessage(from: c.name!, text: text.length > 500 ? text.substring(0, 500) : text, at: now()));
       case 'reaction':
         final emoji = (msg['emoji'] as String?) ?? '';
         if (emoji.isEmpty || emoji.length > 8) return;
@@ -183,8 +262,7 @@ class SyncServer {
     }
   }
 
-  void _system(String text) =>
-      _addChat(ChatMessage(from: '', text: text, at: now(), system: true));
+  void _system(String text) => _addChat(ChatMessage(from: '', text: text, at: now(), system: true));
 
   void _addChat(ChatMessage m) {
     _chat.add(m);
@@ -192,17 +270,15 @@ class SyncServer {
     _broadcast({'type': 'chat', 'message': m.toJson()});
   }
 
-  void _broadcastState() =>
-      _broadcast({'type': 'state', 'server': now(), 'state': _state.toJson()});
+  void _broadcastState() => _broadcast({'type': 'state', 'server': now(), 'state': _state.toJson()});
 
   void _broadcastMembers() => _broadcast({
-        'type': 'members',
-        'members': _clients
-            .where((c) => c.name != null)
-            .map((c) => Member(id: c.id, name: c.name!, buffering: c.buffering, host: c.host)
-                .toJson())
-            .toList(),
-      });
+    'type': 'members',
+    'members': _clients
+        .where((c) => c.name != null)
+        .map((c) => Member(id: c.id, name: c.name!, buffering: c.buffering, host: c.host).toJson())
+        .toList(),
+  });
 
   void _broadcast(Map<String, dynamic> msg) {
     final data = jsonEncode(msg);

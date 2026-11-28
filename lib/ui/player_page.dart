@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,7 +28,7 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _chat = false;
   bool _fullscreen = false;
   Timer? _hide;
-  double? _dragValue;
+  bool _dragging = false;
   final _focus = FocusNode();
   final _floating = <_FloatingReaction>[];
   StreamSubscription? _reactionSub;
@@ -55,7 +56,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _hide?.cancel();
     if (!_controls) setState(() => _controls = true);
     _hide = Timer(const Duration(seconds: 3), () {
-      if (mounted && player.state.playing && _dragValue == null) setState(() => _controls = false);
+      if (mounted && player.state.playing && !_dragging) setState(() => _controls = false);
     });
   }
 
@@ -113,33 +114,37 @@ class _PlayerPageState extends State<PlayerPage> {
             _bump();
           },
           onDoubleTap: Platform.isAndroid ? null : () => _setFullscreen(!_fullscreen),
-          child: Stack(fit: StackFit.expand, children: [
-            Video(
-              controller: room.video,
-              controls: NoVideoControls,
-              pauseUponEnteringBackgroundMode: false,
-              subtitleViewConfiguration: const SubtitleViewConfiguration(
-                style: TextStyle(
-                  fontSize: 44,
-                  color: Colors.white,
-                  shadows: [Shadow(blurRadius: 6, color: Colors.black)],
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: Video(
+                  controller: room.video,
+                  controls: NoVideoControls,
+                  pauseUponEnteringBackgroundMode: false,
+                  subtitleViewConfiguration: const SubtitleViewConfiguration(
+                    style: TextStyle(
+                      fontSize: 44,
+                      color: Colors.white,
+                      shadows: [Shadow(blurRadius: 6, color: Colors.black)],
+                    ),
+                  ),
                 ),
               ),
-            ),
-            StreamBuilder<bool>(
-              stream: player.stream.buffering,
-              builder: (_, s) => (s.data ?? false)
-                  ? const Center(child: CircularProgressIndicator())
-                  : const SizedBox.shrink(),
-            ),
-            for (var i = 0; i < _floating.length; i++)
-              _ReactionBubble(key: _floating[i].key, reaction: _floating[i], index: i),
-            AnimatedOpacity(
-              opacity: _controls ? 1 : 0,
-              duration: const Duration(milliseconds: 200),
-              child: IgnorePointer(ignoring: !_controls, child: _overlay(context)),
-            ),
-          ]),
+              StreamBuilder<bool>(
+                stream: player.stream.buffering,
+                builder: (_, s) =>
+                    (s.data ?? false) ? const Center(child: CircularProgressIndicator()) : const SizedBox.shrink(),
+              ),
+              for (var i = 0; i < _floating.length; i++)
+                _ReactionBubble(key: _floating[i].key, reaction: _floating[i], index: i),
+              AnimatedOpacity(
+                opacity: _controls ? 1 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: IgnorePointer(ignoring: !_controls, child: _overlay(context)),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -150,22 +155,32 @@ class _PlayerPageState extends State<PlayerPage> {
         listenable: room,
         builder: (context, _) {
           if (_chat && wide) {
-            return Row(children: [
-              Expanded(child: video),
-              SizedBox(width: 340, child: Material(child: ChatView(room: room))),
-            ]);
+            return Row(
+              children: [
+                Expanded(child: video),
+                SizedBox(
+                  width: 340,
+                  child: Material(child: ChatView(room: room)),
+                ),
+              ],
+            );
           }
           if (_chat) {
-            return Stack(children: [
-              video,
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                width: 300,
-                child: Material(color: Colors.black87, child: SafeArea(child: ChatView(room: room, compact: true))),
-              ),
-            ]);
+            return Stack(
+              children: [
+                video,
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 300,
+                  child: Material(
+                    color: Colors.black87,
+                    child: SafeArea(child: ChatView(room: room, compact: true)),
+                  ),
+                ),
+              ],
+            );
           }
           return video;
         },
@@ -185,116 +200,105 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
       ),
       child: SafeArea(
-        child: Column(children: [
-          Row(children: [
-            IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-            Expanded(
-              child: Text(room.current?.title ?? '',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(color: Colors.white)),
-            ),
-            _SyncBadge(room: room),
-            IconButton(
-              tooltip: 'Pistes audio et sous-titres',
-              icon: const Icon(Icons.subtitles, color: Colors.white),
-              onPressed: () => _tracksSheet(context),
-            ),
-            if (room.inRoom)
-              IconButton(
-                tooltip: 'Discussion',
-                icon: Badge(
-                  isLabelVisible: room.unread > 0 && !_chat,
-                  label: Text('${room.unread}'),
-                  child: const Icon(Icons.chat, color: Colors.white),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  onPressed: () => Navigator.of(context).maybePop(),
                 ),
-                onPressed: () => setState(() => _chat = !_chat),
-              ),
-          ]),
-          const Spacer(),
-          if (Platform.isAndroid)
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton(
-                iconSize: 40,
-                icon: const Icon(Icons.replay_10, color: Colors.white),
-                onPressed: () => room.seekBy(-10),
-              ),
-              const SizedBox(width: 32),
-              _PlayButton(room: room, size: 64),
-              const SizedBox(width: 32),
-              IconButton(
-                iconSize: 40,
-                icon: const Icon(Icons.forward_10, color: Colors.white),
-                onPressed: () => room.seekBy(10),
-              ),
-            ]),
-          const Spacer(),
-          _seekBar(),
-          Row(children: [
-            if (!Platform.isAndroid) ...[
-              _PlayButton(room: room, size: 32),
-              IconButton(icon: const Icon(Icons.replay_10, color: Colors.white), onPressed: () => room.seekBy(-10)),
-              IconButton(icon: const Icon(Icons.forward_10, color: Colors.white), onPressed: () => room.seekBy(10)),
-              _VolumeButton(player: player),
-            ],
-            const SizedBox(width: 8),
-            StreamBuilder<Duration>(
-              stream: player.stream.position,
-              builder: (_, _) => Text(
-                '${_fmt(player.state.position)} / ${_fmt(player.state.duration)}',
-                style: const TextStyle(color: Colors.white),
-              ),
+                Expanded(
+                  child: Text(
+                    room.current?.title ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+                  ),
+                ),
+                _SyncBadge(room: room),
+                IconButton(
+                  tooltip: 'Pistes audio et sous-titres',
+                  icon: const Icon(Icons.subtitles, color: Colors.white),
+                  onPressed: () => _tracksSheet(context),
+                ),
+                if (room.inRoom)
+                  IconButton(
+                    tooltip: 'Discussion',
+                    icon: Badge(
+                      isLabelVisible: room.unread > 0 && !_chat,
+                      label: Text('${room.unread}'),
+                      child: const Icon(Icons.chat, color: Colors.white),
+                    ),
+                    onPressed: () => setState(() => _chat = !_chat),
+                  ),
+              ],
             ),
             const Spacer(),
-            if (room.inRoom)
-              for (final e in const ['❤️', '😂', '😮'])
-                IconButton(onPressed: () => room.sendReaction(e), icon: Text(e, style: const TextStyle(fontSize: 18))),
-            IconButton(
-              icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white),
-              onPressed: () => _setFullscreen(!_fullscreen),
+            if (Platform.isAndroid)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    iconSize: 40,
+                    icon: const Icon(Icons.replay_10, color: Colors.white),
+                    onPressed: () => room.seekBy(-10),
+                  ),
+                  const SizedBox(width: 32),
+                  _PlayButton(room: room, size: 64),
+                  const SizedBox(width: 32),
+                  IconButton(
+                    iconSize: 40,
+                    icon: const Icon(Icons.forward_10, color: Colors.white),
+                    onPressed: () => room.seekBy(10),
+                  ),
+                ],
+              ),
+            const Spacer(),
+            _seekBar(),
+            Row(
+              children: [
+                if (!Platform.isAndroid) ...[
+                  _PlayButton(room: room, size: 32),
+                  IconButton(
+                    icon: const Icon(Icons.replay_10, color: Colors.white),
+                    onPressed: () => room.seekBy(-10),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.forward_10, color: Colors.white),
+                    onPressed: () => room.seekBy(10),
+                  ),
+                  _VolumeButton(player: player),
+                ],
+                const SizedBox(width: 8),
+                StreamBuilder<Duration>(
+                  stream: player.stream.position,
+                  builder: (_, _) => Text(
+                    '${_fmt(player.state.position)} / ${_fmt(player.state.duration)}',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+                const Spacer(),
+                if (room.inRoom)
+                  for (final e in const ['❤️', '😂', '😮'])
+                    IconButton(
+                      onPressed: () => room.sendReaction(e),
+                      icon: Text(e, style: const TextStyle(fontSize: 18)),
+                    ),
+                IconButton(
+                  icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white),
+                  onPressed: () => _setFullscreen(!_fullscreen),
+                ),
+              ],
             ),
-          ]),
-        ]),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _seekBar() {
-    return StreamBuilder<Duration>(
-      stream: player.stream.position,
-      builder: (context, _) {
-        final total = player.state.duration.inMilliseconds.toDouble();
-        final pos = player.state.position.inMilliseconds.toDouble();
-        final buffer = player.state.buffer.inMilliseconds.toDouble();
-        final max = total > 0 ? total : 1.0;
-        return SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 3,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-            secondaryActiveTrackColor: Colors.white38,
-          ),
-          child: Slider(
-            value: (_dragValue ?? pos).clamp(0, max),
-            secondaryTrackValue: buffer.clamp(0, max),
-            max: max,
-            onChanged: total > 0
-                ? (v) {
-                    setState(() => _dragValue = v);
-                    _bump();
-                  }
-                : null,
-            onChangeEnd: (v) {
-              setState(() => _dragValue = null);
-              room.seekTo(Duration(milliseconds: v.round()));
-            },
-          ),
-        );
-      },
-    );
-  }
+  Widget _seekBar() =>
+      _SeekBar(player: player, onSeek: room.seekTo, onActivity: _bump, onDragging: (v) => _dragging = v);
 
   Future<void> _tracksSheet(BuildContext context) async {
     final tracks = player.state.tracks;
@@ -306,58 +310,61 @@ class _PlayerPageState extends State<PlayerPage> {
       builder: (context) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.6,
-        builder: (context, scroll) => ListView(controller: scroll, children: [
-          const ListTile(title: Text('Audio'), leading: Icon(Icons.audiotrack)),
-          for (final t in tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'))
-            ListTile(
-              leading: Icon(t.id == current.audio.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-              title: Text(_trackName(t.title, t.language, t.id)),
-              onTap: () {
-                player.setAudioTrack(t);
-                Navigator.pop(context);
-              },
-            ),
-          const Divider(),
-          const ListTile(title: Text('Sous-titres'), leading: Icon(Icons.subtitles)),
-          ListTile(
-            leading: Icon('no' == current.subtitle.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-            title: const Text('Désactivés'),
-            onTap: () {
-              player.setSubtitleTrack(SubtitleTrack.no());
-              Navigator.pop(context);
-            },
-          ),
-          for (final t in tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'))
-            ListTile(
-              leading: Icon(t.id == current.subtitle.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-              title: Text(_trackName(t.title, t.language, t.id)),
-              onTap: () {
-                player.setSubtitleTrack(t);
-                Navigator.pop(context);
-              },
-            ),
-          ListTile(
-            leading: const Icon(Icons.cloud_download_outlined),
-            title: const Text('Sous-titres en ligne (OpenSubtitles…)'),
-            onTap: () {
-              Navigator.pop(context);
-              _onlineSubtitles(this.context);
-            },
-          ),
-          if (room.inRoom && !room.isHost) ...[
+        builder: (context, scroll) => ListView(
+          controller: scroll,
+          children: [
+            const ListTile(title: Text('Audio'), leading: Icon(Icons.audiotrack)),
+            for (final t in tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'))
+              ListTile(
+                leading: Icon(t.id == current.audio.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+                title: Text(_trackName(t.title, t.language, t.id)),
+                onTap: () {
+                  player.setAudioTrack(t);
+                  Navigator.pop(context);
+                },
+              ),
             const Divider(),
-            SwitchListTile(
-              secondary: const Icon(Icons.router),
-              title: const Text('Lire via le PC de l\'hôte'),
-              subtitle: const Text('Si le lien direct ne marche pas chez toi'),
-              value: room.usingRelay,
-              onChanged: (v) {
-                room.setRelay(v);
+            const ListTile(title: Text('Sous-titres'), leading: Icon(Icons.subtitles)),
+            ListTile(
+              leading: Icon('no' == current.subtitle.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+              title: const Text('Désactivés'),
+              onTap: () {
+                player.setSubtitleTrack(SubtitleTrack.no());
                 Navigator.pop(context);
               },
             ),
+            for (final t in tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'))
+              ListTile(
+                leading: Icon(t.id == current.subtitle.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+                title: Text(_trackName(t.title, t.language, t.id)),
+                onTap: () {
+                  player.setSubtitleTrack(t);
+                  Navigator.pop(context);
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: const Text('Sous-titres en ligne (OpenSubtitles…)'),
+              onTap: () {
+                Navigator.pop(context);
+                _onlineSubtitles(this.context);
+              },
+            ),
+            if (room.inRoom && !room.isHost) ...[
+              const Divider(),
+              SwitchListTile(
+                secondary: const Icon(Icons.router),
+                title: const Text('Lire via le PC de l\'hôte'),
+                subtitle: const Text('Si le lien direct ne marche pas chez toi'),
+                value: room.usingRelay,
+                onChanged: (v) {
+                  room.setRelay(v);
+                  Navigator.pop(context);
+                },
+              ),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -399,16 +406,16 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   static String _langName(String code) => switch (code.toLowerCase()) {
-        'fre' || 'fra' || 'fr' => 'Français',
-        'eng' || 'en' => 'Anglais',
-        'spa' || 'es' => 'Espagnol',
-        'ger' || 'deu' || 'de' => 'Allemand',
-        'ita' || 'it' => 'Italien',
-        'por' || 'pt' || 'pob' => 'Portugais',
-        'jpn' || 'ja' => 'Japonais',
-        'ara' || 'ar' => 'Arabe',
-        _ => code,
-      };
+    'fre' || 'fra' || 'fr' => 'Français',
+    'eng' || 'en' => 'Anglais',
+    'spa' || 'es' => 'Espagnol',
+    'ger' || 'deu' || 'de' => 'Allemand',
+    'ita' || 'it' => 'Italien',
+    'por' || 'pt' || 'pob' => 'Portugais',
+    'jpn' || 'ja' => 'Japonais',
+    'ara' || 'ar' => 'Arabe',
+    _ => code,
+  };
 
   static String _fmt(Duration d) {
     final h = d.inHours;
@@ -425,13 +432,13 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<bool>(
-        stream: room.player.stream.playing,
-        builder: (_, _) => IconButton(
-          iconSize: size,
-          icon: Icon(room.player.state.playing ? Icons.pause : Icons.play_arrow, color: Colors.white),
-          onPressed: room.togglePlay,
-        ),
-      );
+    stream: room.player.stream.playing,
+    builder: (_, _) => IconButton(
+      iconSize: size,
+      icon: Icon(room.player.state.playing ? Icons.pause : Icons.play_arrow, color: Colors.white),
+      onPressed: room.togglePlay,
+    ),
+  );
 }
 
 class _VolumeButton extends StatelessWidget {
@@ -440,21 +447,24 @@ class _VolumeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StreamBuilder<double>(
-        stream: player.stream.volume,
-        builder: (_, _) {
-          final v = player.state.volume;
-          return Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(
-              icon: Icon(v == 0 ? Icons.volume_off : Icons.volume_up, color: Colors.white),
-              onPressed: () => player.setVolume(v == 0 ? 100 : 0),
-            ),
-            SizedBox(
-              width: 100,
-              child: Slider(value: v.clamp(0, 100), max: 100, onChanged: player.setVolume),
-            ),
-          ]);
-        },
+    stream: player.stream.volume,
+    builder: (_, _) {
+      final v = player.state.volume;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            icon: Icon(v == 0 ? Icons.volume_off : Icons.volume_up, color: Colors.white),
+            onPressed: () => player.setVolume(v == 0 ? 100 : 0),
+          ),
+          SizedBox(
+            width: 100,
+            child: Slider(value: v.clamp(0, 100), max: 100, onChanged: player.setVolume),
+          ),
+        ],
       );
+    },
+  );
 }
 
 /// Indique si on est bien calé avec le salon.
@@ -468,13 +478,17 @@ class _SyncBadge extends StatelessWidget {
       return const Chip(label: Text('Solo'), visualDensity: VisualDensity.compact);
     }
     final d = room.drift.abs();
-    final (color, text) = d < 0.4
+    final waiting = room.remote.waitingFor;
+    final (color, text) = waiting != null
+        ? (Colors.orange, 'Attente de $waiting…')
+        : d < 0.15
         ? (Colors.green, 'Synchro')
-        : d < 2
-            ? (Colors.orange, 'Rattrapage…')
-            : (Colors.red, 'Décalé');
+        : d < 1.5
+        ? (Colors.orange, 'Rattrapage…')
+        : (Colors.red, 'Décalé');
     return Tooltip(
-      message: 'Écart avec le salon : ${room.drift.toStringAsFixed(2)} s'
+      message:
+          'Écart avec le salon : ${(room.drift * 1000).round()} ms'
           '${room.usingRelay ? '\nLecture via le PC de l\'hôte' : ''}',
       child: Chip(
         avatar: Icon(Icons.circle, size: 12, color: color),
@@ -509,11 +523,181 @@ class _ReactionBubble extends StatelessWidget {
           offset: Offset(0, -t * 260),
           child: Opacity(opacity: (1 - t).clamp(0, 1), child: child),
         ),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(reaction.emoji, style: const TextStyle(fontSize: 40)),
-          Text(reaction.from, style: const TextStyle(color: Colors.white, fontSize: 12)),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(reaction.emoji, style: const TextStyle(fontSize: 40)),
+            Text(reaction.from, style: const TextStyle(color: Colors.white, fontSize: 12)),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+/// Barre de progression : affiche le temps sous la souris au survol
+/// (et sous le doigt pendant qu'on fait glisser), plus la partie déjà chargée.
+class _SeekBar extends StatefulWidget {
+  const _SeekBar({required this.player, required this.onSeek, required this.onActivity, required this.onDragging});
+
+  final Player player;
+  final ValueChanged<Duration> onSeek;
+  final VoidCallback onActivity;
+  final ValueChanged<bool> onDragging;
+
+  @override
+  State<_SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends State<_SeekBar> {
+  static const _pad = 14.0;
+  static const _bubbleWidth = 72.0;
+
+  double? _hoverX;
+  double? _dragFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return StreamBuilder<Duration>(
+      stream: widget.player.stream.position,
+      builder: (context, _) {
+        final state = widget.player.state;
+        final total = state.duration.inMilliseconds;
+        final enabled = total > 0;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final trackWidth = math.max(1.0, width - 2 * _pad);
+            double fractionAt(double x) => ((x - _pad) / trackWidth).clamp(0.0, 1.0);
+            Duration timeAt(double f) => Duration(milliseconds: (total * f).round());
+
+            final played = _dragFraction ?? (enabled ? state.position.inMilliseconds / total : 0.0);
+            final buffered = enabled ? (state.buffer.inMilliseconds / total).clamp(0.0, 1.0) : 0.0;
+            final pointer = _dragFraction ?? (_hoverX != null && enabled ? fractionAt(_hoverX!) : null);
+            final active = pointer != null;
+            final trackHeight = active ? 6.0 : 4.0;
+
+            return MouseRegion(
+              cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+              onHover: (e) {
+                setState(() => _hoverX = e.localPosition.dx);
+                widget.onActivity();
+              },
+              onExit: (_) => setState(() => _hoverX = null),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: enabled ? (d) => widget.onSeek(timeAt(fractionAt(d.localPosition.dx))) : null,
+                onHorizontalDragStart: enabled
+                    ? (d) {
+                        widget.onDragging(true);
+                        setState(() => _dragFraction = fractionAt(d.localPosition.dx));
+                      }
+                    : null,
+                onHorizontalDragUpdate: enabled
+                    ? (d) {
+                        setState(() => _dragFraction = fractionAt(d.localPosition.dx));
+                        widget.onActivity();
+                      }
+                    : null,
+                onHorizontalDragEnd: enabled
+                    ? (_) {
+                        final f = _dragFraction;
+                        setState(() => _dragFraction = null);
+                        widget.onDragging(false);
+                        if (f != null) widget.onSeek(timeAt(f));
+                      }
+                    : null,
+                onHorizontalDragCancel: () {
+                  setState(() => _dragFraction = null);
+                  widget.onDragging(false);
+                },
+                child: SizedBox(
+                  height: 48,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // Piste
+                      Positioned(
+                        left: _pad,
+                        right: _pad,
+                        bottom: 14,
+                        height: trackHeight,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: Stack(
+                            children: [
+                              Container(color: Colors.white24),
+                              FractionallySizedBox(
+                                widthFactor: buffered,
+                                child: Container(color: Colors.white38),
+                              ),
+                              FractionallySizedBox(
+                                widthFactor: played.clamp(0.0, 1.0),
+                                child: Container(color: accent),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Repère de survol
+                      if (pointer != null && _dragFraction == null)
+                        Positioned(
+                          left: _pad + trackWidth * pointer - 1,
+                          bottom: 12,
+                          width: 2,
+                          height: trackHeight + 4,
+                          child: Container(color: Colors.white70),
+                        ),
+                      // Curseur
+                      Positioned(
+                        left: _pad + trackWidth * played.clamp(0.0, 1.0) - 7,
+                        bottom: 14 + trackHeight / 2 - 7,
+                        width: 14,
+                        height: 14,
+                        child: AnimatedScale(
+                          scale: active ? 1.0 : 0.75,
+                          duration: const Duration(milliseconds: 120),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+                          ),
+                        ),
+                      ),
+                      // Bulle de temps
+                      if (pointer != null)
+                        Positioned(
+                          left: (_pad + trackWidth * pointer - _bubbleWidth / 2).clamp(
+                            0.0,
+                            math.max(0.0, width - _bubbleWidth),
+                          ),
+                          bottom: 26,
+                          width: _bubbleWidth,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.85),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: Text(
+                              _PlayerPageState._fmt(timeAt(pointer)),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

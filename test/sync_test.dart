@@ -51,10 +51,7 @@ void main() {
 
     // L'hôte lance un film : l'invitée reçoit le lien.
     final guestState = nextOf(guest, 'state');
-    host.send({
-      'type': 'load',
-      'media': MediaInfo(title: 'Dune', url: 'https://example.com/dune.mkv').toJson(),
-    });
+    host.send({'type': 'load', 'media': MediaInfo(title: 'Dune', url: 'https://example.com/dune.mkv').toJson()});
     var st = PlaybackState.fromJson((await guestState)['state']);
     expect(st.media!.title, 'Dune');
     expect(st.media!.url, 'https://example.com/dune.mkv');
@@ -106,6 +103,51 @@ void main() {
     await Future.wait([host.close(), guest.close(), late.close()]);
   });
 
+  test('pause automatique quand quelqu\'un charge, puis reprise ensemble', () async {
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+
+    final loaded = stateWhere(host, (s) => s.media != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson()});
+    await loaded;
+    final playing = stateWhere(host, (s) => s.playing);
+    host.send({'type': 'play', 'position': 100.0});
+    final p = await playing;
+    // Départ programmé un peu plus tard, pour que tout le monde parte ensemble.
+    expect(p.updatedAt - SyncServer.now(), greaterThan(0));
+
+    // L'invitée charge : tout le monde passe en pause en l'attendant.
+    final paused = stateWhere(host, (s) => !s.playing && s.waitingFor == 'Léa');
+    guest.send({'type': 'status', 'buffering': true});
+    final ps = await paused;
+    expect(ps.position, closeTo(100.0, 0.5));
+
+    // Elle a fini de charger : la lecture reprend au même endroit.
+    final resumed = stateWhere(host, (s) => s.playing && s.waitingFor == null);
+    guest.send({'type': 'status', 'buffering': false});
+    final rs = await resumed;
+    expect(rs.position, ps.position);
+
+    // Une pause manuelle pendant l'attente annule la reprise automatique.
+    final paused2 = stateWhere(host, (s) => s.waitingFor == 'Léa');
+    guest.send({'type': 'status', 'buffering': true});
+    await paused2;
+    final manual = stateWhere(host, (s) => !s.playing && s.waitingFor == null);
+    host.send({'type': 'pause', 'position': rs.position});
+    await manual;
+    guest.send({'type': 'status', 'buffering': false});
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(server.state.playing, isFalse);
+
+    await Future.wait([host.close(), guest.close()]);
+  });
+
   test('estimation du décalage d\'horloge', () async {
     final c = client();
     await c.connect(name: 'A');
@@ -139,10 +181,7 @@ void main() {
     await c.connect(name: 'Boub', isHost: true);
     await w;
     final s = nextOf(c, 'state');
-    c.send({
-      'type': 'load',
-      'media': MediaInfo(title: 'X', url: 'http://127.0.0.1:${upstream.port}/x.mkv').toJson(),
-    });
+    c.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'http://127.0.0.1:${upstream.port}/x.mkv').toJson()});
     await s;
 
     final http = HttpClient();
@@ -166,17 +205,21 @@ void main() {
   });
 
   test('normalisation des URLs d\'addon', () {
-    expect(AddonService.normalize('stremio://stremio.torbox.app/abc/manifest.json'),
-        'https://stremio.torbox.app/abc');
+    expect(AddonService.normalize('stremio://stremio.torbox.app/abc/manifest.json'), 'https://stremio.torbox.app/abc');
     expect(AddonService.normalize(' https://x.y/conf/manifest.json '), 'https://x.y/conf');
     expect(AddonService.normalize('https://x.y/conf/'), 'https://x.y/conf');
     // Lien d'installation Stremio Web (URL encodée dans le fragment).
     expect(
-        AddonService.normalize('https://web.stremio.com/#/addons?addon='
-            'https%3A%2F%2Ftorrentio.strem.fun%2Flanguage%3Dfrench%7Ctorbox%3Dabc%2Fmanifest.json'),
-        'https://torrentio.strem.fun/language=french|torbox=abc');
-    expect(AddonService.normalize('https%3A%2F%2Ftorrentio.strem.fun%2Fx%2Fmanifest.json'),
-        'https://torrentio.strem.fun/x');
+      AddonService.normalize(
+        'https://web.stremio.com/#/addons?addon='
+        'https%3A%2F%2Ftorrentio.strem.fun%2Flanguage%3Dfrench%7Ctorbox%3Dabc%2Fmanifest.json',
+      ),
+      'https://torrentio.strem.fun/language=french|torbox=abc',
+    );
+    expect(
+      AddonService.normalize('https%3A%2F%2Ftorrentio.strem.fun%2Fx%2Fmanifest.json'),
+      'https://torrentio.strem.fun/x',
+    );
     expect(AddonService.normalize('torrentio.strem.fun/x/manifest.json'), 'https://torrentio.strem.fun/x');
   });
 
@@ -187,8 +230,8 @@ void main() {
       'url': 'https://tb.example/dl/1',
       'behaviorHints': {
         'proxyHeaders': {
-          'request': {'User-Agent': 'x'}
-        }
+          'request': {'User-Agent': 'x'},
+        },
       },
     })!;
     expect(s.playable, isTrue);

@@ -26,8 +26,7 @@ class SyncClient {
 
   Uri get wsUri => Uri(scheme: 'ws', host: host, port: port, path: '/ws', queryParameters: {'code': code});
 
-  Uri get relayUri =>
-      Uri(scheme: 'http', host: host, port: port, path: '/stream', queryParameters: {'code': code});
+  Uri get relayUri => Uri(scheme: 'http', host: host, port: port, path: '/stream', queryParameters: {'code': code});
 
   int serverNow() => DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
 

@@ -43,11 +43,7 @@ class _HomePageState extends State<HomePage> {
       listenable: room,
       builder: (context, _) {
         final wide = MediaQuery.sizeOf(context).width >= 800;
-        final pages = [
-          RoomTab(room: room),
-          CatalogTab(room: room),
-          SettingsTab(room: room),
-        ];
+        final pages = [RoomTab(room: room), CatalogTab(room: room), SettingsTab(room: room)];
         const destinations = [
           (Icons.groups_outlined, Icons.groups, 'Salon'),
           (Icons.movie_outlined, Icons.movie, 'Catalogue'),
@@ -61,26 +57,33 @@ class _HomePageState extends State<HomePage> {
                 actions: [TextButton(onPressed: () => openPlayer(room), child: const Text('Ouvrir le lecteur'))],
               )
             : null;
-        final content = Column(children: [?banner, Expanded(child: body)]);
+        final content = Column(
+          children: [
+            ?banner,
+            Expanded(child: body),
+          ],
+        );
         if (wide) {
           return Scaffold(
-            body: Row(children: [
-              NavigationRail(
-                selectedIndex: _tab,
-                onDestinationSelected: (i) => setState(() => _tab = i),
-                labelType: NavigationRailLabelType.all,
-                leading: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Icon(Icons.local_movies, size: 36),
+            body: Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: _tab,
+                  onDestinationSelected: (i) => setState(() => _tab = i),
+                  labelType: NavigationRailLabelType.all,
+                  leading: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Icon(Icons.local_movies, size: 36),
+                  ),
+                  destinations: [
+                    for (final d in destinations)
+                      NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
+                  ],
                 ),
-                destinations: [
-                  for (final d in destinations)
-                    NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3)),
-                ],
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(child: content),
-            ]),
+                const VerticalDivider(width: 1),
+                Expanded(child: content),
+              ],
+            ),
           );
         }
         return Scaffold(
@@ -107,7 +110,5 @@ void openPlayer(RoomController room) {
   final nav = navigatorKey.currentState;
   if (nav == null) return;
   _playerOpen = true;
-  nav
-      .push(MaterialPageRoute(builder: (_) => PlayerPage(room: room)))
-      .whenComplete(() => _playerOpen = false);
+  nav.push(MaterialPageRoute(builder: (_) => PlayerPage(room: room))).whenComplete(() => _playerOpen = false);
 }
