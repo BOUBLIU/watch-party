@@ -1,0 +1,191 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/models.dart';
+import 'package:watch_party/services/addons.dart';
+import 'package:watch_party/sync/sync_client.dart';
+import 'package:watch_party/sync/sync_server.dart';
+
+Future<Map<String, dynamic>> nextOf(SyncClient c, String type) =>
+    c.messages.firstWhere((m) => m['type'] == type).timeout(const Duration(seconds: 5));
+
+Future<PlaybackState> stateWhere(SyncClient c, bool Function(PlaybackState) test) async {
+  final m = await c.messages
+      .firstWhere((m) => m['type'] == 'state' && test(PlaybackState.fromJson(m['state'])))
+      .timeout(const Duration(seconds: 5));
+  return PlaybackState.fromJson(m['state']);
+}
+
+void main() {
+  late SyncServer server;
+
+  setUp(() async {
+    server = SyncServer();
+    await server.start(port: 0);
+  });
+
+  tearDown(() => server.stop());
+
+  SyncClient client() => SyncClient(host: '127.0.0.1', port: server.port!, code: server.code);
+
+  test('refuse un mauvais code', () async {
+    final bad = SyncClient(host: '127.0.0.1', port: server.port!, code: 'NOPE00');
+    expect(() => bad.connect(name: 'X'), throwsA(isA<WebSocketException>()));
+  });
+
+  test('deux personnes : chargement, lecture, pause, avance et chat', () async {
+    final host = client();
+    final guest = client();
+    final hostWelcome = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await hostWelcome;
+
+    final guestWelcome = nextOf(guest, 'welcome');
+    final hostSeesMembers = host.messages
+        .firstWhere((m) => m['type'] == 'members' && (m['members'] as List).length == 2)
+        .timeout(const Duration(seconds: 5));
+    await guest.connect(name: 'Léa');
+    await guestWelcome;
+    final members = (await hostSeesMembers)['members'] as List;
+    expect(members.map((m) => (m as Map)['name']), containsAll(['Boub', 'Léa']));
+
+    // L'hôte lance un film : l'invitée reçoit le lien.
+    final guestState = nextOf(guest, 'state');
+    host.send({
+      'type': 'load',
+      'media': MediaInfo(title: 'Dune', url: 'https://example.com/dune.mkv').toJson(),
+    });
+    var st = PlaybackState.fromJson((await guestState)['state']);
+    expect(st.media!.title, 'Dune');
+    expect(st.media!.url, 'https://example.com/dune.mkv');
+    expect(st.playing, isFalse);
+    expect(st.version, 1);
+    expect(st.by, 'Boub');
+
+    // L'invitée lance la lecture à 12 s : l'hôte suit.
+    final hostPlay = stateWhere(host, (s) => s.by == 'Léa');
+    guest.send({'type': 'play', 'position': 12.0});
+    st = await hostPlay;
+    expect(st.playing, isTrue);
+    expect(st.position, 12.0);
+    expect(st.version, 1, reason: 'play ne doit pas recharger le média');
+    // La position avance avec le temps.
+    expect(st.positionAt(st.updatedAt + 3000), closeTo(15.0, 0.001));
+
+    // Avance rapide : reste en lecture.
+    final guestSeek = stateWhere(guest, (s) => s.position == 600.0);
+    host.send({'type': 'seek', 'position': 600.0});
+    st = await guestSeek;
+    expect(st.playing, isTrue);
+    expect(st.position, 600.0);
+
+    // Pause.
+    final hostPause = stateWhere(host, (s) => !s.playing && s.position == 601.5);
+    guest.send({'type': 'pause', 'position': 601.5});
+    st = await hostPause;
+    expect(st.playing, isFalse);
+    expect(st.positionAt(st.updatedAt + 10000), 601.5);
+
+    // Chat.
+    final chat = host.messages
+        .firstWhere((m) => m['type'] == 'chat' && (m['message'] as Map)['system'] != true)
+        .timeout(const Duration(seconds: 5));
+    guest.send({'type': 'chat', 'text': 'Popcorn prêt 🍿'});
+    final msg = ChatMessage.fromJson((await chat)['message'] as Map);
+    expect(msg.from, 'Léa');
+    expect(msg.text, 'Popcorn prêt 🍿');
+
+    // Un nouvel arrivant récupère l'état courant.
+    final late = client();
+    final lateWelcome = nextOf(late, 'welcome');
+    await late.connect(name: 'Ami');
+    final w = await lateWelcome;
+    expect(PlaybackState.fromJson(w['state']).media!.title, 'Dune');
+    expect((w['chat'] as List), isNotEmpty);
+
+    await Future.wait([host.close(), guest.close(), late.close()]);
+  });
+
+  test('estimation du décalage d\'horloge', () async {
+    final c = client();
+    await c.connect(name: 'A');
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    // Même machine : le décalage doit être quasi nul.
+    expect(c.clockOffsetMs.abs(), lessThan(50));
+    await c.close();
+  });
+
+  test('relais du flux avec Range (option de secours)', () async {
+    final bytes = List<int>.generate(1000, (i) => i % 256);
+    final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    upstream.listen((req) async {
+      final range = req.headers.value(HttpHeaders.rangeHeader);
+      req.response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
+      req.response.headers.contentType = ContentType('video', 'x-matroska');
+      if (range != null) {
+        final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range)!;
+        final a = int.parse(m.group(1)!), b = int.parse(m.group(2)!);
+        req.response.statusCode = HttpStatus.partialContent;
+        req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $a-$b/${bytes.length}');
+        req.response.add(bytes.sublist(a, b + 1));
+      } else {
+        req.response.add(bytes);
+      }
+      await req.response.close();
+    });
+
+    final c = client();
+    final w = nextOf(c, 'welcome');
+    await c.connect(name: 'Boub', isHost: true);
+    await w;
+    final s = nextOf(c, 'state');
+    c.send({
+      'type': 'load',
+      'media': MediaInfo(title: 'X', url: 'http://127.0.0.1:${upstream.port}/x.mkv').toJson(),
+    });
+    await s;
+
+    final http = HttpClient();
+    // Sans code : refusé.
+    var req = await http.getUrl(Uri.parse('http://127.0.0.1:${server.port}/stream'));
+    var res = await req.close();
+    expect(res.statusCode, HttpStatus.forbidden);
+    await res.drain<void>();
+
+    req = await http.getUrl(c.relayUri);
+    req.headers.set(HttpHeaders.rangeHeader, 'bytes=100-199');
+    res = await req.close();
+    expect(res.statusCode, HttpStatus.partialContent);
+    expect(res.headers.value(HttpHeaders.contentRangeHeader), 'bytes 100-199/1000');
+    final body = await res.fold<List<int>>([], (a, b) => a..addAll(b));
+    expect(body, bytes.sublist(100, 200));
+
+    http.close(force: true);
+    await c.close();
+    await upstream.close(force: true);
+  });
+
+  test('normalisation des URLs d\'addon', () {
+    expect(AddonService.normalize('stremio://stremio.torbox.app/abc/manifest.json'),
+        'https://stremio.torbox.app/abc');
+    expect(AddonService.normalize(' https://x.y/conf/manifest.json '), 'https://x.y/conf');
+    expect(AddonService.normalize('https://x.y/conf/'), 'https://x.y/conf');
+  });
+
+  test('lecture des sources Stremio', () {
+    final s = StreamSource.fromJson('TorBox', {
+      'name': 'TorBox\n1080p',
+      'description': 'Dune.2021.MULTi.1080p',
+      'url': 'https://tb.example/dl/1',
+      'behaviorHints': {
+        'proxyHeaders': {
+          'request': {'User-Agent': 'x'}
+        }
+      },
+    })!;
+    expect(s.playable, isTrue);
+    expect(s.httpHeaders, {'User-Agent': 'x'});
+    final t = StreamSource.fromJson('Torrentio', {'name': 'T', 'infoHash': 'abc'})!;
+    expect(t.playable, isFalse);
+  });
+}

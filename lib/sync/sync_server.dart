@@ -1,0 +1,269 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import '../models.dart';
+
+/// Serveur de salon, lancé directement par l'app sur le PC de l'hôte.
+///
+/// - `GET /ws?code=XXXX` : WebSocket de synchronisation (JSON).
+/// - `GET /stream?code=XXXX` : relais du média en cours (option de secours
+///   quand le lien TorBox ne peut pas être lu depuis une autre IP).
+/// - `GET /` : page de test (« le serveur répond »).
+class SyncServer {
+  SyncServer({String? code}) : code = code ?? generateCode();
+
+  final String code;
+  HttpServer? _http;
+  final _clients = <_Client>[];
+  final _chat = <ChatMessage>[];
+  PlaybackState _state = PlaybackState();
+  int _nextId = 1;
+  HttpClient? _relayClient;
+
+  int? get port => _http?.port;
+  bool get running => _http != null;
+  PlaybackState get state => _state;
+  int get memberCount => _clients.where((c) => c.name != null).length;
+
+  static String generateCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final r = Random.secure();
+    return List.generate(6, (_) => chars[r.nextInt(chars.length)]).join();
+  }
+
+  static int now() => DateTime.now().millisecondsSinceEpoch;
+
+  Future<void> start({int port = 8642}) async {
+    if (_http != null) return;
+    _http = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
+    _http!.listen(_handle, onError: (_) {});
+  }
+
+  Future<void> stop() async {
+    for (final c in List.of(_clients)) {
+      await c.socket.close(WebSocketStatus.goingAway, 'Salon fermé');
+    }
+    _clients.clear();
+    _relayClient?.close(force: true);
+    _relayClient = null;
+    await _http?.close(force: true);
+    _http = null;
+  }
+
+  Future<void> _handle(HttpRequest req) async {
+    final path = req.uri.path;
+    final codeOk = req.uri.queryParameters['code']?.toUpperCase() == code;
+    try {
+      if (path == '/ws') {
+        if (!codeOk) return await _deny(req);
+        if (!WebSocketTransformer.isUpgradeRequest(req)) {
+          req.response.statusCode = HttpStatus.badRequest;
+          return await req.response.close();
+        }
+        final socket = await WebSocketTransformer.upgrade(req);
+        socket.pingInterval = const Duration(seconds: 10);
+        _attach(socket);
+      } else if (path == '/stream') {
+        if (!codeOk) return await _deny(req);
+        await _relay(req);
+      } else {
+        req.response
+          ..headers.contentType = ContentType.text
+          ..write('Watch Party : le serveur fonctionne.');
+        await req.response.close();
+      }
+    } catch (_) {
+      try {
+        await req.response.close();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _deny(HttpRequest req) async {
+    req.response.statusCode = HttpStatus.forbidden;
+    req.response.write('Code de salon invalide');
+    await req.response.close();
+  }
+
+  // ------------------------------------------------------------- WebSocket
+
+  void _attach(WebSocket socket) {
+    final client = _Client(id: '${_nextId++}', socket: socket);
+    _clients.add(client);
+    socket.listen(
+      (data) {
+        if (data is! String) return;
+        try {
+          final msg = jsonDecode(data);
+          if (msg is Map) _onMessage(client, msg);
+        } catch (_) {}
+      },
+      onDone: () => _detach(client),
+      onError: (_) => _detach(client),
+      cancelOnError: true,
+    );
+  }
+
+  void _detach(_Client client) {
+    if (!_clients.remove(client)) return;
+    if (client.name != null) {
+      _system('${client.name} est parti·e');
+      _broadcastMembers();
+    }
+  }
+
+  void _onMessage(_Client c, Map msg) {
+    final type = msg['type'];
+    if (type == 'ping') {
+      c.send({'type': 'pong', 't0': msg['t0'], 'server': now()});
+      return;
+    }
+    if (type == 'hello') {
+      final name = (msg['name'] as String?)?.trim();
+      c.name = (name == null || name.isEmpty) ? 'Invité ${c.id}' : name;
+      c.host = msg['host'] == true;
+      c.send({
+        'type': 'welcome',
+        'you': c.id,
+        'server': now(),
+        'state': _state.toJson(),
+        'chat': _chat.map((m) => m.toJson()).toList(),
+      });
+      _system('${c.name} a rejoint le salon');
+      _broadcastMembers();
+      return;
+    }
+    if (c.name == null) return; // doit dire bonjour d'abord
+
+    switch (type) {
+      case 'load':
+        final media = MediaInfo.fromJson(msg['media']);
+        if (media == null) return;
+        _state = PlaybackState(
+          media: media,
+          playing: false,
+          position: (msg['position'] as num?)?.toDouble() ?? 0,
+          updatedAt: now(),
+          version: _state.version + 1,
+          by: c.name,
+        );
+        _system('${c.name} a lancé « ${media.title} »');
+        _broadcastState();
+      case 'play':
+      case 'pause':
+      case 'seek':
+        if (_state.media == null) return;
+        final pos = (msg['position'] as num?)?.toDouble() ?? _state.positionAt(now());
+        _state = PlaybackState(
+          media: _state.media,
+          playing: type == 'play' ? true : (type == 'pause' ? false : _state.playing),
+          position: pos < 0 ? 0 : pos,
+          updatedAt: now(),
+          version: _state.version,
+          by: c.name,
+        );
+        _broadcastState();
+      case 'status':
+        final buffering = msg['buffering'] == true;
+        if (buffering != c.buffering) {
+          c.buffering = buffering;
+          _broadcastMembers();
+        }
+      case 'chat':
+        final text = (msg['text'] as String?)?.trim() ?? '';
+        if (text.isEmpty) return;
+        _addChat(ChatMessage(
+            from: c.name!, text: text.length > 500 ? text.substring(0, 500) : text, at: now()));
+      case 'reaction':
+        final emoji = (msg['emoji'] as String?) ?? '';
+        if (emoji.isEmpty || emoji.length > 8) return;
+        _broadcast({'type': 'reaction', 'from': c.name, 'emoji': emoji});
+    }
+  }
+
+  void _system(String text) =>
+      _addChat(ChatMessage(from: '', text: text, at: now(), system: true));
+
+  void _addChat(ChatMessage m) {
+    _chat.add(m);
+    if (_chat.length > 100) _chat.removeAt(0);
+    _broadcast({'type': 'chat', 'message': m.toJson()});
+  }
+
+  void _broadcastState() =>
+      _broadcast({'type': 'state', 'server': now(), 'state': _state.toJson()});
+
+  void _broadcastMembers() => _broadcast({
+        'type': 'members',
+        'members': _clients
+            .where((c) => c.name != null)
+            .map((c) => Member(id: c.id, name: c.name!, buffering: c.buffering, host: c.host)
+                .toJson())
+            .toList(),
+      });
+
+  void _broadcast(Map<String, dynamic> msg) {
+    final data = jsonEncode(msg);
+    for (final c in _clients) {
+      if (c.name != null) c.sendRaw(data);
+    }
+  }
+
+  // ----------------------------------------------------------------- Relay
+
+  Future<void> _relay(HttpRequest req) async {
+    final media = _state.media;
+    if (media == null) {
+      req.response.statusCode = HttpStatus.notFound;
+      return req.response.close();
+    }
+    final client = _relayClient ??= HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..autoUncompress = false;
+    final upstreamReq = req.method == 'HEAD'
+        ? await client.headUrl(Uri.parse(media.url))
+        : await client.getUrl(Uri.parse(media.url));
+    upstreamReq.followRedirects = true;
+    media.httpHeaders?.forEach(upstreamReq.headers.set);
+    final range = req.headers.value(HttpHeaders.rangeHeader);
+    if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
+    final upstream = await upstreamReq.close();
+
+    final res = req.response;
+    res.statusCode = upstream.statusCode;
+    for (final h in const [
+      HttpHeaders.contentTypeHeader,
+      HttpHeaders.contentLengthHeader,
+      HttpHeaders.contentRangeHeader,
+      HttpHeaders.acceptRangesHeader,
+    ]) {
+      final v = upstream.headers.value(h);
+      if (v != null) res.headers.set(h, v);
+    }
+    res.contentLength = upstream.contentLength;
+    res.bufferOutput = false;
+    try {
+      await res.addStream(upstream);
+    } catch (_) {
+      // Le lecteur a coupé la connexion (avance rapide, fermeture) : normal.
+    }
+    await res.close();
+  }
+}
+
+class _Client {
+  _Client({required this.id, required this.socket});
+  final String id;
+  final WebSocket socket;
+  String? name;
+  bool host = false;
+  bool buffering = false;
+
+  void send(Map<String, dynamic> msg) => sendRaw(jsonEncode(msg));
+
+  void sendRaw(String data) {
+    if (socket.readyState == WebSocket.open) socket.add(data);
+  }
+}

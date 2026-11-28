@@ -1,0 +1,97 @@
+name: Build Windows + Android
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Build APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk watch-party.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-party-android
+          path: watch-party.apk
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Build Windows
+        run: flutter build windows --release
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath watch-party-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-party-windows
+          path: watch-party-windows.zip
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publier dans la release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="latest"
+          NOTES="Construit depuis ${GITHUB_REF_NAME} (${GITHUB_SHA::7}).
+          - PC Windows : télécharger watch-party-windows.zip, le dézipper, lancer watch_party.exe.
+          - Android : télécharger watch-party.apk sur le téléphone et l'installer."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" watch-party.apk watch-party-windows.zip --clobber
+            gh release edit "$TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" watch-party.apk watch-party-windows.zip --prerelease \
+              --title "Watch Party — dernière version" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi

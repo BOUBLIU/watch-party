@@ -1,0 +1,294 @@
+/// Modèles partagés entre l'app, le serveur de synchronisation et les addons.
+library;
+
+/// Ce qui est en cours de lecture dans le salon.
+class MediaInfo {
+  MediaInfo({
+    required this.title,
+    required this.url,
+    this.poster,
+    this.metaType,
+    this.metaId,
+    this.videoId,
+    this.httpHeaders,
+  });
+
+  /// Titre affiché (ex. « Dune — S01E02 »).
+  final String title;
+
+  /// Lien direct de lecture (lien TorBox renvoyé par l'addon).
+  final String url;
+  final String? poster;
+
+  /// `movie` ou `series`, utilisé pour chercher des sous-titres.
+  final String? metaType;
+  final String? metaId;
+
+  /// Identifiant Stremio de la vidéo (ex. `tt0944947:1:2` pour une série).
+  final String? videoId;
+
+  /// En-têtes HTTP exigés par certaines sources (`behaviorHints.proxyHeaders`).
+  final Map<String, String>? httpHeaders;
+
+  Map<String, dynamic> toJson() => {
+        'title': title,
+        'url': url,
+        if (poster != null) 'poster': poster,
+        if (metaType != null) 'metaType': metaType,
+        if (metaId != null) 'metaId': metaId,
+        if (videoId != null) 'videoId': videoId,
+        if (httpHeaders != null) 'httpHeaders': httpHeaders,
+      };
+
+  static MediaInfo? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final url = json['url'];
+    if (url is! String || url.isEmpty) return null;
+    final headers = json['httpHeaders'];
+    return MediaInfo(
+      title: (json['title'] as String?) ?? 'Vidéo',
+      url: url,
+      poster: json['poster'] as String?,
+      metaType: json['metaType'] as String?,
+      metaId: json['metaId'] as String?,
+      videoId: json['videoId'] as String?,
+      httpHeaders: headers is Map
+          ? headers.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : null,
+    );
+  }
+}
+
+/// État de lecture partagé, tel que le serveur le diffuse.
+///
+/// La position réelle à l'instant `t` (horloge serveur, ms) vaut
+/// `position + (t - updatedAt) / 1000` si `playing`, sinon `position`.
+class PlaybackState {
+  PlaybackState({
+    this.media,
+    this.playing = false,
+    this.position = 0,
+    this.updatedAt = 0,
+    this.version = 0,
+    this.by,
+  });
+
+  final MediaInfo? media;
+  final bool playing;
+
+  /// Position en secondes au moment `updatedAt`.
+  final double position;
+
+  /// Horodatage serveur (ms depuis epoch) de la dernière modification.
+  final int updatedAt;
+
+  /// Incrémenté à chaque changement de média : permet de savoir s'il faut recharger.
+  final int version;
+
+  /// Nom de la personne à l'origine du dernier changement.
+  final String? by;
+
+  double positionAt(int serverNowMs) {
+    if (!playing) return position;
+    final elapsed = (serverNowMs - updatedAt) / 1000.0;
+    return position + (elapsed < 0 ? 0 : elapsed);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'media': media?.toJson(),
+        'playing': playing,
+        'position': position,
+        'updatedAt': updatedAt,
+        'version': version,
+        if (by != null) 'by': by,
+      };
+
+  static PlaybackState fromJson(Object? json) {
+    if (json is! Map) return PlaybackState();
+    return PlaybackState(
+      media: MediaInfo.fromJson(json['media']),
+      playing: json['playing'] == true,
+      position: (json['position'] as num?)?.toDouble() ?? 0,
+      updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      by: json['by'] as String?,
+    );
+  }
+}
+
+class Member {
+  Member({required this.id, required this.name, this.buffering = false, this.host = false});
+  final String id;
+  final String name;
+  final bool buffering;
+  final bool host;
+
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'name': name, 'buffering': buffering, 'host': host};
+
+  static Member fromJson(Map json) => Member(
+        id: json['id'].toString(),
+        name: (json['name'] as String?) ?? '?',
+        buffering: json['buffering'] == true,
+        host: json['host'] == true,
+      );
+}
+
+class ChatMessage {
+  ChatMessage({required this.from, required this.text, required this.at, this.system = false});
+  final String from;
+  final String text;
+  final int at;
+  final bool system;
+
+  Map<String, dynamic> toJson() => {'from': from, 'text': text, 'at': at, 'system': system};
+
+  static ChatMessage fromJson(Map json) => ChatMessage(
+        from: (json['from'] as String?) ?? '?',
+        text: (json['text'] as String?) ?? '',
+        at: (json['at'] as num?)?.toInt() ?? 0,
+        system: json['system'] == true,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Stremio
+
+/// Élément d'un catalogue Stremio (film ou série).
+class MetaItem {
+  MetaItem({
+    required this.id,
+    required this.type,
+    required this.name,
+    this.poster,
+    this.background,
+    this.description,
+    this.releaseInfo,
+    this.imdbRating,
+    this.genres = const [],
+    this.videos = const [],
+  });
+
+  final String id;
+  final String type;
+  final String name;
+  final String? poster;
+  final String? background;
+  final String? description;
+  final String? releaseInfo;
+  final String? imdbRating;
+  final List<String> genres;
+  final List<MetaVideo> videos;
+
+  static MetaItem? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'] ?? json['imdb_id'];
+    final name = json['name'];
+    if (id == null || name == null) return null;
+    final videos = json['videos'];
+    return MetaItem(
+      id: id.toString(),
+      type: (json['type'] as String?) ?? 'movie',
+      name: name.toString(),
+      poster: json['poster'] as String?,
+      background: json['background'] as String?,
+      description: json['description'] as String?,
+      releaseInfo: json['releaseInfo']?.toString(),
+      imdbRating: json['imdbRating']?.toString(),
+      genres: (json['genres'] as List?)?.map((e) => e.toString()).toList() ??
+          const [],
+      videos: videos is List
+          ? videos.map(MetaVideo.fromJson).whereType<MetaVideo>().toList()
+          : const [],
+    );
+  }
+}
+
+/// Épisode d'une série.
+class MetaVideo {
+  MetaVideo({
+    required this.id,
+    required this.season,
+    required this.episode,
+    this.title,
+    this.thumbnail,
+    this.overview,
+  });
+
+  final String id;
+  final int season;
+  final int episode;
+  final String? title;
+  final String? thumbnail;
+  final String? overview;
+
+  static MetaVideo? fromJson(Object? json) {
+    if (json is! Map || json['id'] == null) return null;
+    return MetaVideo(
+      id: json['id'].toString(),
+      season: (json['season'] as num?)?.toInt() ?? 0,
+      episode: (json['episode'] as num?)?.toInt() ??
+          (json['number'] as num?)?.toInt() ??
+          0,
+      title: (json['name'] ?? json['title'])?.toString(),
+      thumbnail: json['thumbnail'] as String?,
+      overview: (json['overview'] ?? json['description'])?.toString(),
+    );
+  }
+}
+
+/// Source de lecture renvoyée par un addon (`/stream/...`).
+class StreamSource {
+  StreamSource({
+    required this.addonName,
+    required this.name,
+    required this.description,
+    this.url,
+    this.infoHash,
+    this.httpHeaders,
+  });
+
+  final String addonName;
+  final String name;
+  final String description;
+
+  /// Lien HTTP(S) direct, lisible. Absent pour un torrent brut.
+  final String? url;
+  final String? infoHash;
+  final Map<String, String>? httpHeaders;
+
+  bool get playable => url != null;
+
+  static StreamSource? fromJson(String addonName, Object? json) {
+    if (json is! Map) return null;
+    final url = json['url'];
+    final infoHash = json['infoHash'];
+    if (url == null && infoHash == null) return null;
+    Map<String, String>? headers;
+    final hints = json['behaviorHints'];
+    if (hints is Map) {
+      final proxy = hints['proxyHeaders'];
+      if (proxy is Map && proxy['request'] is Map) {
+        headers = (proxy['request'] as Map)
+            .map((k, v) => MapEntry(k.toString(), v.toString()));
+      }
+    }
+    return StreamSource(
+      addonName: addonName,
+      name: (json['name'] ?? addonName).toString(),
+      description:
+          (json['description'] ?? json['title'] ?? '').toString().trim(),
+      url: url is String && url.startsWith('http') ? url : null,
+      infoHash: infoHash?.toString(),
+      httpHeaders: headers,
+    );
+  }
+}
+
+/// Sous-titre proposé par un addon (`/subtitles/...`).
+class SubtitleSource {
+  SubtitleSource({required this.url, required this.lang, required this.addonName});
+  final String url;
+  final String lang;
+  final String addonName;
+}
