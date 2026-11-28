@@ -32,7 +32,19 @@ class AddonService {
   /// `/manifest.json`) en URL de base.
   static String normalize(String input) {
     var url = input.trim();
+    // Lien d'installation Stremio Web : https://web.stremio.com/#/addons?addon=<URL encodée>
+    final embedded = RegExp(r'[?&#]addon=([^&#\s]+)').firstMatch(url);
+    if (embedded != null) {
+      url = _decode(embedded.group(1)!);
+    } else if (RegExp(r'%3A%2F%2F', caseSensitive: false).hasMatch(url)) {
+      // URL entièrement encodée (https%3A%2F%2F…)
+      url = _decode(url);
+    }
+    // Garde seulement la partie qui commence par le protocole.
+    final start = RegExp(r'(https?|stremio)://').firstMatch(url);
+    if (start != null) url = url.substring(start.start);
     if (url.startsWith('stremio://')) url = 'https://${url.substring(10)}';
+    if (!url.contains('://')) url = 'https://$url';
     if (url.endsWith('/manifest.json')) {
       url = url.substring(0, url.length - '/manifest.json'.length);
     }
@@ -42,12 +54,25 @@ class AddonService {
     return url;
   }
 
+  static String _decode(String s) {
+    try {
+      return Uri.decodeComponent(s);
+    } catch (_) {
+      return s;
+    }
+  }
+
   Future<Object?> _get(String url) async {
     final res = await _http.get(Uri.parse(url)).timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) {
       throw Exception('HTTP ${res.statusCode}');
     }
-    return jsonDecode(utf8.decode(res.bodyBytes));
+    final body = utf8.decode(res.bodyBytes);
+    if (body.trimLeft().startsWith('<')) {
+      throw Exception('ce lien mène à une page web, pas à un addon. '
+          'Copie le lien du bouton « Install » (stremio://…/manifest.json).');
+    }
+    return jsonDecode(body);
   }
 
   Future<Addon> manifest(String input) async {

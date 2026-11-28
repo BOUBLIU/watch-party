@@ -170,6 +170,14 @@ void main() {
         'https://stremio.torbox.app/abc');
     expect(AddonService.normalize(' https://x.y/conf/manifest.json '), 'https://x.y/conf');
     expect(AddonService.normalize('https://x.y/conf/'), 'https://x.y/conf');
+    // Lien d'installation Stremio Web (URL encodée dans le fragment).
+    expect(
+        AddonService.normalize('https://web.stremio.com/#/addons?addon='
+            'https%3A%2F%2Ftorrentio.strem.fun%2Flanguage%3Dfrench%7Ctorbox%3Dabc%2Fmanifest.json'),
+        'https://torrentio.strem.fun/language=french|torbox=abc');
+    expect(AddonService.normalize('https%3A%2F%2Ftorrentio.strem.fun%2Fx%2Fmanifest.json'),
+        'https://torrentio.strem.fun/x');
+    expect(AddonService.normalize('torrentio.strem.fun/x/manifest.json'), 'https://torrentio.strem.fun/x');
   });
 
   test('lecture des sources Stremio', () {
