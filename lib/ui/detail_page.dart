@@ -2,259 +2,554 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../room_controller.dart';
-import '../services/addons.dart';
-import 'home_page.dart';
+import '../services/library.dart';
+import '../services/source_picker.dart';
+import 'settings_page.dart';
+import 'shell.dart';
+import 'theme.dart';
+import 'widgets.dart';
 
+/// Fiche d'un film ou d'une série.
+///
+/// Un seul bouton « Lecture » / « Reprendre » : la meilleure source est choisie
+/// automatiquement (en cache TorBox, en français, dans la qualité préférée).
 class DetailPage extends StatefulWidget {
-  const DetailPage({super.key, required this.room, required this.item});
+  const DetailPage({super.key, required this.room, required this.item, this.autoPlay = false});
 
   final RoomController room;
   final MetaItem item;
+
+  /// Lance tout de suite la lecture (bouton « Lecture » de l'accueil, « Reprendre »).
+  final bool autoPlay;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
 }
 
+/// Ce que lance le bouton principal.
+class _Target {
+  _Target({required this.videoId, required this.label, required this.startAt, this.episode});
+  final String videoId;
+  final String label;
+  final double startAt;
+  final MetaVideo? episode;
+}
+
 class _DetailPageState extends State<DetailPage> {
-  late final Future<MetaItem?> _meta = widget.room.addons
+  RoomController get room => widget.room;
+  Library get library => room.library;
+
+  late final Future<MetaItem?> _meta = room.addons
       .meta(widget.item.type, widget.item.id)
       .catchError((_) => widget.item);
+  MetaItem? _loaded;
   int? _season;
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.item.name)),
-      body: FutureBuilder<MetaItem?>(
-        future: _meta,
-        builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final meta = snap.data ?? widget.item;
-          final isSeries = meta.type == 'series';
-          final seasons = {for (final v in meta.videos) v.season}.toList()..sort();
-          final realSeasons = seasons.where((s) => s > 0).toList();
-          _season ??= realSeasons.isNotEmpty ? realSeasons.first : (seasons.isNotEmpty ? seasons.first : null);
-          final episodes = meta.videos.where((v) => v.season == _season).toList()
-            ..sort((a, b) => a.episode.compareTo(b.episode));
-
-          return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (meta.poster != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.network(
-                        meta.poster!,
-                        width: 140,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => const SizedBox(width: 140),
-                      ),
-                    ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(meta.name, style: theme.textTheme.headlineSmall),
-                        const SizedBox(height: 6),
-                        Text(
-                          [
-                            if (meta.releaseInfo != null) meta.releaseInfo!,
-                            if (meta.imdbRating != null) '★ ${meta.imdbRating}',
-                            ...meta.genres.take(3),
-                          ].join(' · '),
-                        ),
-                        const SizedBox(height: 12),
-                        if (meta.description != null) Text(meta.description!),
-                        const SizedBox(height: 16),
-                        if (!isSeries)
-                          FilledButton.icon(
-                            onPressed: () => _pickSource(meta, meta.id, meta.name),
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(widget.room.inRoom ? 'Lancer pour le salon' : 'Choisir une source'),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (isSeries) ...[
-                const SizedBox(height: 24),
-                if (seasons.isNotEmpty)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final s in seasons)
-                        ChoiceChip(
-                          label: Text(s == 0 ? 'Bonus' : 'Saison $s'),
-                          selected: s == _season,
-                          onSelected: (_) => setState(() => _season = s),
-                        ),
-                    ],
-                  ),
-                const SizedBox(height: 8),
-                for (final ep in episodes)
-                  ListTile(
-                    leading: ep.thumbnail == null
-                        ? CircleAvatar(child: Text('${ep.episode}'))
-                        : ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: Image.network(
-                              ep.thumbnail!,
-                              width: 96,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => CircleAvatar(child: Text('${ep.episode}')),
-                            ),
-                          ),
-                    title: Text('${ep.episode}. ${ep.title ?? 'Épisode ${ep.episode}'}'),
-                    subtitle: ep.overview == null
-                        ? null
-                        : Text(ep.overview!, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    onTap: () => _pickSource(
-                      meta,
-                      ep.id,
-                      '${meta.name} — S${ep.season.toString().padLeft(2, '0')}E${ep.episode.toString().padLeft(2, '0')}',
-                    ),
-                  ),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  void _pickSource(MetaItem meta, String videoId, String title) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => SourcesPage(room: widget.room, meta: meta, videoId: videoId, title: title),
-      ),
-    );
-  }
-}
-
-class SourcesPage extends StatefulWidget {
-  const SourcesPage({super.key, required this.room, required this.meta, required this.videoId, required this.title});
-
-  final RoomController room;
-  final MetaItem meta;
-  final String videoId;
-  final String title;
+  /// videoId en cours de recherche de source (pour afficher le chargement).
+  String? _busy;
 
   @override
-  State<SourcesPage> createState() => _SourcesPageState();
-}
+  void initState() {
+    super.initState();
+    _meta.then((m) {
+      if (!mounted) return;
+      final meta = m ?? widget.item;
+      setState(() => _loaded = meta);
+      final target = _primaryTarget(meta);
+      if (target != null) {
+        final ep = target.episode;
+        if (ep != null) setState(() => _season = ep.season);
+        if (widget.autoPlay) _play(meta, target);
+      }
+    });
+  }
 
-class _SourcesPageState extends State<SourcesPage> {
-  late final Future<StreamResults> _results = widget.room.addons.streams(
-    widget.room.settings.addons,
-    widget.meta.type,
-    widget.videoId,
+  List<MetaVideo> _episodes(MetaItem meta) =>
+      meta.videos.toList()
+        ..sort((a, b) => a.season != b.season ? a.season.compareTo(b.season) : a.episode.compareTo(b.episode));
+
+  String _episodeLabel(MetaVideo v) => 'S${v.season}:É${v.episode}${v.title != null ? ' · ${v.title}' : ''}';
+
+  /// Film : reprendre ou lire. Série : reprendre l'épisode en cours, ou
+  /// passer au suivant s'il est fini, ou commencer au premier.
+  _Target? _primaryTarget(MetaItem meta) {
+    final entry = library.entryFor(meta.id);
+    if (meta.type != 'series') {
+      if (entry != null && !entry.finished) {
+        return _Target(videoId: meta.id, label: 'Reprendre', startAt: entry.position);
+      }
+      return _Target(videoId: meta.id, label: 'Lecture', startAt: 0);
+    }
+    final eps = _episodes(meta).where((v) => v.season > 0).toList();
+    if (eps.isEmpty) return null;
+    if (entry != null) {
+      final i = eps.indexWhere((v) => v.id == entry.videoId);
+      if (i >= 0 && !entry.finished) {
+        final v = eps[i];
+        return _Target(
+          videoId: v.id,
+          label: 'Reprendre S${v.season}:É${v.episode}',
+          startAt: entry.position,
+          episode: v,
+        );
+      }
+      if (i >= 0 && i + 1 < eps.length) {
+        final v = eps[i + 1];
+        return _Target(videoId: v.id, label: 'Lecture S${v.season}:É${v.episode}', startAt: 0, episode: v);
+      }
+    }
+    final v = eps.first;
+    return _Target(videoId: v.id, label: 'Lecture S${v.season}:É${v.episode}', startAt: 0, episode: v);
+  }
+
+  MediaInfo _media(MetaItem meta, StreamSource s, String videoId, MetaVideo? ep) => MediaInfo(
+    title: ep == null
+        ? meta.name
+        : '${meta.name} — S${ep.season.toString().padLeft(2, '0')}E${ep.episode.toString().padLeft(2, '0')}',
+    url: s.url!,
+    poster: meta.poster,
+    metaType: meta.type,
+    metaId: meta.id,
+    videoId: videoId,
+    httpHeaders: s.httpHeaders,
+    name: meta.name,
+    background: ep?.thumbnail ?? meta.background,
+    episodeLabel: ep == null ? null : _episodeLabel(ep),
   );
-  String _filter = '';
 
-  Future<void> _launch(StreamSource s) async {
-    final room = widget.room;
-    final media = MediaInfo(
-      title: widget.title,
-      url: s.url!,
-      poster: widget.meta.poster,
-      metaType: widget.meta.type,
-      metaId: widget.meta.id,
-      videoId: widget.videoId,
-      httpHeaders: s.httpHeaders,
-    );
+  Future<List<StreamSource>?> _findSources(MetaItem meta, String videoId) async {
+    if (room.settings.addons.isEmpty) {
+      await _askForAddon();
+      return null;
+    }
+    final res = await room.addons.streams(room.settings.addons, meta.type, videoId);
+    return SourcePicker.rank(res.streams, pref: room.settings.quality, frenchFirst: room.settings.frenchFirst);
+  }
+
+  /// Lecture en un clic : meilleure source, à la bonne position.
+  Future<void> _play(MetaItem meta, _Target t) async {
+    if (_busy != null) return;
+    setState(() => _busy = t.videoId);
+    try {
+      final ranked = await _findSources(meta, t.videoId);
+      if (ranked == null || !mounted) return;
+      if (ranked.isEmpty) {
+        _snack('Aucune source disponible pour l\'instant. Essaie plus tard ou un autre titre.');
+        return;
+      }
+      await _launch(meta, ranked.first, t.videoId, t.episode, t.startAt);
+    } catch (e) {
+      _snack('Impossible de trouver une source : $e');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _launch(MetaItem meta, StreamSource s, String videoId, MetaVideo? ep, double startAt) async {
     final solo = !room.inRoom;
-    await room.launch(media);
-    if (!mounted) return;
-    Navigator.of(context).popUntil((r) => r.isFirst);
-    // En salon, le lecteur s'ouvre tout seul quand le serveur confirme.
+    await room.launch(_media(meta, s, videoId, ep), startAt: startAt);
+    // En salon, le lecteur s'ouvre tout seul chez tout le monde.
     if (solo) openPlayer(room);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: widget.room.settings.addons.isEmpty
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('Ajoute d\'abord ton addon TorBox dans l\'onglet Réglages.', textAlign: TextAlign.center),
-              ),
-            )
-          : FutureBuilder<StreamResults>(
-              future: _results,
-              builder: (context, snap) {
-                if (snap.connectionState != ConnectionState.done) {
-                  return const Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [CircularProgressIndicator(), SizedBox(height: 12), Text('Recherche des sources…')],
-                    ),
+  /// Choix manuel de la source (pour les curieux).
+  Future<void> _chooseSource(MetaItem meta, _Target t) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        builder: (context, scroll) => FutureBuilder<List<StreamSource>?>(
+          future: _findSources(meta, t.videoId),
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final list = snap.data ?? const [];
+            if (list.isEmpty) return const Center(child: Text('Aucune source trouvée.'));
+            return ListView.builder(
+              controller: scroll,
+              itemCount: list.length + 1,
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Text('Choisir la source', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                   );
                 }
-                final res = snap.data!;
-                final f = _filter.toLowerCase();
-                final list = res.streams
-                    .where((s) => f.isEmpty || '${s.name} ${s.description}'.toLowerCase().contains(f))
-                    .toList();
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: TextField(
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.filter_list),
-                          hintText: 'Filtrer (1080p, 4K, FRENCH, MULTI…)',
-                          isDense: true,
-                        ),
-                        onChanged: (v) => setState(() => _filter = v),
-                      ),
-                    ),
-                    for (final e in res.errors)
-                      ListTile(
-                        dense: true,
-                        leading: Icon(Icons.warning_amber, color: theme.colorScheme.error),
-                        title: Text('Addon en erreur — $e'),
-                      ),
-                    if (list.isEmpty) const Expanded(child: Center(child: Text('Aucune source trouvée.'))),
-                    if (list.isNotEmpty)
-                      Expanded(
-                        child: ListView.separated(
-                          itemCount: list.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, i) {
-                            final s = list[i];
-                            return ListTile(
-                              enabled: s.playable,
-                              leading: Icon(s.playable ? Icons.play_circle_outline : Icons.block),
-                              title: Text(s.name.replaceAll('\n', ' ')),
-                              subtitle: Text(
-                                s.playable
-                                    ? s.description
-                                    : '${s.description}\nTorrent brut : non lisible directement. Utilise l\'addon TorBox.',
-                                maxLines: 4,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              isThreeLine: true,
-                              onTap: s.playable ? () => _launch(s) : null,
-                            );
-                          },
-                        ),
-                      ),
-                  ],
+                final s = list[i - 1];
+                return ListTile(
+                  leading: i == 1 ? const Icon(Icons.star, color: Colors.amber) : const Icon(Icons.play_circle_outline),
+                  title: Text(SourcePicker.badge(s).isEmpty ? s.name.replaceAll('\n', ' ') : SourcePicker.badge(s)),
+                  subtitle: Text(s.description, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  onTap: () {
+                    Navigator.pop(sheet);
+                    _launch(meta, s, t.videoId, t.episode, t.startAt);
+                  },
                 );
               },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _askForAddon() => showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Ajoute ton addon TorBox'),
+      content: const Text(
+        'Pour lire des films, colle une fois l\'URL de ton addon (Torrentio + TorBox) dans les réglages.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Plus tard')),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(dialog);
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsPage(room: room)));
+          },
+          child: const Text('Ouvrir les réglages'),
+        ),
+      ],
+    ),
+  );
+
+  void _snack(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = _loaded ?? widget.item;
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 900;
+    final pad = edgePadding(context);
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        leading: IconButton.filledTonal(
+          style: IconButton.styleFrom(backgroundColor: Colors.black45),
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).maybePop(),
+        ),
+      ),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([library, room]),
+        builder: (context, _) => ListView(
+          padding: const EdgeInsets.only(bottom: 40),
+          children: [
+            _Backdrop(meta: meta, height: wide ? (size.width * 0.3).clamp(300.0, 460.0) : 260),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: pad),
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900), child: _info(meta, wide)),
             ),
+            if (meta.type == 'series' && _loaded != null) _episodesSection(meta, pad),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _info(MetaItem meta, bool wide) {
+    final target = _loaded == null ? null : _primaryTarget(meta);
+    final entry = library.entryFor(meta.id);
+    final showProgress = entry != null && !entry.finished && target != null && target.startAt > 0;
+    final others = room.members.where((m) => m.name != room.myName).map((m) => m.name).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          meta.name,
+          style: TextStyle(fontSize: wide ? 40 : 28, fontWeight: FontWeight.w900, height: 1.1),
+        ),
+        const SizedBox(height: 10),
+        DefaultTextStyle.merge(
+          style: const TextStyle(color: AppColors.textDim, fontSize: 15),
+          child: Wrap(
+            spacing: 14,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (meta.imdbRating != null)
+                Text(
+                  '★ ${meta.imdbRating}',
+                  style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w700),
+                ),
+              if (meta.releaseInfo != null) Text(meta.releaseInfo!),
+              if (meta.type == 'series') const Text('Série'),
+              if (meta.genres.isNotEmpty) Text(meta.genres.take(3).join(' • ')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        if (target == null && _loaded == null)
+          const SizedBox(height: 56, child: Center(child: CircularProgressIndicator()))
+        else if (target != null) ...[
+          SizedBox(
+            width: wide ? 360 : double.infinity,
+            child: PlayButton(
+              label: _busy == target.videoId ? 'Recherche de la source…' : target.label,
+              loading: _busy == target.videoId,
+              onPressed: () => _play(meta, target),
+            ),
+          ),
+          if (showProgress) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: wide ? 360 : double.infinity,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(borderRadius: BorderRadius.circular(2), child: ProgressStrip(entry.fraction)),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Reste ${formatRemaining(Duration(seconds: (entry.duration - entry.position).round()))}',
+                    style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              if (showProgress)
+                _ActionIcon(
+                  icon: Icons.replay,
+                  label: 'Recommencer',
+                  onTap: () =>
+                      _play(meta, _Target(videoId: target.videoId, label: '', startAt: 0, episode: target.episode)),
+                ),
+              _ActionIcon(
+                icon: library.inMyList(meta.id) ? Icons.check : Icons.add,
+                label: 'Ma liste',
+                onTap: () => library.toggleMyList(meta),
+              ),
+              _ActionIcon(icon: Icons.tune, label: 'Sources', onTap: () => _chooseSource(meta, target)),
+            ],
+          ),
+        ],
+        if (room.inRoom) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Icons.group, size: 18, color: AppColors.green),
+              const SizedBox(width: 8),
+              Text(
+                others.isEmpty
+                    ? 'Salon ouvert : le film se lancera pour tous ceux qui rejoignent'
+                    : 'Se lancera aussi chez ${others.join(', ')}',
+                style: const TextStyle(color: AppColors.green),
+              ),
+            ],
+          ),
+        ],
+        if (meta.description != null) ...[
+          const SizedBox(height: 18),
+          Text(meta.description!, style: const TextStyle(fontSize: 16, height: 1.4)),
+        ],
+      ],
+    );
+  }
+
+  Widget _episodesSection(MetaItem meta, double pad) {
+    final all = _episodes(meta);
+    final seasons = {for (final v in all) v.season}.toList()
+      ..sort((a, b) => a == 0 ? 1 : (b == 0 ? -1 : a.compareTo(b)));
+    if (seasons.isEmpty) return const SizedBox.shrink();
+    final season = _season ?? seasons.firstWhere((s) => s > 0, orElse: () => seasons.first);
+    final eps = all.where((v) => v.season == season).toList();
+    final entry = library.entryFor(meta.id);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 28, pad, 0),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text('Épisodes', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                const Spacer(),
+                DecoratedBox(
+                  decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(6)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: DropdownButton<int>(
+                      value: season,
+                      underline: const SizedBox.shrink(),
+                      dropdownColor: AppColors.surfaceHigh,
+                      items: [
+                        for (final s in seasons)
+                          DropdownMenuItem(value: s, child: Text(s == 0 ? 'Bonus' : 'Saison $s')),
+                      ],
+                      onChanged: (s) => setState(() => _season = s),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final ep in eps)
+              _EpisodeTile(
+                ep: ep,
+                progress: library.episodeProgress(ep.id),
+                loading: _busy == ep.id,
+                onTap: () {
+                  final saved = library.episodeProgress(ep.id);
+                  final resume = entry != null && entry.videoId == ep.id && !entry.finished ? entry.position : 0.0;
+                  _play(
+                    meta,
+                    _Target(
+                      videoId: ep.id,
+                      label: '',
+                      startAt: (saved ?? 0) < Library.finishedAt ? resume : 0,
+                      episode: ep,
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.meta, required this.height});
+  final MetaItem meta;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        NetImage(meta.background ?? meta.poster, width: MediaQuery.sizeOf(context).width),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: [AppColors.background, Color(0x990B0B0B), Color(0x330B0B0B), Color(0x000B0B0B)],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ActionIcon extends StatelessWidget {
+  const _ActionIcon({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(8),
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Column(
+        children: [
+          Icon(icon, size: 28),
+          const SizedBox(height: 4),
+          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textDim)),
+        ],
+      ),
+    ),
+  );
+}
+
+class _EpisodeTile extends StatelessWidget {
+  const _EpisodeTile({required this.ep, required this.progress, required this.loading, required this.onTap});
+  final MetaVideo ep;
+  final double? progress;
+  final bool loading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final thumbW = compact ? 130.0 : 180.0;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!compact)
+              SizedBox(
+                width: 36,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 30),
+                  child: Text('${ep.episode}', style: const TextStyle(fontSize: 22, color: AppColors.textDim)),
+                ),
+              ),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                width: thumbW,
+                height: thumbW * 9 / 16,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NetImage(ep.thumbnail, width: thumbW),
+                    Center(
+                      child: loading
+                          ? const CircularProgressIndicator()
+                          : Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.black45,
+                                border: Border.all(color: Colors.white70),
+                              ),
+                              padding: const EdgeInsets.all(4),
+                              child: const Icon(Icons.play_arrow),
+                            ),
+                    ),
+                    if (progress != null) Positioned(left: 0, right: 0, bottom: 0, child: ProgressStrip(progress!)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    compact
+                        ? '${ep.episode}. ${ep.title ?? 'Épisode ${ep.episode}'}'
+                        : (ep.title ?? 'Épisode ${ep.episode}'),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  if (ep.overview != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      ep.overview!,
+                      maxLines: compact ? 2 : 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.35),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

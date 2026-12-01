@@ -11,6 +11,9 @@ class MediaInfo {
     this.metaId,
     this.videoId,
     this.httpHeaders,
+    this.name,
+    this.background,
+    this.episodeLabel,
   });
 
   /// Titre affiché (ex. « Dune — S01E02 »).
@@ -30,6 +33,12 @@ class MediaInfo {
   /// En-têtes HTTP exigés par certaines sources (`behaviorHints.proxyHeaders`).
   final Map<String, String>? httpHeaders;
 
+  /// Nom du film ou de la série (sans l'épisode), image de fond, et
+  /// libellé de l'épisode (ex. « S1:E2 · Le Départ ») pour « Reprendre ».
+  final String? name;
+  final String? background;
+  final String? episodeLabel;
+
   Map<String, dynamic> toJson() => {
     'title': title,
     'url': url,
@@ -38,6 +47,9 @@ class MediaInfo {
     if (metaId != null) 'metaId': metaId,
     if (videoId != null) 'videoId': videoId,
     if (httpHeaders != null) 'httpHeaders': httpHeaders,
+    if (name != null) 'name': name,
+    if (background != null) 'background': background,
+    if (episodeLabel != null) 'episodeLabel': episodeLabel,
   };
 
   static MediaInfo? fromJson(Object? json) {
@@ -53,6 +65,9 @@ class MediaInfo {
       metaId: json['metaId'] as String?,
       videoId: json['videoId'] as String?,
       httpHeaders: headers is Map ? headers.map((k, v) => MapEntry(k.toString(), v.toString())) : null,
+      name: json['name'] as String?,
+      background: json['background'] as String?,
+      episodeLabel: json['episodeLabel'] as String?,
     );
   }
 }
@@ -165,6 +180,7 @@ class MetaItem {
     required this.name,
     this.poster,
     this.background,
+    this.logo,
     this.description,
     this.releaseInfo,
     this.imdbRating,
@@ -177,6 +193,7 @@ class MetaItem {
   final String name;
   final String? poster;
   final String? background;
+  final String? logo;
   final String? description;
   final String? releaseInfo;
   final String? imdbRating;
@@ -195,6 +212,7 @@ class MetaItem {
       name: name.toString(),
       poster: json['poster'] as String?,
       background: json['background'] as String?,
+      logo: json['logo'] as String?,
       description: json['description'] as String?,
       releaseInfo: json['releaseInfo']?.toString(),
       imdbRating: json['imdbRating']?.toString(),

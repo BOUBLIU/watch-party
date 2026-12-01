@@ -9,28 +9,43 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'models.dart';
 import 'services/addons.dart';
+import 'services/library.dart';
 import 'services/settings.dart';
 import 'sync/sync_client.dart';
 import 'sync/sync_server.dart';
 
-enum RoomStatus { idle, connecting, connected, lost }
+/// `searching` : invité qui attend que le PC de l'hôte soit en ligne (réessaie tout seul).
+enum RoomStatus { idle, connecting, connected, lost, searching }
 
 /// Cœur de l'app : le lecteur, le salon (hôte ou invité) et la synchronisation.
 class RoomController extends ChangeNotifier {
-  RoomController(this.settings) {
+  RoomController(this.settings, this.library) {
     _subs.addAll([
       player.stream.buffering.listen(_onBuffering),
       player.stream.error.listen(_onPlayerError),
-      player.stream.playing.listen((_) => notifyListeners()),
+      player.stream.playing.listen((playing) {
+        if (!playing) _saveProgress();
+        notifyListeners();
+      }),
+      player.stream.completed.listen((done) {
+        if (done) _saveProgress();
+      }),
       player.stream.width.listen((_) => _fitTexture()),
       player.stream.height.listen((_) => _fitTexture()),
     ]);
     unawaited(_tunePlayer());
     _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _correctDrift());
+    _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveProgress());
   }
 
   final Settings settings;
+  final Library library;
   final addons = AddonService();
+  Timer? _progressTimer;
+
+  /// Écart avec le salon : notifié à part, pour ne pas reconstruire tout
+  /// l'écran deux fois par seconde.
+  final driftNotifier = ValueNotifier<double>(0);
   late final Player player = Player(
     configuration: PlayerConfiguration(
       title: 'Watch Party',
@@ -170,7 +185,7 @@ class RoomController extends ChangeNotifier {
     await leave();
     _setStatus(RoomStatus.connecting);
     try {
-      final server = SyncServer();
+      final server = SyncServer(code: settings.roomCode);
       await server.start(port: settings.port);
       _server = server;
       await _connect('127.0.0.1', server.port!, server.code, isHost: true);
@@ -189,8 +204,10 @@ class RoomController extends ChangeNotifier {
 
   /// Rejoint le salon d'un autre appareil. [address] accepte `100.x.y.z`,
   /// `mon-pc.tailnet.ts.net`, ou `adresse:port`.
-  Future<void> join(String address, String code) async {
+  Future<void> join(String address, String code, {bool retry = false}) async {
+    _retryTimer?.cancel();
     await leave();
+    _autoRetry = retry;
     var host = address.trim();
     var port = settings.port;
     host = host.replaceFirst(RegExp(r'^(https?|wss?)://'), '');
@@ -207,16 +224,57 @@ class RoomController extends ChangeNotifier {
     }
     settings.lastHost = address;
     settings.lastCode = code;
-    _setStatus(RoomStatus.connecting);
+    _setStatus(retry ? RoomStatus.searching : RoomStatus.connecting);
     try {
       await _connect(host, port, code.trim().toUpperCase(), isHost: false);
+      _autoRetry = false;
+      return;
     } on WebSocketException catch (_) {
+      // Mauvais code : inutile de réessayer en boucle.
+      _autoRetry = false;
       _fail('Code incorrect, ou ce n\'est pas un salon Watch Party.');
+      return;
     } on TimeoutException catch (_) {
-      _fail('Le PC de l\'hôte ne répond pas. Vérifie l\'adresse, Tailscale et le pare-feu Windows.');
+      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Watch Party et Tailscale ouverts.');
+    } on SocketException catch (_) {
+      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Watch Party et Tailscale ouverts.');
     } catch (e) {
       _fail('Connexion impossible : $e');
     }
+    if (_autoRetry) _scheduleRetry();
+  }
+
+  Timer? _retryTimer;
+  bool _autoRetry = false;
+
+  /// Réessaie de rejoindre le salon toutes les 8 s, sans rien demander.
+  void _scheduleRetry() {
+    _retryTimer?.cancel();
+    status = RoomStatus.searching;
+    notifyListeners();
+    _retryTimer = Timer(const Duration(seconds: 8), () {
+      if (status == RoomStatus.searching) {
+        unawaited(join(settings.lastHost, settings.lastCode, retry: true));
+      }
+    });
+  }
+
+  /// Au lancement de l'app : ouvre le salon (PC) ou le rejoint (invitée),
+  /// selon le rôle choisi au premier lancement. Aucune manipulation.
+  Future<void> autoConnect() async {
+    if (settings.role == DeviceRole.host && settings.autoHost) {
+      await host();
+    } else if (settings.role == DeviceRole.guest && settings.autoJoin && settings.lastHost.isNotEmpty) {
+      await join(settings.lastHost, settings.lastCode, retry: true);
+    }
+  }
+
+  /// Arrête d'attendre l'hôte.
+  void stopSearching() {
+    _retryTimer?.cancel();
+    _autoRetry = false;
+    error = null;
+    _setStatus(RoomStatus.idle);
   }
 
   Future<void> reconnect() async {
@@ -255,8 +313,17 @@ class RoomController extends ChangeNotifier {
       client.done.then((_) {
         if (_client == client) {
           _client = null;
-          error = 'Connexion au salon perdue.';
-          _setStatus(RoomStatus.lost);
+          if (_server != null) {
+            // Notre propre serveur : on se reconnecte tout de suite.
+            unawaited(reconnect());
+          } else if (settings.autoJoin) {
+            error = 'Connexion perdue, reconnexion…';
+            _autoRetry = true;
+            _scheduleRetry();
+          } else {
+            error = 'Connexion au salon perdue.';
+            _setStatus(RoomStatus.lost);
+          }
         }
       }),
     );
@@ -272,6 +339,7 @@ class RoomController extends ChangeNotifier {
   }
 
   Future<void> leave() async {
+    _retryTimer?.cancel();
     await _disconnectClient();
     await _server?.stop();
     _server = null;
@@ -338,17 +406,27 @@ class RoomController extends ChangeNotifier {
   // ------------------------------------------------------ Lecture
 
   /// Lance un média : pour tout le salon si on est connecté, sinon en solo.
-  Future<void> launch(MediaInfo media) async {
+  /// [startAt] : position de départ en secondes (pour « Reprendre »).
+  Future<void> launch(MediaInfo media, {double startAt = 0}) async {
+    _saveProgress();
     if (inRoom) {
-      _client!.send({'type': 'load', 'media': media.toJson()});
+      _client!.send({'type': 'load', 'media': media.toJson(), 'position': startAt});
     } else {
       _loadedVersion = -1;
       current = media;
       usingRelay = false;
       remote = PlaybackState();
-      await player.open(Media(media.url, httpHeaders: media.httpHeaders));
+      await player.open(Media(media.url, httpHeaders: media.httpHeaders, start: startAt > 1 ? _dur(startAt) : null));
       notifyListeners();
     }
+  }
+
+  /// Mémorise où on en est (toutes les 10 s, à la pause, en quittant le lecteur).
+  void _saveProgress() {
+    final m = current;
+    final d = player.state.duration;
+    if (m == null || d == Duration.zero || _opening) return;
+    library.record(m, _localPosition, d.inMilliseconds / 1000.0);
   }
 
   String _urlFor(MediaInfo media) => usingRelay && _client != null ? _client!.relayUri.toString() : media.url;
@@ -390,6 +468,7 @@ class RoomController extends ChangeNotifier {
   }
 
   Future<void> _openRemote(MediaInfo media, {bool keepSource = false}) async {
+    _saveProgress();
     _opening = true;
     _loadedVersion = remote.version;
     final isNew = current?.url != media.url;
@@ -438,6 +517,7 @@ class RoomController extends ChangeNotifier {
   }
 
   void setWatching(bool value) {
+    if (!value) _saveProgress();
     watching = value;
     if (!value) _reportBuffering(false);
     if (value) {
@@ -525,7 +605,7 @@ class RoomController extends ChangeNotifier {
       drift = raw;
       if (raw.abs() > 0.25) await _syncSeek(expected);
       if (player.state.rate != 1.0) await player.setRate(1.0);
-      notifyListeners();
+      driftNotifier.value = drift;
       return;
     }
 
@@ -533,7 +613,7 @@ class RoomController extends ChangeNotifier {
       drift = raw;
       // Petite avance pour compenser le temps que prend le saut lui-même.
       await _syncSeek(expected + 0.15);
-      notifyListeners();
+      driftNotifier.value = drift;
       return;
     }
 
@@ -550,7 +630,7 @@ class RoomController extends ChangeNotifier {
       rate = (rate * 200).round() / 200; // pas de 0,5 % : évite des changements incessants
     }
     if ((player.state.rate - rate).abs() > 0.001) await player.setRate(rate);
-    notifyListeners();
+    driftNotifier.value = drift;
   }
 
   Future<void> _syncSeek(double seconds) async {
@@ -572,6 +652,26 @@ class RoomController extends ChangeNotifier {
 
   Future<void> useSubtitle(SubtitleSource s) =>
       player.setSubtitleTrack(SubtitleTrack.uri(s.url, title: s.lang, language: s.lang));
+
+  /// Texte d'invitation à envoyer (une seule fois) : adresse et code du salon.
+  Future<String> invitation() async {
+    final addresses = await localAddresses();
+    final best = addresses.isEmpty ? '?' : addresses.first.$1;
+    return 'Rejoins mon salon Watch Party 🎬\nAdresse : $best:$port\nCode : ${roomCode ?? settings.roomCode}';
+  }
+
+  /// Lit une invitation collée (« Adresse : 100.x.y.z:8642 / Code : ABC123 »).
+  static (String, String)? parseInvitation(String text) {
+    final addr = RegExp(
+      r'\b((?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net(?::\d{2,5})?)\b',
+      caseSensitive: false,
+    ).firstMatch(text);
+    final code =
+        RegExp(r'code\s*:?\s*([A-Z0-9]{6})\b', caseSensitive: false).firstMatch(text) ??
+        RegExp(r'[/#\s]([A-Z2-9]{6})\s*$').firstMatch(text.trim());
+    if (addr == null || code == null) return null;
+    return (addr.group(1)!, code.group(1)!.toUpperCase());
+  }
 
   /// Adresses IPv4 de cet appareil, pour que l'invité sache où se connecter.
   static Future<List<(String, String)>> localAddresses() async {
@@ -596,7 +696,10 @@ class RoomController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _saveProgress();
     _syncTimer?.cancel();
+    _progressTimer?.cancel();
+    _retryTimer?.cancel();
     _scheduledStart?.cancel();
     _bufferingDebounce?.cancel();
     for (final s in _subs) {

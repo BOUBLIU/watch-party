@@ -1,0 +1,256 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../room_controller.dart';
+import '../services/addons.dart';
+import '../services/settings.dart';
+import '../services/source_picker.dart';
+import 'theme.dart';
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.room});
+
+  final RoomController room;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  Settings get settings => widget.room.settings;
+  late final _name = TextEditingController(text: settings.name);
+  late final _port = TextEditingController(text: '${settings.port}');
+  final _addon = TextEditingController();
+  bool _adding = false;
+  String? _addonError;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _port.dispose();
+    _addon.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addAddon() async {
+    final input = _addon.text.trim();
+    if (input.isEmpty) return;
+    setState(() {
+      _adding = true;
+      _addonError = null;
+    });
+    try {
+      final addon = await widget.room.addons.manifest(input);
+      final list = [...settings.addons];
+      if (!list.map(AddonService.normalize).contains(addon.baseUrl)) list.add(addon.baseUrl);
+      settings.addons = list;
+      _addon.clear();
+    } catch (e) {
+      _addonError = 'Addon introuvable : $e';
+    }
+    if (mounted) setState(() => _adding = false);
+  }
+
+  Widget _section(String title, List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(top: 28),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title.toUpperCase(),
+          style: const TextStyle(
+            color: AppColors.textDim,
+            fontSize: 13,
+            letterSpacing: 1.2,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final role = settings.role;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Réglages')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+            children: [
+              _section('Profil', [
+                TextField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Ton prénom'),
+                  onChanged: (v) => settings.name = v,
+                ),
+              ]),
+              _section('Regarder ensemble', [
+                SegmentedButton<DeviceRole?>(
+                  segments: const [
+                    ButtonSegment(value: DeviceRole.host, label: Text('J\'accueille'), icon: Icon(Icons.computer)),
+                    ButtonSegment(value: DeviceRole.guest, label: Text('Je rejoins'), icon: Icon(Icons.phone_android)),
+                    ButtonSegment(value: null, label: Text('Seul·e')),
+                  ],
+                  selected: {role},
+                  onSelectionChanged: (s) => setState(() => settings.role = s.first),
+                ),
+                if (role == DeviceRole.host) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Ouvrir le salon au lancement'),
+                    subtitle: const Text('Plus besoin d\'appuyer sur « Ouvrir le salon ».'),
+                    value: settings.autoHost,
+                    onChanged: (v) => setState(() => settings.autoHost = v),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Code du salon'),
+                    subtitle: Text('${settings.roomCode} — toujours le même'),
+                    trailing: TextButton(
+                      onPressed: () => showDialog<void>(
+                        context: context,
+                        builder: (dialog) => AlertDialog(
+                          title: const Text('Changer le code ?'),
+                          content: const Text('Ton invité·e devra recoller une nouvelle invitation.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Annuler')),
+                            FilledButton(
+                              onPressed: () {
+                                settings.regenerateRoomCode();
+                                Navigator.pop(dialog);
+                                setState(() {});
+                                if (widget.room.isHost) widget.room.host();
+                              },
+                              child: const Text('Changer'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      child: const Text('Changer'),
+                    ),
+                  ),
+                ],
+                if (role == DeviceRole.guest) ...[
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Rejoindre automatiquement'),
+                    subtitle: Text(
+                      settings.lastHost.isEmpty
+                          ? 'Rejoins une première fois un salon pour l\'activer.'
+                          : 'Se connecte à ${settings.lastHost} dès qu\'il est en ligne, et se reconnecte en cas de coupure.',
+                    ),
+                    value: settings.autoJoin,
+                    onChanged: (v) => setState(() => settings.autoJoin = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Lire via le PC de l\'hôte'),
+                    subtitle: const Text(
+                      'Si les vidéos ne se lancent pas chez toi. Utilise la connexion de l\'hôte '
+                      '(bascule aussi automatiquement en cas d\'erreur).',
+                    ),
+                    value: settings.preferRelay,
+                    onChanged: (v) => setState(() => widget.room.setRelay(v)),
+                  ),
+                ],
+              ]),
+              _section('Lecture', [
+                const Text('Qualité choisie automatiquement'),
+                const SizedBox(height: 8),
+                SegmentedButton<QualityPref>(
+                  segments: [
+                    for (final q in QualityPref.values) ButtonSegment(value: q, label: Text(q.label.split(' ').first)),
+                  ],
+                  selected: {settings.quality},
+                  onSelectionChanged: (s) => setState(() => settings.quality = s.first),
+                ),
+                const SizedBox(height: 4),
+                Text(settings.quality.label, style: const TextStyle(color: AppColors.textDim, fontSize: 12)),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Privilégier le français'),
+                  subtitle: const Text('VF / TRUEFRENCH / MULTI en priorité.'),
+                  value: settings.frenchFirst,
+                  onChanged: (v) => setState(() => settings.frenchFirst = v),
+                ),
+              ]),
+              _section('Addons Stremio', [
+                const Text(
+                  'L\'URL de ton addon (Torrentio + TorBox). Elle contient ta clé : elle reste sur cet appareil. '
+                  'Ton invité·e n\'en a pas besoin.',
+                  style: TextStyle(color: AppColors.textDim, fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                for (final url in settings.addons)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.extension),
+                        title: FutureBuilder(
+                          future: widget.room.addons.manifest(url),
+                          builder: (_, snap) => Text(snap.data?.name ?? 'Addon'),
+                        ),
+                        subtitle: Text(_mask(url), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => setState(() => settings.addons = [...settings.addons]..remove(url)),
+                        ),
+                      ),
+                    ),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _addon,
+                        decoration: InputDecoration(
+                          labelText: 'URL du manifeste',
+                          hintText: 'stremio://… ou https://…/manifest.json',
+                          errorText: _addonError,
+                          errorMaxLines: 3,
+                        ),
+                        onSubmitted: (_) => _addAddon(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 56,
+                      child: _adding
+                          ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator())
+                          : FilledButton(onPressed: _addAddon, child: const Text('Ajouter')),
+                    ),
+                  ],
+                ),
+              ]),
+              _section('Avancé', [
+                TextField(
+                  controller: _port,
+                  decoration: const InputDecoration(labelText: 'Port du salon', helperText: 'Par défaut 8642'),
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) {
+                    final p = int.tryParse(v);
+                    if (p != null && p > 0 && p < 65536) settings.port = p;
+                  },
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Masque la partie de l'URL qui contient la clé API.
+  static String _mask(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return url;
+    final segs = uri.pathSegments.map((s) => s.length > 12 ? '${s.substring(0, 4)}…' : s).join('/');
+    return '${uri.host}/$segs';
+  }
+}

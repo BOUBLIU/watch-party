@@ -195,8 +195,15 @@ class _PlayerPageState extends State<PlayerPage> {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black87],
-          stops: [0, 0.2, 0.7, 1],
+          // Couleurs régulièrement espacées (pas de « stops » : rendu fiable partout).
+          colors: [
+            Colors.black54,
+            Colors.transparent,
+            Colors.transparent,
+            Colors.transparent,
+            Colors.black38,
+            Colors.black87,
+          ],
         ),
       ),
       child: SafeArea(
@@ -473,9 +480,12 @@ class _SyncBadge extends StatelessWidget {
   final RoomController room;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<double>(valueListenable: room.driftNotifier, builder: (context, _, _) => _badge());
+
+  Widget _badge() {
     if (!room.inRoom) {
-      return const Chip(label: Text('Solo'), visualDensity: VisualDensity.compact);
+      return const SizedBox.shrink();
     }
     final d = room.drift.abs();
     final waiting = room.remote.waitingFor;

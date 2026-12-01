@@ -1,5 +1,11 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../sync/sync_server.dart';
+import 'source_picker.dart';
+
+/// Rôle de cet appareil : il crée le salon (le PC) ou il le rejoint.
+enum DeviceRole { host, guest }
+
 /// Réglages enregistrés sur l'appareil (jamais envoyés ailleurs).
 class Settings {
   Settings._(this._prefs);
@@ -27,4 +33,47 @@ class Settings {
   /// Invité : passer par le PC de l'hôte au lieu du lien direct.
   bool get preferRelay => _prefs.getBool('preferRelay') ?? false;
   set preferRelay(bool v) => _prefs.setBool('preferRelay', v);
+
+  // ---------------------------------------------------- Sans manipulation
+
+  /// Premier lancement terminé (prénom et rôle choisis).
+  bool get onboarded => _prefs.getBool('onboarded') ?? false;
+  set onboarded(bool v) => _prefs.setBool('onboarded', v);
+
+  DeviceRole? get role => switch (_prefs.getString('role')) {
+    'host' => DeviceRole.host,
+    'guest' => DeviceRole.guest,
+    _ => null,
+  };
+  set role(DeviceRole? v) => v == null ? _prefs.remove('role') : _prefs.setString('role', v.name);
+
+  /// Code du salon fixe : il ne change jamais, l'invitée n'a pas à le retaper.
+  String get roomCode {
+    var code = _prefs.getString('roomCode');
+    if (code == null || code.length != 6) {
+      code = SyncServer.generateCode();
+      _prefs.setString('roomCode', code);
+    }
+    return code;
+  }
+
+  void regenerateRoomCode() => _prefs.setString('roomCode', SyncServer.generateCode());
+
+  /// Hôte : ouvrir le salon automatiquement au lancement de l'app.
+  bool get autoHost => _prefs.getBool('autoHost') ?? true;
+  set autoHost(bool v) => _prefs.setBool('autoHost', v);
+
+  /// Invité : rejoindre automatiquement le dernier salon (et réessayer tant
+  /// que l'hôte n'est pas en ligne).
+  bool get autoJoin => _prefs.getBool('autoJoin') ?? true;
+  set autoJoin(bool v) => _prefs.setBool('autoJoin', v);
+
+  // ---------------------------------------------------- Choix des sources
+
+  QualityPref get quality =>
+      QualityPref.values.firstWhere((q) => q.name == _prefs.getString('quality'), orElse: () => QualityPref.hd);
+  set quality(QualityPref v) => _prefs.setString('quality', v.name);
+
+  bool get frenchFirst => _prefs.getBool('frenchFirst') ?? true;
+  set frenchFirst(bool v) => _prefs.setBool('frenchFirst', v);
 }

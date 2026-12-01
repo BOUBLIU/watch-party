@@ -1,0 +1,307 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models.dart';
+import '../room_controller.dart';
+import '../services/library.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+typedef OpenItem = void Function(MetaItem item, {bool autoPlay});
+
+/// Accueil : une affiche à la une, puis « Reprendre », « Ma liste »,
+/// les tendances et quelques genres.
+class HomeView extends StatefulWidget {
+  const HomeView({super.key, required this.room, required this.onOpen});
+
+  final RoomController room;
+  final OpenItem onOpen;
+
+  @override
+  State<HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends State<HomeView> {
+  late final addons = widget.room.addons;
+  late final Future<List<MetaItem>> _movies = addons.catalog('movie');
+  late final Future<List<MetaItem>> _series = addons.catalog('series');
+  late final Future<List<MetaItem>> _topRated = addons.catalog('movie', id: 'imdbRating');
+  late final Future<MetaItem?> _hero = _pickHero();
+
+  static const _genres = [
+    ('movie', 'Action', 'Films d\'action'),
+    ('movie', 'Comedy', 'Comédies'),
+    ('series', 'Crime', 'Séries policières'),
+    ('movie', 'Animation', 'Animation'),
+    ('movie', 'Sci-Fi', 'Science-fiction'),
+    ('movie', 'Horror', 'Frissons'),
+    ('movie', 'Romance', 'Romance'),
+  ];
+  late final _genreFutures = [for (final g in _genres) addons.catalog(g.$1, genre: g.$2)];
+
+  Future<MetaItem?> _pickHero() async {
+    final list = await _movies;
+    if (list.isEmpty) return null;
+    // On prend un des premiers au hasard (change à chaque lancement), avec sa fiche complète.
+    final pick = list[DateTime.now().minute % (list.length < 5 ? list.length : 5)];
+    return await addons.meta(pick.type, pick.id).catchError((_) => pick) ?? pick;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final library = widget.room.library;
+    return ListView(
+      padding: EdgeInsets.only(bottom: 32),
+      children: [
+        FutureBuilder<MetaItem?>(
+          future: _hero,
+          builder: (context, snap) => _Hero(item: snap.data, library: library, onOpen: widget.onOpen),
+        ),
+        ListenableBuilder(
+          listenable: library,
+          builder: (context, _) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ContinueRow(library: library, onOpen: widget.onOpen),
+              if (library.myList.isNotEmpty)
+                MediaRow(
+                  title: 'Ma liste',
+                  height: posterWidth(context) * 1.5 + 16,
+                  itemCount: library.myList.length,
+                  itemBuilder: (_, i) {
+                    final m = library.myList[i];
+                    return PosterCard(
+                      title: m.name,
+                      poster: m.poster,
+                      width: posterWidth(context),
+                      onTap: () => widget.onOpen(m),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+        CatalogRow(title: 'Films tendances', future: _movies, onOpen: widget.onOpen),
+        CatalogRow(title: 'Séries tendances', future: _series, onOpen: widget.onOpen),
+        CatalogRow(title: 'Les mieux notés', future: _topRated, onOpen: widget.onOpen),
+        for (var i = 0; i < _genres.length; i++)
+          CatalogRow(title: _genres[i].$3, future: _genreFutures[i], onOpen: widget.onOpen),
+      ],
+    );
+  }
+}
+
+class _Hero extends StatelessWidget {
+  const _Hero({required this.item, required this.library, required this.onOpen});
+
+  final MetaItem? item;
+  final Library library;
+  final OpenItem onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 900;
+    final height = wide ? (size.width * 0.5).clamp(420.0, 680.0) : 520.0;
+    final item = this.item;
+    final pad = edgePadding(context);
+    return SizedBox(
+      height: height,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (item != null)
+            NetImage(wide ? (item.background ?? item.poster) : (item.poster ?? item.background), width: size.width),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [
+                  AppColors.background,
+                  Color(0xB30B0B0B),
+                  Color(0x400B0B0B),
+                  Color(0x000B0B0B),
+                  Color(0x000B0B0B),
+                ],
+              ),
+            ),
+          ),
+          if (wide)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xCC000000), Color(0x66000000), Color(0x00000000), Color(0x00000000)],
+                ),
+              ),
+            ),
+          if (item != null)
+            Positioned(
+              left: pad,
+              right: pad,
+              bottom: 24,
+              child: Column(
+                crossAxisAlignment: wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: wide ? 520 : 320, maxHeight: wide ? 160 : 110),
+                    child: item.logo != null
+                        ? NetImage(item.logo, fit: BoxFit.contain, placeholder: _title(item, wide))
+                        : _title(item, wide),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    [if (item.releaseInfo != null) item.releaseInfo!, ...item.genres.take(3)].join('  •  '),
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  if (wide && item.description != null) ...[
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: Text(
+                        item.description!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, height: 1.35),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      PlayButton(label: 'Lecture', onPressed: () => onOpen(item, autoPlay: true)),
+                      GreyButton(label: 'Plus d\'infos', icon: Icons.info_outline, onPressed: () => onOpen(item)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _title(MetaItem item, bool wide) => Text(
+    item.name,
+    maxLines: 2,
+    textAlign: wide ? TextAlign.start : TextAlign.center,
+    style: TextStyle(fontSize: wide ? 52 : 36, fontWeight: FontWeight.w900, height: 1),
+  );
+}
+
+/// « Reprendre » : vignettes larges avec la barre de progression.
+class _ContinueRow extends StatelessWidget {
+  const _ContinueRow({required this.library, required this.onOpen});
+
+  final Library library;
+  final OpenItem onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = library.continueWatching;
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final w = MediaQuery.sizeOf(context).width >= 900 ? 300.0 : 220.0;
+    return MediaRow(
+      title: 'Reprendre',
+      height: w * 9 / 16 + 64,
+      itemCount: entries.length,
+      itemBuilder: (context, i) {
+        final e = entries[i];
+        final item = MetaItem(id: e.metaId, type: e.type, name: e.name, poster: e.poster, background: e.background);
+        final remaining = Duration(seconds: (e.duration - e.position).round());
+        return SizedBox(
+          width: w,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => onOpen(item, autoPlay: true),
+            onLongPress: () => _menu(context, e, item),
+            onSecondaryTap: () => _menu(context, e, item),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: w,
+                    height: w * 9 / 16,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        NetImage(e.background ?? e.poster, width: w),
+                        const ColoredBox(color: Color(0x33000000)),
+                        Center(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.black45,
+                              border: Border.all(color: Colors.white, width: 2),
+                            ),
+                            padding: const EdgeInsets.all(6),
+                            child: const Icon(Icons.play_arrow, size: 30),
+                          ),
+                        ),
+                        Positioned(left: 0, right: 0, bottom: 0, child: ProgressStrip(e.finished ? 1 : e.fraction)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  e.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  e.finished
+                      ? 'Épisode suivant'
+                      : [
+                          if (e.episodeLabel != null) e.episodeLabel!,
+                          'Reste ${formatRemaining(remaining)}',
+                        ].join(' • '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppColors.textDim, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _menu(BuildContext context, WatchEntry e, MetaItem item) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: const Text('Plus d\'infos'),
+              onTap: () {
+                Navigator.pop(context);
+                onOpen(item);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.close),
+              title: const Text('Retirer de « Reprendre »'),
+              onTap: () {
+                Navigator.pop(context);
+                library.remove(e.metaId);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -7,6 +7,9 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 - **Lecteur** : basé sur libmpv. Il lit le MKV, le HEVC et le 4K, permet de choisir la piste audio et les sous-titres (intégrés ou en ligne via OpenSubtitles) et propose le plein écran.
 - **Salon** : ton PC fait office de serveur. Ta copine entre l'adresse et le code du salon. Lecture, pause et avance rapide sont synchronisées. Les petits écarts sont rattrapés en douceur (vitesse ±5 %), les gros par un saut direct.
 - **Chat et réactions** (❤️ 😂 😮…) qui flottent sur la vidéo.
+- **Reprendre** là où vous vous êtes arrêtés, **Ma liste**, et un accueil façon plateforme de streaming.
+- **Lecture en un clic** : la meilleure source est choisie automatiquement.
+- **Aucune manipulation à chaque séance** : code fixe, salon ouvert et rejoint automatiquement.
 - **Un seul compte TorBox suffit** : l'invité reçoit le lien de l'hôte. Si TorBox refuse la lecture depuis une autre IP, l'app passe automatiquement par le **relais du PC de l'hôte**.
 
 ## Installer
@@ -24,8 +27,7 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 ## 1. Ajouter ton addon TorBox (sur le PC de l'hôte)
 
 1. Récupère l'URL de ton addon :
-   - **Addon TorBox officiel** : sur le site de TorBox, ouvre la page de configuration Stremio et copie le lien d'installation.
-   - **Torrentio + TorBox** : sur la page de configuration de Torrentio, choisis TorBox, colle ta clé API puis copie le lien.
+   - **Torrentio + TorBox** (recommandé) : sur torrentio.strem.fun/configure, choisis TorBox, colle ta clé API, puis copie le lien du bouton « Install » (ou de la page Stremio Web qui s'ouvre).
    - **Depuis Stremio** : Addons → ton addon → bouton de partage, pour copier l'URL du manifeste.
 2. Dans Watch Party → **Réglages** → *Addons Stremio* : colle l'URL (`https://…/manifest.json` ou `stremio://…`) puis **Ajouter**.
 
@@ -43,19 +45,27 @@ Tailscale crée un réseau privé chiffré entre vos deux appareils, sans rien c
 
 **Sans Tailscale**, tu peux rediriger le port **8642** (TCP) de ta box vers ton PC et donner ton IP publique. Cela ne fonctionne pas derrière un CGNAT, ce qui arrive avec certains opérateurs et en 4G.
 
-## 3. Lancer une séance
+## 3. Première fois (une seule fois)
 
-**Toi, sur le PC :**
-1. Onglet **Salon** → **Créer le salon**. Un code (ex. `K7P2QX`) et ton adresse Tailscale s'affichent.
-2. Envoie-lui l'adresse et le code.
+1. **Sur le PC** : au premier lancement, entre ton prénom et choisis **« J'accueille la séance »**.
+2. Ouvre **Regarder ensemble** (la pastille en haut à droite) → **Copier l'invitation**, et envoie le message à ton invité·e.
+3. **Sur son appareil** : prénom → **« Je rejoins quelqu'un »** → **Coller l'invitation reçue**.
 
-**Elle, sur son téléphone ou son PC :**
-1. Onglet **Salon** → entre l'adresse (ex. `100.101.102.103`) et le code → **Rejoindre**.
+C'est tout. Ensuite il n'y a **plus rien à faire** :
 
-**Ensuite :**
-1. **Catalogue** → choisis un film ou un épisode → **Choisir une source** → touche une source (par ex. 1080p MULTI).
+- le code du salon **ne change jamais** ;
+- le PC **ouvre le salon tout seul** au lancement de l'app ;
+- l'invité·e **se connecte toute seule** dès que le PC est en ligne, et **se reconnecte** en cas de coupure.
+
+## 4. Une séance
+
+1. Choisis un film ou une série sur l'accueil, puis appuie sur **Lecture**.
+   La meilleure source est choisie automatiquement : déjà prête chez TorBox, en français, en 1080p.
+   Tu peux régler la qualité dans les Réglages, ou choisir une source à la main avec **Sources** sur la fiche.
 2. Le film s'ouvre **chez vous deux**. Chacun peut mettre en pause, reprendre ou avancer : l'autre suit.
-3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Rattrapage…* (orange) ou *Décalé* (rouge).
+3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
+
+**Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série. Sur la fiche, **Recommencer** repart du début.
 
 Raccourcis sur PC : `Espace` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
 
@@ -81,6 +91,8 @@ Architecture :
 | `lib/sync/sync_client.dart` | Connexion au salon et estimation du décalage d'horloge |
 | `lib/room_controller.dart` | Lecteur, application de l'état partagé, correction de dérive |
 | `lib/services/addons.dart` | Protocole des addons Stremio (catalogue, métadonnées, sources, sous-titres) |
-| `lib/ui/` | Écrans : Salon, Catalogue, détail et sources, Réglages, Lecteur |
+| `lib/services/library.dart` | Progression (« Reprendre ») et « Ma liste », stockées sur l'appareil |
+| `lib/services/source_picker.dart` | Choix automatique de la meilleure source |
+| `lib/ui/` | Écrans : Accueil, Films/Séries, Recherche, fiche, Regarder ensemble, Réglages, Lecteur |
 
 Protocole (JSON sur WebSocket) : `hello` → `welcome{state, chat}`, puis `load` / `play` / `pause` / `seek` → `state` diffusé à tous. Il y a aussi `chat`, `reaction`, `status{buffering}` et `ping`/`pong` pour l'horloge. La position partagée vaut `position + (maintenant_serveur − updatedAt)` pendant la lecture.

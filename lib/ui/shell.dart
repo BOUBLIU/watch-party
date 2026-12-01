@@ -1,0 +1,224 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../main.dart';
+import '../models.dart';
+import '../room_controller.dart';
+import 'browse_view.dart';
+import 'detail_page.dart';
+import 'home_view.dart';
+import 'player_page.dart';
+import 'room_page.dart';
+import 'settings_page.dart';
+import 'theme.dart';
+
+/// Écran principal : Accueil, Films, Séries, Ma liste, Recherche.
+class Shell extends StatefulWidget {
+  const Shell({super.key, required this.room});
+
+  final RoomController room;
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int _tab = 0;
+  StreamSubscription? _sub;
+
+  static const _tabs = [
+    (Icons.home_outlined, Icons.home, 'Accueil'),
+    (Icons.movie_outlined, Icons.movie, 'Films'),
+    (Icons.tv_outlined, Icons.tv, 'Séries'),
+    (Icons.bookmark_border, Icons.bookmark, 'Ma liste'),
+    (Icons.search, Icons.search, 'Recherche'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    // Quand quelqu'un lance un film dans le salon, le lecteur s'ouvre tout seul.
+    _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
+    // Salon ouvert / rejoint automatiquement : aucune manipulation.
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.room.autoConnect());
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  void _open(MetaItem item, {bool autoPlay = false}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DetailPage(room: widget.room, item: item, autoPlay: autoPlay),
+      ),
+    );
+  }
+
+  Widget _page() => switch (_tab) {
+    0 => HomeView(room: widget.room, onOpen: _open),
+    1 => BrowseView(key: const ValueKey('movie'), room: widget.room, type: 'movie', onOpen: _open),
+    2 => BrowseView(key: const ValueKey('series'), room: widget.room, type: 'series', onOpen: _open),
+    3 => MyListView(room: widget.room, onOpen: _open),
+    _ => SearchView(room: widget.room, onOpen: _open),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    if (wide) {
+      return Scaffold(
+        body: Stack(
+          children: [
+            Positioned.fill(child: _page()),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _TopBar(room: widget.room, tab: _tab, onTab: (i) => setState(() => _tab = i)),
+            ),
+          ],
+        ),
+      );
+    }
+    return Scaffold(
+      body: Stack(
+        children: [
+          Positioned.fill(child: _page()),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: _TopBar(room: widget.room, tab: _tab, compact: true, onTab: (i) => setState(() => _tab = i)),
+          ),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: [
+          for (final t in _tabs)
+            NavigationDestination(
+              icon: Icon(t.$1, color: AppColors.textDim),
+              selectedIcon: Icon(t.$2, color: Colors.white),
+              label: t.$3,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.room, required this.tab, required this.onTab, this.compact = false});
+
+  final RoomController room;
+  final int tab;
+  final ValueChanged<int> onTab;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = compact ? 12.0 : 48.0;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xE6000000), Color(0x00000000)],
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(pad, MediaQuery.paddingOf(context).top + 10, pad, 24),
+      child: Row(
+        children: [
+          const Text(
+            'WATCH PARTY',
+            style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w900, fontSize: 22, letterSpacing: 1),
+          ),
+          if (!compact) ...[
+            const SizedBox(width: 36),
+            for (var i = 0; i < 4; i++)
+              TextButton(
+                onPressed: () => onTab(i),
+                style: TextButton.styleFrom(foregroundColor: tab == i ? Colors.white : AppColors.textDim),
+                child: Text(
+                  _ShellState._tabs[i].$3,
+                  style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, fontSize: 15),
+                ),
+              ),
+          ],
+          const Spacer(),
+          if (!compact)
+            IconButton(
+              tooltip: 'Rechercher',
+              onPressed: () => onTab(4),
+              icon: Icon(Icons.search, color: tab == 4 ? Colors.white : AppColors.textDim),
+            ),
+          RoomPill(room: room),
+          IconButton(
+            tooltip: 'Réglages',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsPage(room: room))),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pastille « Regarder ensemble » : état du salon en un coup d'œil.
+class RoomPill extends StatelessWidget {
+  const RoomPill({super.key, required this.room});
+
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: room,
+      builder: (context, _) {
+        final others = room.members.where((m) => m.name != room.myName).map((m) => m.name).toList();
+        final (Color dot, String label) = switch (room.status) {
+          RoomStatus.connected when others.isNotEmpty => (AppColors.green, 'Avec ${others.join(', ')}'),
+          RoomStatus.connected => (AppColors.green, room.isHost ? 'Salon ouvert' : 'Connecté'),
+          RoomStatus.searching => (Colors.orange, 'Recherche de l\'hôte…'),
+          RoomStatus.connecting => (Colors.orange, 'Connexion…'),
+          _ => (Colors.transparent, 'Regarder ensemble'),
+        };
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white38),
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
+            icon: dot == Colors.transparent
+                ? const Icon(Icons.group_add_outlined, size: 18)
+                : Icon(Icons.circle, size: 10, color: dot),
+            label: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width < 500 ? 110 : 220),
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+bool _playerOpen = false;
+
+/// Ouvre l'écran du lecteur (une seule fois à la fois).
+void openPlayer(RoomController room) {
+  if (_playerOpen) return;
+  final nav = navigatorKey.currentState;
+  if (nav == null) return;
+  _playerOpen = true;
+  nav.push(MaterialPageRoute(builder: (_) => PlayerPage(room: room))).whenComplete(() => _playerOpen = false);
+}

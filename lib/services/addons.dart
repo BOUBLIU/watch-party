@@ -24,9 +24,23 @@ class Addon {
 class AddonService {
   AddonService({http.Client? client}) : _http = client ?? http.Client();
 
-  static const cinemeta = 'https://v3-cinemeta.strem.io';
+  /// Catalogue Stremio officiel (modifiable à la compilation, pour les tests).
+  static const cinemeta = String.fromEnvironment('CINEMETA', defaultValue: 'https://v3-cinemeta.strem.io');
   final http.Client _http;
   final _manifests = <String, Addon>{};
+
+  /// Cache mémoire des catalogues et fiches (30 min) : changer d'onglet ou
+  /// revenir sur une fiche est instantané et ne refait pas de requête.
+  final _cache = <String, (DateTime, Object?)>{};
+  static const _cacheTtl = Duration(minutes: 30);
+
+  Future<Object?> _getCached(String url) async {
+    final hit = _cache[url];
+    if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) return hit.$2;
+    final value = await _get(url);
+    _cache[url] = (DateTime.now(), value);
+    return value;
+  }
 
   /// Transforme ce que l'utilisateur colle (lien `stremio://`, URL avec ou sans
   /// `/manifest.json`) en URL de base.
@@ -106,14 +120,14 @@ class AddonService {
       if (genre != null) 'genre=${Uri.encodeComponent(genre)}',
     ];
     final extra = extras.isEmpty ? '' : '/${extras.join('&')}';
-    final json = await _get('$cinemeta/catalog/$type/$id$extra.json');
+    final json = await _getCached('$cinemeta/catalog/$type/$id$extra.json');
     final metas = json is Map ? json['metas'] : null;
     if (metas is! List) return const [];
     return metas.map(MetaItem.fromJson).whereType<MetaItem>().toList();
   }
 
   Future<MetaItem?> meta(String type, String id) async {
-    final json = await _get('$cinemeta/meta/$type/$id.json');
+    final json = await _getCached('$cinemeta/meta/$type/$id.json');
     return json is Map ? MetaItem.fromJson(json['meta']) : null;
   }
 
