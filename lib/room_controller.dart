@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
@@ -32,8 +31,6 @@ class RoomController extends ChangeNotifier {
       player.stream.completed.listen((done) {
         if (done) _saveProgress();
       }),
-      player.stream.width.listen((_) => _fitTexture()),
-      player.stream.height.listen((_) => _fitTexture()),
     ]);
     unawaited(_tunePlayer());
     _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _correctDrift());
@@ -91,21 +88,6 @@ class RoomController extends ChangeNotifier {
         await native.setProperty(e.key, e.value);
       } catch (_) {}
     }
-  }
-
-  /// Sur PC, rend la vidéo directement à la taille de l'écran : une 4K affichée
-  /// sur un écran 1080p n'a pas besoin d'une texture 4K (4× moins de travail).
-  Future<void> _fitTexture() async {
-    if (!Platform.isWindows) return;
-    final w = player.state.width, h = player.state.height;
-    if (w == null || h == null || w == 0 || h == 0) return;
-    final displays = PlatformDispatcher.instance.displays;
-    if (displays.isEmpty) return;
-    final screen = displays.map((d) => d.size).reduce((a, b) => a.width * a.height >= b.width * b.height ? a : b);
-    final scale = math.min(1.0, math.min(screen.width / w, screen.height / h));
-    try {
-      await video.setSize(width: (w * scale).round(), height: (h * scale).round());
-    } catch (_) {}
   }
 
   Timer? _bufferingDebounce;
