@@ -228,11 +228,16 @@ class RoomController extends ChangeNotifier {
     try {
       await _connect(host, port, code.trim().toUpperCase(), isHost: false);
       _autoRetry = false;
+      badCode = false;
       return;
     } on WebSocketException catch (_) {
       // Mauvais code : inutile de réessayer en boucle.
       _autoRetry = false;
-      _fail('Code incorrect, ou ce n\'est pas un salon Watch Party.');
+      badCode = true;
+      _fail(
+        'Le code du salon a changé. Demande une nouvelle invitation à l\'hôte '
+        '(Regarder ensemble → Copier l\'invitation), puis appuie sur « Coller l\'invitation ».',
+      );
       return;
     } on TimeoutException catch (_) {
       _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Watch Party et Tailscale ouverts.');
@@ -246,6 +251,9 @@ class RoomController extends ChangeNotifier {
 
   Timer? _retryTimer;
   bool _autoRetry = false;
+
+  /// Le salon a refusé notre code (ancien code, ou code changé par l'hôte).
+  bool badCode = false;
 
   /// Réessaie de rejoindre le salon toutes les 8 s, sans rien demander.
   void _scheduleRetry() {

@@ -112,6 +112,7 @@ class _LobbyState extends State<_Lobby> {
   Widget build(BuildContext context) {
     final room = widget.room;
     final hasLast = room.settings.lastHost.isNotEmpty;
+    final guestFirst = room.settings.role == DeviceRole.guest || room.badCode;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -134,65 +135,129 @@ class _LobbyState extends State<_Lobby> {
                       ],
                     ),
                   ),
-                const Text('Ouvre ton salon', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 6),
-                const Text(
-                  'Sur le PC : il fait office de serveur, laisse-le allumé pendant la séance.',
-                  style: TextStyle(color: AppColors.textDim),
-                ),
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: () {
-                    room.settings.role = DeviceRole.host;
-                    room.host();
-                  },
-                  icon: const Icon(Icons.cast),
-                  label: const Text('Ouvrir le salon'),
-                ),
-                const SizedBox(height: 40),
-                const Text('Rejoins un salon', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 6),
-                const Text(
-                  'Copie le message d\'invitation reçu, puis appuie sur le bouton. C\'est à faire une seule fois : '
-                  'ensuite l\'app se connecte toute seule.',
-                  style: TextStyle(color: AppColors.textDim),
-                ),
-                const SizedBox(height: 14),
-                if (hasLast && !_manual)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
-                      onPressed: _join,
-                      icon: const Icon(Icons.login),
-                      label: Text('Rejoindre ${room.settings.lastHost}'),
+                // Qui rejoint voit d'abord « Rejoindre » ; l'hôte voit d'abord « Ouvrir ».
+                if (guestFirst) ...[
+                  const Text('Rejoins un salon', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Copie le message d\'invitation reçu, puis appuie sur le bouton. C\'est à faire une seule fois : '
+                    'ensuite l\'app se connecte toute seule.',
+                    style: TextStyle(color: AppColors.textDim),
+                  ),
+                  const SizedBox(height: 14),
+                  if (hasLast && !_manual && !room.badCode)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                        onPressed: _join,
+                        icon: const Icon(Icons.login),
+                        label: Text('Rejoindre ${room.settings.lastHost}'),
+                      ),
                     ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+                    onPressed: _paste,
+                    icon: const Icon(Icons.content_paste),
+                    label: const Text('Coller l\'invitation'),
                   ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-                  onPressed: _paste,
-                  icon: const Icon(Icons.content_paste),
-                  label: const Text('Coller l\'invitation'),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => _manual = !_manual),
-                  child: Text(_manual ? 'Masquer' : 'Saisir l\'adresse et le code à la main'),
-                ),
-                if (_manual) ...[
-                  TextField(
-                    controller: _address,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(labelText: 'Adresse du PC', hintText: '100.101.102.103'),
+                  TextButton(
+                    onPressed: () => setState(() => _manual = !_manual),
+                    child: Text(_manual ? 'Masquer' : 'Saisir l\'adresse et le code à la main'),
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _code,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: const InputDecoration(labelText: 'Code du salon', hintText: 'ABC123'),
-                    onSubmitted: (_) => _join(),
+                  if (_manual) ...[
+                    TextField(
+                      controller: _address,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(labelText: 'Adresse du PC', hintText: '100.101.102.103'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _code,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(labelText: 'Code du salon', hintText: 'ABC123'),
+                      onSubmitted: (_) => _join(),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: _join, child: const Text('Rejoindre')),
+                  ],
+                  const SizedBox(height: 40),
+                  const Text('Ouvre ton salon', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Sur le PC : il fait office de serveur, laisse-le allumé pendant la séance.',
+                    style: TextStyle(color: AppColors.textDim),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton(onPressed: _join, child: const Text('Rejoindre')),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () {
+                      room.settings.role = DeviceRole.host;
+                      room.host();
+                    },
+                    icon: const Icon(Icons.cast),
+                    label: const Text('Ouvrir le salon'),
+                  ),
+                ] else ...[
+                  const Text('Ouvre ton salon', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Sur le PC : il fait office de serveur, laisse-le allumé pendant la séance.',
+                    style: TextStyle(color: AppColors.textDim),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () {
+                      room.settings.role = DeviceRole.host;
+                      room.host();
+                    },
+                    icon: const Icon(Icons.cast),
+                    label: const Text('Ouvrir le salon'),
+                  ),
+                  const SizedBox(height: 40),
+                  const Text('Rejoins un salon', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Copie le message d\'invitation reçu, puis appuie sur le bouton. C\'est à faire une seule fois : '
+                    'ensuite l\'app se connecte toute seule.',
+                    style: TextStyle(color: AppColors.textDim),
+                  ),
+                  const SizedBox(height: 14),
+                  if (hasLast && !_manual && !room.badCode)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                        onPressed: _join,
+                        icon: const Icon(Icons.login),
+                        label: Text('Rejoindre ${room.settings.lastHost}'),
+                      ),
+                    ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+                    onPressed: _paste,
+                    icon: const Icon(Icons.content_paste),
+                    label: const Text('Coller l\'invitation'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _manual = !_manual),
+                    child: Text(_manual ? 'Masquer' : 'Saisir l\'adresse et le code à la main'),
+                  ),
+                  if (_manual) ...[
+                    TextField(
+                      controller: _address,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(labelText: 'Adresse du PC', hintText: '100.101.102.103'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _code,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(labelText: 'Code du salon', hintText: 'ABC123'),
+                      onSubmitted: (_) => _join(),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: _join, child: const Text('Rejoindre')),
+                  ],
                 ],
               ],
             ),

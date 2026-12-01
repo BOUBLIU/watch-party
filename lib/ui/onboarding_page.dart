@@ -21,10 +21,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
   late final _name = TextEditingController(text: widget.room.settings.name);
   late DeviceRole? _role = widget.room.settings.role;
 
-  /// Invitation déjà connue (mise à jour depuis une ancienne version) : rien à recoller.
-  late String? _invite = widget.room.settings.lastHost.isEmpty
-      ? null
-      : '${widget.room.settings.lastHost} · ${widget.room.settings.lastCode}';
+  /// Toujours recoller l'invitation : le code du salon a changé avec la mise à jour.
+  String? _invite;
 
   @override
   void dispose() {

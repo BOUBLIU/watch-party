@@ -186,6 +186,8 @@ class RoomPill extends StatelessWidget {
           RoomStatus.connected => (AppColors.green, room.isHost ? 'Salon ouvert' : 'Connecté'),
           RoomStatus.searching => (Colors.orange, 'Recherche de l\'hôte…'),
           RoomStatus.connecting => (Colors.orange, 'Connexion…'),
+          _ when room.badCode => (Colors.redAccent, 'Nouvelle invitation requise'),
+          _ when room.error != null => (Colors.redAccent, 'Connexion impossible'),
           _ => (Colors.transparent, 'Regarder ensemble'),
         };
         return Padding(
