@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../main.dart';
 import '../models.dart';
 import '../room_controller.dart';
+import '../services/diag.dart';
 import 'browse_view.dart';
 import 'detail_page.dart';
 import 'home_view.dart';
@@ -41,7 +42,21 @@ class _ShellState extends State<Shell> {
     // Quand quelqu'un lance un film dans le salon, le lecteur s'ouvre tout seul.
     _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
     // Salon ouvert / rejoint automatiquement : aucune manipulation.
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.room.autoConnect());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.room.autoConnect();
+      if (Diag.crashedLastTime) {
+        Diag.crashedLastTime = false;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 10),
+            content: Text(
+              'L\'app s\'est fermée pendant la lecture. Pour m\'aider à corriger : '
+              'Réglages → Diagnostic → Copier le journal, et envoie-le.',
+            ),
+          ),
+        );
+      }
+    });
   }
 
   @override

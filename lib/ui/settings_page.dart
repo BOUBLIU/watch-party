@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../room_controller.dart';
 import '../services/addons.dart';
+import '../services/diag.dart';
+
+import 'package:flutter/services.dart';
+
 import '../services/settings.dart';
 import '../services/source_picker.dart';
 import 'theme.dart';
@@ -225,6 +229,30 @@ class _SettingsPageState extends State<SettingsPage> {
                           ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator())
                           : FilledButton(onPressed: _addAddon, child: const Text('Ajouter')),
                     ),
+                  ],
+                ),
+              ]),
+              _section('Diagnostic', [
+                const Text(
+                  'Si l\'app se ferme ou qu\'une vidéo ne se lance pas, copie le journal et envoie-le : '
+                  'il explique ce qui s\'est passé. Il reste sur l\'appareil.',
+                  style: TextStyle(color: AppColors.textDim, fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.copy),
+                      label: const Text('Copier le journal'),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: Diag.read()));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Journal copié.')));
+                        }
+                      },
+                    ),
+                    TextButton(onPressed: Diag.clear, child: const Text('Effacer')),
                   ],
                 ),
               ]),

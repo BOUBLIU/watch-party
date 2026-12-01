@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import 'models.dart';
 import 'services/addons.dart';
+import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
 import 'sync/sync_client.dart';
@@ -23,6 +24,7 @@ class RoomController extends ChangeNotifier {
     _subs.addAll([
       player.stream.buffering.listen(_onBuffering),
       player.stream.error.listen(_onPlayerError),
+      player.stream.log.listen((l) => Diag.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}')),
       player.stream.playing.listen((playing) {
         if (!playing) _saveProgress();
         notifyListeners();
@@ -49,8 +51,10 @@ class RoomController extends ChangeNotifier {
   late final Player player = Player(
     configuration: PlayerConfiguration(
       title: 'Watch Party',
-      // Grosse mémoire tampon : une 4K en streaming dépasse souvent 60 Mb/s.
-      bufferSize: (Platform.isAndroid ? 256 : 768) * 1024 * 1024,
+      // Grosse mémoire tampon sur PC (une 4K dépasse souvent 60 Mb/s).
+      // Sur téléphone, raisonnable : trop de mémoire fait fermer l'app par Android.
+      bufferSize: (Platform.isAndroid ? 96 : 768) * 1024 * 1024,
+      logLevel: MPVLogLevel.warn,
     ),
   );
   late final VideoController video = VideoController(player);
@@ -62,9 +66,9 @@ class RoomController extends ChangeNotifier {
     final props = <String, String>{
       // Lit loin à l'avance pour absorber les ralentissements réseau.
       'cache': 'yes',
-      'demuxer-readahead-secs': '180',
-      'cache-secs': '180',
-      'demuxer-max-back-bytes': '${64 * 1024 * 1024}',
+      'demuxer-readahead-secs': Platform.isAndroid ? '60' : '180',
+      'cache-secs': Platform.isAndroid ? '60' : '180',
+      'demuxer-max-back-bytes': '${(Platform.isAndroid ? 16 : 64) * 1024 * 1024}',
       'network-timeout': '30',
       // Avances rapides précises à l'image près (nécessaire pour la synchro).
       'hr-seek': 'yes',
@@ -301,6 +305,7 @@ class RoomController extends ChangeNotifier {
   }
 
   void _fail(String message) {
+    Diag.log('Salon : $message');
     _client = null;
     error = message;
     _setStatus(RoomStatus.idle);
@@ -320,6 +325,7 @@ class RoomController extends ChangeNotifier {
     unawaited(
       client.done.then((_) {
         if (_client == client) {
+          Diag.log('Salon : connexion perdue');
           _client = null;
           if (_server != null) {
             // Notre propre serveur : on se reconnecte tout de suite.
@@ -335,6 +341,7 @@ class RoomController extends ChangeNotifier {
         }
       }),
     );
+    Diag.log('Salon : connecté à $host:$port (${isHost ? 'hôte' : 'invité'})');
     _setStatus(RoomStatus.connected);
   }
 
@@ -479,11 +486,13 @@ class RoomController extends ChangeNotifier {
     _saveProgress();
     _opening = true;
     _loadedVersion = remote.version;
-    final isNew = current?.url != media.url;
     current = media;
     if (!keepSource) usingRelay = !isHost && settings.preferRelay;
     notifyListeners();
-    if (isNew) _mediaLoaded.add(media);
+    // Nouveau lancement (même si c'est le même film / le même lien) : on ouvre
+    // le lecteur. Seule une réouverture technique (bascule relais) ne le fait pas.
+    if (!keepSource) _mediaLoaded.add(media);
+    Diag.log('Ouverture : ${media.title} (${usingRelay ? 'relais' : 'direct'}, ${isHost ? 'hôte' : 'invité'})');
     try {
       final start = _expected();
       await player.open(
@@ -514,7 +523,7 @@ class RoomController extends ChangeNotifier {
   }
 
   void _onPlayerError(String message) {
-    debugPrint('Lecteur : $message');
+    Diag.log('Erreur lecteur : $message');
     // Le lien direct ne passe pas chez l'invité (ex. TorBox refuse une 2e IP) :
     // on bascule automatiquement sur le relais du PC de l'hôte.
     if (inRoom && !isHost && !usingRelay && current != null && player.state.duration == Duration.zero) {
@@ -526,6 +535,16 @@ class RoomController extends ChangeNotifier {
 
   void setWatching(bool value) {
     if (!value) _saveProgress();
+    Diag.playing(value);
+    // Quitter le lecteur pendant la lecture met tout le salon en pause :
+    // on reste ensemble au même endroit.
+    if (!value && watching && inRoom && remote.playing && current != null) {
+      final pos = _localPosition;
+      // Après la fermeture de l'écran (pas pendant), pour ne pas gêner l'interface.
+      Future.microtask(() {
+        if (inRoom) _sendTransport('pause', pos, playing: false);
+      });
+    }
     watching = value;
     if (!value) _reportBuffering(false);
     if (value) {

@@ -37,6 +37,11 @@ class _PlayerPageState extends State<PlayerPage> {
   void initState() {
     super.initState();
     room.setWatching(true);
+    if (Platform.isAndroid) {
+      // Libère la mémoire des affiches pour laisser la place à la vidéo.
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    }
     _reactionSub = room.reactions.listen((r) => _showReaction(r.$1, r.$2));
     if (Platform.isAndroid) _setFullscreen(true);
     _bump();
@@ -278,11 +283,16 @@ class _PlayerPageState extends State<PlayerPage> {
                   _VolumeButton(player: player),
                 ],
                 const SizedBox(width: 8),
+                // Se met à jour quand la position OU la durée change (la durée arrive
+                // parfois après l'ouverture, film encore en pause).
                 StreamBuilder<Duration>(
-                  stream: player.stream.position,
-                  builder: (_, _) => Text(
-                    '${_fmt(player.state.position)} / ${_fmt(player.state.duration)}',
-                    style: const TextStyle(color: Colors.white),
+                  stream: player.stream.duration,
+                  builder: (_, _) => StreamBuilder<Duration>(
+                    stream: player.stream.position,
+                    builder: (_, _) => Text(
+                      '${_fmt(player.state.position)} / ${_fmt(player.state.duration)}',
+                      style: const TextStyle(color: Colors.white),
+                    ),
                   ),
                 ),
                 const Spacer(),

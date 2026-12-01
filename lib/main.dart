@@ -1,7 +1,11 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'room_controller.dart';
+import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
 import 'ui/onboarding_page.dart';
@@ -11,6 +15,20 @@ import 'ui/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  await Diag.init();
+  Diag.log('Démarrage (${Platform.operatingSystem})');
+  FlutterError.onError = (details) {
+    Diag.log('Erreur interface : ${details.exceptionAsString()}');
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    Diag.log('Erreur : $error\n${stack.toString().split('\n').take(6).join('\n')}');
+    return true;
+  };
+  if (Platform.isAndroid) {
+    // Moins d'images gardées en mémoire sur téléphone : la vidéo en a besoin.
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
+  }
   final (settings, library) = await (Settings.load(), Library.load()).wait;
   runApp(WatchPartyApp(room: RoomController(settings, library)));
 }
