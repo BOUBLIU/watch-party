@@ -16,7 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await Diag.init();
-  Diag.log('Démarrage (${Platform.operatingSystem})');
+  Diag.log('Démarrage (${Platform.operatingSystem}, version $appVersion)');
   FlutterError.onError = (details) {
     Diag.log('Erreur interface : ${details.exceptionAsString()}');
     FlutterError.presentError(details);
@@ -34,6 +34,9 @@ Future<void> main() async {
 }
 
 final navigatorKey = GlobalKey<NavigatorState>();
+
+/// Version (identifiant du commit), fournie par la compilation GitHub Actions.
+const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
 
 class WatchPartyApp extends StatefulWidget {
   const WatchPartyApp({super.key, required this.room});

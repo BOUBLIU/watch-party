@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../main.dart' show appVersion;
 import '../room_controller.dart';
 import '../services/addons.dart';
 import '../services/diag.dart';
@@ -232,6 +233,23 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
               ]),
+              _section('Vidéo', [
+                const Text('Décodage vidéo'),
+                const SizedBox(height: 8),
+                SegmentedButton<HwDecode>(
+                  segments: [
+                    for (final h in HwDecode.values) ButtonSegment(value: h, label: Text(h.label.split(' ').first)),
+                  ],
+                  selected: {settings.hwdec},
+                  onSelectionChanged: (s) => setState(() => settings.hwdec = s.first),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${settings.hwdec.label}. Si l\'app se ferme à l\'ouverture d\'un film, garde « Compatible » '
+                  'ou essaie « Logiciel ». Prend effet au prochain lancement.',
+                  style: const TextStyle(color: AppColors.textDim, fontSize: 12),
+                ),
+              ]),
               _section('Diagnostic', [
                 const Text(
                   'Si l\'app se ferme ou qu\'une vidéo ne se lance pas, copie le journal et envoie-le : '
@@ -255,6 +273,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     TextButton(onPressed: Diag.clear, child: const Text('Effacer')),
                   ],
                 ),
+                const SizedBox(height: 6),
+                const Text('Version $appVersion', style: TextStyle(color: AppColors.textDim, fontSize: 12)),
               ]),
               _section('Avancé', [
                 TextField(

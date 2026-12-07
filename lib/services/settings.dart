@@ -1,7 +1,25 @@
+import 'dart:io';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../sync/sync_server.dart';
 import 'source_picker.dart';
+
+/// Décodage vidéo.
+enum HwDecode {
+  /// Carte graphique avec copie : compatible avec toutes les cartes (recommandé).
+  compatible('auto-copy', 'Compatible (recommandé)'),
+
+  /// Carte graphique en direct : un peu plus léger, mais plante sur certains PC.
+  direct('auto', 'Direct (plus léger)'),
+
+  /// Processeur uniquement : dernier recours.
+  software('no', 'Logiciel (processeur)');
+
+  const HwDecode(this.mpvValue, this.label);
+  final String mpvValue;
+  final String label;
+}
 
 /// Rôle de cet appareil : il crée le salon (le PC) ou il le rejoint.
 enum DeviceRole { host, guest }
@@ -73,6 +91,12 @@ class Settings {
   QualityPref get quality =>
       QualityPref.values.firstWhere((q) => q.name == _prefs.getString('quality'), orElse: () => QualityPref.hd);
   set quality(QualityPref v) => _prefs.setString('quality', v.name);
+
+  HwDecode get hwdec => HwDecode.values.firstWhere(
+    (h) => h.name == _prefs.getString('hwdec'),
+    orElse: () => Platform.isAndroid ? HwDecode.direct : HwDecode.compatible,
+  );
+  set hwdec(HwDecode v) => _prefs.setString('hwdec', v.name);
 
   bool get frenchFirst => _prefs.getBool('frenchFirst') ?? true;
   set frenchFirst(bool v) => _prefs.setBool('frenchFirst', v);

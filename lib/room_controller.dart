@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -50,11 +49,21 @@ class RoomController extends ChangeNotifier {
       title: 'Watch Party',
       // Grosse mémoire tampon sur PC (une 4K dépasse souvent 60 Mb/s).
       // Sur téléphone, raisonnable : trop de mémoire fait fermer l'app par Android.
-      bufferSize: (Platform.isAndroid ? 96 : 768) * 1024 * 1024,
+      bufferSize: (Platform.isAndroid ? 96 : 256) * 1024 * 1024,
       logLevel: MPVLogLevel.warn,
     ),
   );
-  late final VideoController video = VideoController(player);
+
+  /// Décodage vidéo : « auto-copy » (compatible) par défaut sur PC. Le mode
+  /// direct (« auto ») plantait sur certaines cartes graphiques à l'ouverture
+  /// d'une vidéo (« dxva2-egl: Failed to create EGL surface »).
+  late final VideoController video = VideoController(
+    player,
+    configuration: VideoControllerConfiguration(
+      hwdec: settings.hwdec.mpvValue,
+      enableHardwareAcceleration: settings.hwdec != HwDecode.software,
+    ),
+  );
 
   /// Réglages libmpv pour une lecture fluide en streaming, surtout en 4K.
   Future<void> _tunePlayer() async {
@@ -63,6 +72,8 @@ class RoomController extends ChangeNotifier {
     final props = <String, String>{
       // Lit loin à l'avance pour absorber les ralentissements réseau.
       'cache': 'yes',
+      // Tout en mémoire : le cache sur disque échoue sous Windows (« Failed to create file cache »).
+      'cache-on-disk': 'no',
       'demuxer-readahead-secs': Platform.isAndroid ? '60' : '180',
       'cache-secs': Platform.isAndroid ? '60' : '180',
       'demuxer-max-back-bytes': '${(Platform.isAndroid ? 16 : 64) * 1024 * 1024}',
@@ -464,6 +475,12 @@ class RoomController extends ChangeNotifier {
     }
   }
 
+  bool _openRunning = false;
+  bool _openAgain = false;
+
+  /// Ouvre le média du salon. Les ouvertures sont faites UNE À LA FOIS : si on
+  /// relance pendant qu'une vidéo charge encore, on attend la fin puis on ouvre
+  /// seulement la dernière demandée (ouvrir en rafale faisait planter le lecteur).
   Future<void> _openRemote(MediaInfo media, {bool keepSource = false}) async {
     _saveProgress();
     _opening = true;
@@ -474,21 +491,32 @@ class RoomController extends ChangeNotifier {
     // Nouveau lancement (même si c'est le même film / le même lien) : on ouvre
     // le lecteur. Seule une réouverture technique (bascule relais) ne le fait pas.
     if (!keepSource) _mediaLoaded.add(media);
-    Diag.log('Ouverture : ${media.title} (${usingRelay ? 'relais' : 'direct'}, ${isHost ? 'hôte' : 'invité'})');
+    if (_openRunning) {
+      _openAgain = true;
+      return;
+    }
+    _openRunning = true;
     try {
-      final start = _expected();
-      await player.open(
-        Media(
-          _urlFor(media),
-          httpHeaders: usingRelay ? null : media.httpHeaders,
-          start: start > 1 ? _dur(start) : null,
-        ),
-        play: false,
-      );
-      await player.stream.duration.firstWhere((d) => d > Duration.zero).timeout(const Duration(seconds: 60));
-    } catch (_) {
-      // Délai dépassé : on continue, la correction de dérive prendra le relais.
+      do {
+        _openAgain = false;
+        final m = current!;
+        Diag.log('Ouverture : ${m.title} (${usingRelay ? 'relais' : 'direct'}, ${isHost ? 'hôte' : 'invité'})');
+        try {
+          final start = _expected();
+          await player.open(
+            Media(_urlFor(m), httpHeaders: usingRelay ? null : m.httpHeaders, start: start > 1 ? _dur(start) : null),
+            play: false,
+          );
+          // Attend que la vidéo soit prête (ou qu'une nouvelle ouverture soit demandée).
+          for (var i = 0; i < 600 && player.state.duration == Duration.zero && !_openAgain; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+          }
+        } catch (e) {
+          Diag.log('Ouverture impossible : $e');
+        }
+      } while (_openAgain);
     } finally {
+      _openRunning = false;
       _opening = false;
     }
     notifyListeners();
@@ -643,6 +671,8 @@ class RoomController extends ChangeNotifier {
   }
 
   Future<void> _syncSeek(double seconds) async {
+    // Pas d'avance rapide tant que la vidéo n'est pas chargée (le lecteur la refuse).
+    if (_opening || player.state.duration == Duration.zero) return;
     _driftEma = null;
     if (player.state.rate != 1.0) await player.setRate(1.0);
     await player.seek(_dur(seconds < 0 ? 0 : seconds));

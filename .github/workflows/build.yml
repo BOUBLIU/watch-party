@@ -43,7 +43,7 @@ jobs:
       - run: flutter pub get
       - name: Build APK
         run: |
-          flutter build apk --release
+          flutter build apk --release --dart-define=APP_VERSION=${{ github.sha }}
           cp build/app/outputs/flutter-apk/app-release.apk watch-party.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -63,7 +63,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Build Windows
-        run: flutter build windows --release
+        run: flutter build windows --release --dart-define=APP_VERSION=${{ github.sha }}
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath watch-party-windows.zip
