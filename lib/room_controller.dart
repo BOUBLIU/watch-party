@@ -46,7 +46,7 @@ class RoomController extends ChangeNotifier {
   final driftNotifier = ValueNotifier<double>(0);
   late final Player player = Player(
     configuration: PlayerConfiguration(
-      title: 'Watch Party',
+      title: 'Choupiflix',
       // Grosse mémoire tampon sur PC (une 4K dépasse souvent 60 Mb/s).
       // Sur téléphone, raisonnable : trop de mémoire fait fermer l'app par Android.
       bufferSize: (Platform.isAndroid ? 96 : 256) * 1024 * 1024,
@@ -237,9 +237,9 @@ class RoomController extends ChangeNotifier {
       );
       return;
     } on TimeoutException catch (_) {
-      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Watch Party et Tailscale ouverts.');
+      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.');
     } on SocketException catch (_) {
-      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Watch Party et Tailscale ouverts.');
+      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.');
     } catch (e) {
       _fail('Connexion impossible : $e');
     }
@@ -536,7 +536,15 @@ class RoomController extends ChangeNotifier {
     Diag.log('Erreur lecteur : $message');
     // Le lien direct ne passe pas chez l'invité (ex. TorBox refuse une 2e IP) :
     // on bascule automatiquement sur le relais du PC de l'hôte.
-    if (inRoom && !isHost && !usingRelay && current != null && player.state.duration == Duration.zero) {
+    // Seulement pour une vraie erreur réseau / d'accès : une piste audio non
+    // gérée (ex. TrueHD) ou un sous-titre ne se règlent pas en passant par l'hôte.
+    final network = RegExp(r'Failed to open|tcp:|tls:|https?:|HTTP|403|404|Connection', caseSensitive: false);
+    if (inRoom &&
+        !isHost &&
+        !usingRelay &&
+        current != null &&
+        player.state.duration == Duration.zero &&
+        network.hasMatch(message)) {
       usingRelay = true;
       _loadedVersion = -1;
       unawaited(_openRemote(current!, keepSource: true));
@@ -696,7 +704,7 @@ class RoomController extends ChangeNotifier {
   Future<String> invitation() async {
     final addresses = await localAddresses();
     final best = addresses.isEmpty ? '?' : addresses.first.$1;
-    return 'Rejoins mon salon Watch Party 🎬\nAdresse : $best:$port\nCode : ${roomCode ?? settings.roomCode}';
+    return 'Rejoins mon salon Choupiflix 🍿\nAdresse : $best:$port\nCode : ${roomCode ?? settings.roomCode}';
   }
 
   /// Lit une invitation collée (« Adresse : 100.x.y.z:8642 / Code : ABC123 »).

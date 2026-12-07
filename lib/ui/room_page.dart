@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../room_controller.dart';
 import '../services/settings.dart';
+import '../services/tailscale.dart';
 import 'chat_view.dart';
 import 'theme.dart';
 
@@ -29,6 +32,44 @@ class RoomPage extends StatelessWidget {
   }
 }
 
+/// Ligne d'état de Tailscale, avec une action quand il faut intervenir.
+class TailscaleStatus extends StatelessWidget {
+  const TailscaleStatus({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Platform.isWindows) return const SizedBox.shrink();
+    return ValueListenableBuilder<TailscaleState>(
+      valueListenable: Tailscale.state,
+      builder: (context, s, _) {
+        final (icon, color) = switch (s) {
+          TailscaleState.connected => (Icons.check_circle, AppColors.green),
+          TailscaleState.starting || TailscaleState.unknown => (Icons.sync, AppColors.textDim),
+          _ => (Icons.warning_amber, Colors.orangeAccent),
+        };
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              Icon(icon, size: 18, color: color),
+              Text(s.label, style: TextStyle(color: color)),
+              if (s == TailscaleState.notInstalled)
+                TextButton(
+                  onPressed: () => Process.start('explorer', ['https://tailscale.com/download/windows']),
+                  child: const Text('Installer Tailscale'),
+                ),
+              if (s == TailscaleState.needsLogin || s == TailscaleState.stopped)
+                TextButton(onPressed: Tailscale.ensureRunning, child: const Text('Réessayer')),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _Searching extends StatelessWidget {
   const _Searching({required this.room});
   final RoomController room;
@@ -45,7 +86,7 @@ class _Searching extends StatelessWidget {
           const Text('En attente du PC de l\'hôte…', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
           Text(
-            'Tu seras connecté·e automatiquement dès que Watch Party sera ouvert sur son PC.\n'
+            'Tu seras connecté·e automatiquement dès que Choupiflix sera ouvert sur son PC.\n'
             'Tu peux utiliser l\'app en attendant.',
             textAlign: TextAlign.center,
             style: const TextStyle(color: AppColors.textDim, height: 1.4),
@@ -58,7 +99,9 @@ class _Searching extends StatelessWidget {
               style: const TextStyle(color: AppColors.textDim, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 24),
+          const SizedBox(height: 8),
+          const TailscaleStatus(),
+          const SizedBox(height: 16),
           TextButton(onPressed: room.stopSearching, child: const Text('Arrêter d\'attendre')),
         ],
       ),
@@ -398,7 +441,7 @@ class _Invite extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const TailscaleStatus(),
           FutureBuilder(
             future: RoomController.localAddresses(),
             builder: (context, snap) {

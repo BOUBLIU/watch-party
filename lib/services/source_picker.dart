@@ -44,6 +44,10 @@ class SourcePicker {
     if (cached(s)) score += 100;
     if (t.contains('download')) score -= 60;
     if (_cam.hasMatch(t)) score -= 300;
+    // Formats que beaucoup de PC lisent mal : AV1 (pas de décodage matériel sur
+    // les cartes un peu anciennes) et audio TrueHD / Atmos (film sans son).
+    if (RegExp(r'\bav1\b').hasMatch(t)) score -= 40;
+    if (t.contains('truehd') || t.contains('atmos')) score -= 40;
     if (frenchFirst) {
       if (_french.hasMatch(t)) {
         score += 45;

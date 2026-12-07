@@ -91,6 +91,15 @@ void main() {
       expect(ranked.last.description, contains('HDCAM'));
     });
 
+    test('évite AV1 et TrueHD (souvent illisibles sur PC)', () {
+      final ranked = SourcePicker.rank([
+        src('[TB+] Torrentio\n1080p', 'Show.S01E03.1080p.AV1.FRENCH'),
+        src('[TB+] Torrentio\n1080p', 'Show.S01E03.1080p.TrueHD.Atmos.FRENCH'),
+        src('[TB+] Torrentio\n1080p', 'Show.S01E03.1080p.x264.AC3.FRENCH'),
+      ]);
+      expect(ranked.first.description, contains('x264'));
+    });
+
     test('préférence 4K', () {
       final ranked = SourcePicker.rank([
         src('[TB+] Torrentio\n1080p', 'X.1080p.MULTi'),
@@ -112,7 +121,7 @@ void main() {
   group('Invitation', () {
     test('lit le message copié', () {
       final p = RoomController.parseInvitation(
-        'Rejoins mon salon Watch Party 🎬\nAdresse : 100.101.102.103:8642\nCode : K7P2QX',
+        'Rejoins mon salon Choupiflix 🍿\nAdresse : 100.101.102.103:8642\nCode : K7P2QX',
       );
       expect(p, ('100.101.102.103:8642', 'K7P2QX'));
     });

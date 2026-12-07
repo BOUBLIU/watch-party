@@ -81,6 +81,10 @@ class Settings {
   bool get autoHost => _prefs.getBool('autoHost') ?? true;
   set autoHost(bool v) => _prefs.setBool('autoHost', v);
 
+  /// Lancer et connecter Tailscale automatiquement à l'ouverture de l'app (PC).
+  bool get autoTailscale => _prefs.getBool('autoTailscale') ?? true;
+  set autoTailscale(bool v) => _prefs.setBool('autoTailscale', v);
+
   /// Invité : rejoindre automatiquement le dernier salon (et réessayer tant
   /// que l'hôte n'est pas en ligne).
   bool get autoJoin => _prefs.getBool('autoJoin') ?? true;

@@ -82,7 +82,7 @@ class SyncServer {
       } else {
         req.response
           ..headers.contentType = ContentType.text
-          ..write('Watch Party : le serveur fonctionne.');
+          ..write('Choupiflix : le serveur fonctionne.');
         await req.response.close();
       }
     } catch (_) {

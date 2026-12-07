@@ -1,4 +1,4 @@
-# Watch Party
+# Choupiflix 🍿
 
 Une app **Windows et Android** pour regarder à deux des films et des séries via Stremio et TorBox, à distance, avec la lecture **synchronisée**.
 
@@ -14,12 +14,12 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 
 ## Installer
 
-À chaque push, GitHub Actions construit les deux versions. Elles sont dans l'onglet **Releases** → **« Watch Party — dernière version »** :
+À chaque push, GitHub Actions construit les deux versions. Elles sont dans l'onglet **Releases** → **« Choupiflix — dernière version »** :
 
 | Appareil | Fichier | Installation |
 |---|---|---|
-| PC Windows | `watch-party-windows.zip` | Dézipper (par ex. dans `Documents\Watch Party`) puis lancer `watch_party.exe`. |
-| Android | `watch-party.apk` | Ouvrir le fichier sur le téléphone et autoriser « Installer des applis inconnues ». |
+| PC Windows | `choupiflix-windows.zip` | Dézipper (par ex. dans `Documents\Choupiflix`) puis lancer `Choupiflix.exe`. |
+| Android | `choupiflix.apk` | Ouvrir le fichier sur le téléphone et autoriser « Installer des applis inconnues ». |
 
 > Au premier lancement d'un salon, **Windows demande d'autoriser l'accès réseau** : coche « Réseaux privés » **et** « Réseaux publics », puis Autoriser.
 > Les APK sont signés avec une clé de développement : si une mise à jour refuse de s'installer, désinstalle d'abord l'ancienne version.
@@ -29,7 +29,7 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 1. Récupère l'URL de ton addon :
    - **Torrentio + TorBox** (recommandé) : sur torrentio.strem.fun/configure, choisis TorBox, colle ta clé API, puis copie le lien du bouton « Install » (ou de la page Stremio Web qui s'ouvre).
    - **Depuis Stremio** : Addons → ton addon → bouton de partage, pour copier l'URL du manifeste.
-2. Dans Watch Party → **Réglages** → *Addons Stremio* : colle l'URL (`https://…/manifest.json` ou `stremio://…`) puis **Ajouter**.
+2. Dans Choupiflix → **Réglages** → *Addons Stremio* : colle l'URL (`https://…/manifest.json` ou `stremio://…`) puis **Ajouter**.
 
 L'URL contient ta clé TorBox. Elle reste **uniquement sur ton appareil** et n'est jamais envoyée à l'invité : celui-ci reçoit seulement le lien de lecture du film.
 
@@ -42,6 +42,8 @@ Tailscale crée un réseau privé chiffré entre vos deux appareils, sans rien c
    - elle se connecte avec **ton** compte ;
    - avec son propre compte, tu lui **partages ton PC** : console Tailscale → *Machines* → ton PC → *Share*.
 3. L'adresse Tailscale de ton PC commence par `100.` et s'affiche dans l'onglet **Salon** une fois le salon créé.
+
+Sur PC, **Choupiflix lance et connecte Tailscale tout seul** à l'ouverture (désactivable dans Réglages → Tailscale). Il faut seulement l'avoir installé et s'être connecté une fois à son compte.
 
 **Sans Tailscale**, tu peux rediriger le port **8642** (TCP) de ta box vers ton PC et donner ton IP publique. Cela ne fonctionne pas derrière un CGNAT, ce qui arrive avec certains opérateurs et en 4G.
 

@@ -6,6 +6,7 @@ import '../main.dart';
 import '../models.dart';
 import '../room_controller.dart';
 import '../services/diag.dart';
+import '../services/tailscale.dart';
 import 'browse_view.dart';
 import 'detail_page.dart';
 import 'home_view.dart';
@@ -43,6 +44,9 @@ class _ShellState extends State<Shell> {
     _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
     // Salon ouvert / rejoint automatiquement : aucune manipulation.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Tailscale d'abord (sans attendre) : l'invité·e réessaie de toute façon
+      // de se connecter tant que le PC de l'hôte n'est pas joignable.
+      if (widget.room.settings.autoTailscale) Tailscale.ensureRunning();
       widget.room.autoConnect();
       if (Diag.crashedLastTime) {
         Diag.crashedLastTime = false;
@@ -150,7 +154,7 @@ class _TopBar extends StatelessWidget {
       child: Row(
         children: [
           const Text(
-            'WATCH PARTY',
+            'CHOUPIFLIX',
             style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w900, fontSize: 22, letterSpacing: 1),
           ),
           if (!compact) ...[

@@ -53,7 +53,7 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Watch Party',
+      title: 'Choupiflix',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
       theme: buildTheme(),

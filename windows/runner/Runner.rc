@@ -90,11 +90,13 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.boubliu" "\0"
-            VALUE "FileDescription", "Watch Party" "\0"
+            VALUE "FileDescription", "Choupiflix" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "watch_party" "\0"
+            VALUE "InternalName", "Choupiflix" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.boubliu. All rights reserved." "\0"
-            VALUE "OriginalFilename", "watch_party.exe" "\0"
+            VALUE "OriginalFilename", "Choupiflix.exe" "\0"
+            // Ne pas changer : Windows range les réglages (addon, historique, code du salon)
+            // dans un dossier qui porte ce nom.
             VALUE "ProductName", "Watch Party" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

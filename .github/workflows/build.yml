@@ -1,4 +1,4 @@
-name: Build Windows + Android
+name: Build Choupiflix
 
 on:
   push:
@@ -44,11 +44,11 @@ jobs:
       - name: Build APK
         run: |
           flutter build apk --release --dart-define=APP_VERSION=${{ github.sha }}
-          cp build/app/outputs/flutter-apk/app-release.apk watch-party.apk
+          cp build/app/outputs/flutter-apk/app-release.apk choupiflix.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: watch-party-android
-          path: watch-party.apk
+          name: choupiflix-android
+          path: choupiflix.apk
 
   windows:
     needs: test
@@ -66,11 +66,11 @@ jobs:
         run: flutter build windows --release --dart-define=APP_VERSION=${{ github.sha }}
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath watch-party-windows.zip
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath choupiflix-windows.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: watch-party-windows
-          path: watch-party-windows.zip
+          name: choupiflix-windows
+          path: choupiflix-windows.zip
 
   release:
     needs: [android, windows]
@@ -86,12 +86,14 @@ jobs:
         run: |
           TAG="latest"
           NOTES="Construit depuis ${GITHUB_REF_NAME} (${GITHUB_SHA::7}).
-          - PC Windows : télécharger watch-party-windows.zip, le dézipper, lancer watch_party.exe.
-          - Android : télécharger watch-party.apk sur le téléphone et l'installer."
+          - PC Windows : télécharger choupiflix-windows.zip, le dézipper, lancer Choupiflix.exe.
+          - Android : télécharger choupiflix.apk sur le téléphone et l'installer."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" watch-party.apk watch-party-windows.zip --clobber
-            gh release edit "$TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release delete-asset "$TAG" watch-party.apk -y || true
+            gh release delete-asset "$TAG" watch-party-windows.zip -y || true
+            gh release upload "$TAG" choupiflix.apk choupiflix-windows.zip --clobber
+            gh release edit "$TAG" --title "Choupiflix — dernière version" --notes "$NOTES" --target "$GITHUB_SHA"
           else
-            gh release create "$TAG" watch-party.apk watch-party-windows.zip --prerelease \
-              --title "Watch Party — dernière version" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create "$TAG" choupiflix.apk choupiflix-windows.zip --prerelease \
+              --title "Choupiflix — dernière version" --notes "$NOTES" --target "$GITHUB_SHA"
           fi

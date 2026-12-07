@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../main.dart' show appVersion;
@@ -163,6 +165,16 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ]),
+              if (Platform.isWindows)
+                _section('Tailscale', [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Lancer Tailscale automatiquement'),
+                    subtitle: const Text('À l\'ouverture de Choupiflix, Tailscale est démarré et connecté tout seul.'),
+                    value: settings.autoTailscale,
+                    onChanged: (v) => setState(() => settings.autoTailscale = v),
+                  ),
+                ]),
               _section('Lecture', [
                 const Text('Qualité choisie automatiquement'),
                 const SizedBox(height: 8),

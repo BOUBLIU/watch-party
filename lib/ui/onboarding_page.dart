@@ -66,7 +66,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'WATCH PARTY',
+                  'CHOUPIFLIX',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w900, fontSize: 34, letterSpacing: 2),
                 ),
