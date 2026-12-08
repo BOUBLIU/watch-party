@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../game/api.dart';
+import '../game/config.dart';
 import '../game/engine.dart';
 import '../models.dart';
 import '../services/tmdb.dart';
@@ -113,7 +114,21 @@ class SyncServer {
     if (_http != null) return;
     _http = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
     _http!.listen(_handle, onError: (_) {});
-    _gameTimer = Timer.periodic(const Duration(seconds: 15), (_) => game?.tick());
+    _gameTimer = Timer.periodic(GameConfig.togetherTick, (_) {
+      final g = game;
+      if (g == null) return;
+      g.tick();
+      // Heures ensemble : lecture en cours avec les deux connectés.
+      final m = _state.media;
+      if (m != null && _state.playing && !_autoPaused && connectedPlayers >= 2) {
+        g.recordTogether(
+          GameConfig.togetherTick.inSeconds,
+          metaId: m.metaId ?? m.videoId ?? m.url,
+          videoId: m.videoId ?? m.url,
+          title: m.title,
+        );
+      }
+    });
   }
 
   Future<void> stop() async {

@@ -102,6 +102,17 @@ class GameApi {
         return null;
       case 'betray':
         return e.betray(userId, _str(data, 'metaId'), _str(data, 'key'), (data['label'] as String?) ?? '');
+      case 'moment':
+        e.addMoment(
+          userId,
+          videoId: _str(data, 'videoId'),
+          metaId: _str(data, 'metaId'),
+          type: (data['metaType'] as String?) ?? 'series',
+          title: _str(data, 'title'),
+          position: (data['position'] as num?)?.toDouble() ?? 0,
+          note: data['note'] as String?,
+        );
+        return null;
       case 'noticesRead':
         e.markNoticesRead(userId);
         return null;

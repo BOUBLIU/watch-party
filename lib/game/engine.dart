@@ -710,6 +710,266 @@ class GameEngine {
     return taken;
   }
 
+  // ------------------------------------------------- Stats et souvenirs
+
+  /// Temps de lecture en séance avec les deux connectés (appelé par le serveur
+  /// à intervalle régulier pendant la lecture).
+  void recordTogether(int seconds, {required String metaId, required String videoId, required String title}) {
+    if (seconds <= 0) return;
+    final t = now();
+    final last = data.segments.isEmpty ? null : data.segments.last;
+    final gap = GameConfig.togetherTick.inMilliseconds * 2 + 1000;
+    if (last != null && last.videoId == videoId && t - last.end <= gap) {
+      last.end = t;
+    } else {
+      data.segments.add(Segment(start: t - seconds * 1000, end: t, metaId: metaId, videoId: videoId, title: title));
+    }
+    _changed();
+  }
+
+  /// « Moment préféré » : position + note facultative.
+  Moment addMoment(
+    String userId, {
+    required String videoId,
+    required String metaId,
+    required String type,
+    required String title,
+    required double position,
+    String? note,
+  }) {
+    _player(userId);
+    final n = note?.trim();
+    if (n != null && n.length > GameConfig.commentMaxLength) {
+      throw GameError('${GameConfig.commentMaxLength} caractères maximum.');
+    }
+    final m = Moment(
+      id: _id('m'),
+      userId: userId,
+      videoId: videoId,
+      metaId: metaId,
+      type: type,
+      title: title,
+      position: position,
+      note: (n == null || n.isEmpty) ? null : n,
+      at: now(),
+    );
+    data.moments.add(m);
+    if (_sharedWith(m) != null) notifyOthers(userId, 'Moment partagé ! Vous avez marqué le même passage de $title 💞');
+    _changed();
+    return m;
+  }
+
+  /// Autre joueur ayant marqué le même passage (à 30 s près).
+  Moment? _sharedWith(Moment m) => data.moments
+      .where(
+        (o) =>
+            o.userId != m.userId &&
+            o.videoId == m.videoId &&
+            (o.position - m.position).abs() <= GameConfig.sharedMomentWindow.inSeconds,
+      )
+      .firstOrNull;
+
+  bool _inYear(int ms, int? year) => year == null || DateTime.fromMillisecondsSinceEpoch(ms).year == year;
+
+  /// Gagné / perdu pour un joueur sur un pari réglé (null : pas misé ou annulé).
+  bool? _won(Bet b, String userId) {
+    final w = b.wagers[userId];
+    if (w == null || b.verdict == null || b.verdict == Verdict.annule) return null;
+    return w.yes == (b.verdict == Verdict.realise);
+  }
+
+  /// Toutes les stats, recalculées à partir des données enregistrées
+  /// (aucun compteur tenu à part). [year] : bilan d'une année.
+  Map<String, dynamic> stats({int? year, String? metaId}) {
+    bool inScope(int at, String m) => _inYear(at, year) && (metaId == null || m == metaId);
+    final together = data.episodes.values
+        .where((e) => e.watchedTogetherAt != null && inScope(e.watchedTogetherAt!, e.info.metaId))
+        .toList();
+    final seconds = data.segments.where((s) => inScope(s.start, s.metaId)).fold(0, (t, s) => t + s.seconds);
+    final finished = together.where((e) => e.info.isFinale).toList();
+    final players = _couple;
+
+    final perPlayer = <String, Map<String, dynamic>>{};
+    for (final p in players) {
+      final ratings = together.map((e) => e.ratings[p]?.stars).whereType<int>().toList();
+      final settled = data.bets
+          .where((b) => b.settledAt != null && inScope(b.settledAt!, b.metaId) && _won(b, p) != null)
+          .toList();
+      final wins = settled.where((b) => _won(b, p) == true).toList();
+      final gains = data.ledger
+          .where((e) => e.userId == p && e.reason.startsWith('Pari gagné') && _inYear(e.at, year))
+          .where((e) => metaId == null || data.bets.any((b) => 'bet:${b.id}' == e.ref && b.metaId == metaId))
+          .fold(0, (t, e) => t + e.amount);
+      perPlayer[p] = {
+        'name': nameOf(p),
+        'averageRating': ratings.isEmpty ? null : ratings.reduce((x, y) => x + y) / ratings.length,
+        'ratings': ratings.length,
+        'betsSettled': settled.length,
+        'betsWon': wins.length,
+        'winRate': settled.isEmpty ? null : wins.length / settled.length,
+        'betGains': gains,
+        'purchases': data.vouchers.where((v) => v.buyerId == p && _inYear(v.createdAt, year)).length,
+        'vouchersHonored': data.vouchers
+            .where((v) => v.sellerId == p && v.confirmedAt != null && _inYear(v.confirmedAt!, year))
+            .length,
+        'jokersUsed': data.pactEvents
+            .where((e) => e.type == 'joker' && e.userId == p && inScope(e.at, e.metaId))
+            .length,
+        'betrayals': data.pactEvents
+            .where((e) => e.type == 'betrayal' && e.userId == p && inScope(e.at, e.metaId))
+            .length,
+      };
+    }
+
+    // Plus gros désaccord et épisode le mieux noté (notes révélées seulement).
+    Map<String, dynamic>? disagreement;
+    Map<String, dynamic>? best;
+    var maxGap = -1;
+    var bestAvg = -1.0;
+    for (final e in together.where((e) => ratingsRevealed(e) && e.ratings.length >= 2)) {
+      final s = e.ratings.values.map((r) => r.stars).toList();
+      final gap = s.reduce((x, y) => x > y ? x : y) - s.reduce((x, y) => x < y ? x : y);
+      if (gap > maxGap) {
+        maxGap = gap;
+        disagreement = {
+          'title': e.info.title,
+          'gap': gap,
+          'ratings': {for (final r in e.ratings.entries) nameOf(r.key): r.value.stars},
+        };
+      }
+      final avg = s.reduce((x, y) => x + y) / s.length;
+      if (avg > bestAvg) {
+        bestAvg = avg;
+        best = {'title': e.info.title, 'key': e.key, 'average': avg};
+      }
+    }
+
+    // Meilleur parieur : meilleur taux de réussite, puis plus gros gains.
+    String? bestBettor;
+    for (final p in players) {
+      final st = perPlayer[p]!;
+      if ((st['betsSettled'] as int) == 0) continue;
+      if (bestBettor == null) {
+        bestBettor = p;
+        continue;
+      }
+      final cur = perPlayer[bestBettor]!;
+      final better =
+          (st['winRate'] as double) > (cur['winRate'] as double) ||
+          (st['winRate'] == cur['winRate'] && (st['betGains'] as int) > (cur['betGains'] as int));
+      if (better) bestBettor = p;
+    }
+
+    // Pari le plus improbable gagné (la plus grosse cote).
+    Map<String, dynamic>? longshot;
+    var maxOdds = 0;
+    for (final b in data.bets.where((b) => b.settledAt != null && inScope(b.settledAt!, b.metaId))) {
+      for (final p in players) {
+        if (_won(b, p) != true) continue;
+        final w = b.wagers[p]!;
+        final odds = oddsTenths(w.yes ? b.probability : 1 - b.probability);
+        if (odds > maxOdds) {
+          maxOdds = odds;
+          longshot = {'text': b.text, 'odds': odds / 10, 'by': nameOf(p), 'gain': payout(w.stake, odds)};
+        }
+      }
+    }
+
+    return {
+      'year': year,
+      'hoursTogether': seconds / 3600,
+      'episodesTogether': together.length,
+      'seriesFinished': finished.length,
+      'players': perPlayer,
+      'biggestDisagreement': maxGap >= 0 ? disagreement : null,
+      'bestEpisode': best,
+      'bestBettor': bestBettor == null ? null : nameOf(bestBettor),
+      'longshot': longshot,
+    };
+  }
+
+  /// Fil de souvenirs, créé automatiquement à partir des données.
+  List<Map<String, dynamic>> memories({int? year}) {
+    final out = <Map<String, dynamic>>[];
+    void add(int at, String icon, String title, [String? subtitle]) {
+      if (_inYear(at, year)) out.add({'at': at, 'icon': icon, 'title': title, 'subtitle': ?subtitle});
+    }
+
+    final segs = data.segments.toList()..sort((x, y) => x.start.compareTo(y.start));
+    if (segs.isNotEmpty) add(segs.first.start, '🎬', 'Première séance ensemble', segs.first.title);
+    // Paliers d'heures : 10 h, 50 h, 100 h, puis toutes les 100 h.
+    var total = 0;
+    var next = 0;
+    int milestone(int i) => i < GameConfig.hourMilestones.length
+        ? GameConfig.hourMilestones[i]
+        : GameConfig.hourMilestones.last + GameConfig.hourMilestoneStep * (i - GameConfig.hourMilestones.length + 1);
+    for (final s in segs) {
+      final before = total;
+      total += s.seconds;
+      while (total >= milestone(next) * 3600) {
+        final needed = milestone(next) * 3600 - before;
+        add(s.start + needed * 1000, '⏱️', '${milestone(next)} h de séries ensemble');
+        next++;
+      }
+    }
+    for (final e in data.episodes.values.where((e) => e.info.isFinale && e.watchedTogetherAt != null)) {
+      add(e.watchedTogetherAt!, '🏁', 'Série terminée : ${e.info.seriesName}');
+    }
+    for (final l in data.ledger.where(
+      (l) => l.reason.startsWith('Pari gagné') && l.amount >= GameConfig.bigWinMemory,
+    )) {
+      add(l.at, '🎰', '${nameOf(l.userId)} gagne ${l.amount} points', l.reason.replaceFirst('Pari gagné : ', ''));
+    }
+    for (final v in data.vouchers.where((v) => v.confirmedAt != null)) {
+      add(v.confirmedAt!, '🎟️', 'Bon honoré : ${v.title}', '${nameOf(v.sellerId)} pour ${nameOf(v.buyerId)}');
+    }
+    // Moments partagés : chaque paire (les deux ont marqué le même passage) une fois.
+    final ms = data.moments;
+    for (var i = 0; i < ms.length; i++) {
+      for (var j = i + 1; j < ms.length; j++) {
+        final x = ms[i], y = ms[j];
+        if (x.userId == y.userId || x.videoId != y.videoId) continue;
+        if ((x.position - y.position).abs() > GameConfig.sharedMomentWindow.inSeconds) continue;
+        add(x.at > y.at ? x.at : y.at, '💞', 'Moment partagé : ${x.title}', x.note ?? y.note);
+      }
+    }
+    out.sort((x, y) => (y['at'] as int).compareTo(x['at'] as int));
+    return out;
+  }
+
+  /// Carte de fin de série, pour chaque série terminée ensemble.
+  List<Map<String, dynamic>> seriesCards() {
+    final out = <Map<String, dynamic>>[];
+    for (final fin in data.episodes.values.where((e) => e.info.isFinale && e.watchedTogetherAt != null)) {
+      final id = fin.info.metaId;
+      final eps = data.episodes.values.where((e) => e.info.metaId == id && e.watchedTogetherAt != null).toList();
+      final st = stats(metaId: id);
+      final ratings = eps.expand((e) => e.ratings.values.map((r) => r.stars)).toList();
+      out.add({
+        'metaId': id,
+        'seriesName': fin.info.seriesName,
+        'start': eps.map((e) => e.watchedTogetherAt!).reduce((x, y) => x < y ? x : y),
+        'end': fin.watchedTogetherAt,
+        'episodes': eps.length,
+        'averageRating': ratings.isEmpty ? null : ratings.reduce((x, y) => x + y) / ratings.length,
+        'bestEpisode': st['bestEpisode'],
+        'bestBettor': st['bestBettor'],
+        'moments': [
+          for (final m in data.moments.where((m) => m.metaId == id))
+            {'title': m.title, 'position': m.position, 'note': m.note},
+        ],
+      });
+    }
+    out.sort((x, y) => (y['end'] as int).compareTo(x['end'] as int));
+    return out;
+  }
+
+  Map<String, dynamic> _momentView(Moment m) => {
+    ...m.toJson(),
+    'author': nameOf(m.userId),
+    'shared': _sharedWith(m) != null,
+  };
+
   Map<String, dynamic> _voucherView(Voucher v) => {
     ...v.toJson(),
     'late': isLate(v),
@@ -828,6 +1088,11 @@ class GameEngine {
             ],
           },
       ],
+      'stats': stats(),
+      'yearStats': stats(year: DateTime.fromMillisecondsSinceEpoch(now()).year),
+      'memories': memories(),
+      'seriesCards': seriesCards(),
+      'moments': [for (final m in data.moments.reversed.take(100)) _momentView(m)],
       'bets': [
         for (final bet in data.bets.where((b) => b.status != BetStatus.replaced).toList().reversed.take(80))
           _betView(bet, me),

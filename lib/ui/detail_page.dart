@@ -15,13 +15,24 @@ import 'widgets.dart';
 /// Un seul bouton « Lecture » / « Reprendre » : la meilleure source est choisie
 /// automatiquement (en cache TorBox, en français, dans la qualité préférée).
 class DetailPage extends StatefulWidget {
-  const DetailPage({super.key, required this.room, required this.item, this.autoPlay = false});
+  const DetailPage({
+    super.key,
+    required this.room,
+    required this.item,
+    this.autoPlay = false,
+    this.startVideoId,
+    this.startAt,
+  });
 
   final RoomController room;
   final MetaItem item;
 
   /// Lance tout de suite la lecture (bouton « Lecture » de l'accueil, « Reprendre »).
   final bool autoPlay;
+
+  /// Retourner à un « moment préféré » : épisode et position précis.
+  final String? startVideoId;
+  final double? startAt;
 
   @override
   State<DetailPage> createState() => _DetailPageState();
@@ -56,6 +67,12 @@ class _DetailPageState extends State<DetailPage> {
       if (!mounted) return;
       final meta = m ?? widget.item;
       setState(() => _loaded = meta);
+      if (widget.startVideoId != null) {
+        final ep = meta.videos.where((v) => v.id == widget.startVideoId).firstOrNull;
+        if (ep != null) setState(() => _season = ep.season);
+        _play(meta, _Target(videoId: widget.startVideoId!, label: '', startAt: widget.startAt ?? 0, episode: ep));
+        return;
+      }
       final target = _primaryTarget(meta);
       if (target != null) {
         final ep = target.episode;

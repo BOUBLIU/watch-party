@@ -9,6 +9,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../models.dart';
 import '../room_controller.dart';
+import '../game/engine.dart' show GameError;
 import 'chat_view.dart';
 import 'xray_panel.dart';
 
@@ -64,6 +65,48 @@ class _PlayerPageState extends State<PlayerPage> {
     room.setWatching(false);
     if (_fullscreen) defaultExitNativeFullscreen();
     super.dispose();
+  }
+
+  /// « Moment préféré » : enregistre la position, avec une note facultative.
+  Future<void> _markMoment() async {
+    final m = room.current;
+    if (m == null) return;
+    final position = player.state.position.inMilliseconds / 1000;
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('♡ Moment préféré'),
+        content: TextField(
+          controller: note,
+          autofocus: true,
+          maxLength: 200,
+          decoration: const InputDecoration(hintText: 'Une note ? (facultatif)'),
+          onSubmitted: (_) => Navigator.pop(d, true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await room.game('moment', {
+        'videoId': m.videoId ?? m.metaId,
+        'metaId': m.metaId,
+        'metaType': m.metaType ?? 'movie',
+        'title': m.name ?? m.title,
+        'position': position,
+        if (note.text.trim().isNotEmpty) 'note': note.text.trim(),
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Moment enregistré dans vos souvenirs ♡')));
+      }
+    } on GameError catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   void _onPlaying(bool playing) {
@@ -279,6 +322,12 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                 ),
                 _SyncBadge(room: room),
+                if (room.inRoom && room.current?.metaId != null)
+                  IconButton(
+                    tooltip: 'Moment préféré',
+                    icon: const Icon(Icons.favorite_border, color: Colors.white),
+                    onPressed: _markMoment,
+                  ),
                 IconButton(
                   tooltip: 'Pistes audio et sous-titres',
                   icon: const Icon(Icons.subtitles, color: Colors.white),
