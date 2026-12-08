@@ -20,7 +20,8 @@ class ClaudeAI implements GameAI {
   final String model;
   final http.Client _http;
 
-  static const endpoint = 'https://api.anthropic.com/v1/messages';
+  /// Modifiable à la compilation, pour les tests uniquement.
+  static const endpoint = String.fromEnvironment('CLAUDE_API', defaultValue: 'https://api.anthropic.com/v1/messages');
 
   @override
   Future<String> complete(String prompt, Map<String, dynamic> schema) async {

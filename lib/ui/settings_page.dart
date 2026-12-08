@@ -27,6 +27,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final _name = TextEditingController(text: settings.name);
   late final _port = TextEditingController(text: '${settings.port}');
   late final _tmdb = TextEditingController(text: settings.tmdbKey);
+  late final _claude = TextEditingController(text: settings.claudeKey);
   bool? _tmdbOk;
   bool _tmdbChecking = false;
 
@@ -51,6 +52,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _name.dispose();
     _port.dispose();
     _tmdb.dispose();
+    _claude.dispose();
     _addon.dispose();
     super.dispose();
   }
@@ -241,6 +243,34 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ]),
+              if (settings.role != DeviceRole.guest)
+                _section('Paris (Claude)', [
+                  const Text(
+                    'Après chaque épisode noté, Claude propose des paris sur le suivant et arbitre les désaccords. '
+                    'Les appels sont faits par ce PC (le serveur du salon) : la clé reste ici, ton invité·e n\'en a pas besoin.\n'
+                    'Clé API : console.anthropic.com → API Keys.',
+                    style: TextStyle(color: AppColors.textDim, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _claude,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Clé API Claude', hintText: 'sk-ant-…'),
+                    onChanged: (v) => settings.claudeKey = v,
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Modèle'),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'claude-haiku-5-5', label: Text('Haiku (économique)')),
+                      ButtonSegment(value: 'claude-sonnet-5-5', label: Text('Sonnet')),
+                      ButtonSegment(value: 'claude-opus-5-5', label: Text('Opus')),
+                    ],
+                    selected: {settings.claudeModel},
+                    onSelectionChanged: (s) => setState(() => settings.claudeModel = s.first),
+                  ),
+                ]),
               _section('Lecture', [
                 const Text('Qualité choisie automatiquement'),
                 const SizedBox(height: 8),

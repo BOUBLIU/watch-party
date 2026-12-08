@@ -303,6 +303,8 @@ class SyncServer {
           by: c.name,
         );
         _system('${c.name} a lancé « ${media.title} »');
+        // Lancer l'épisode suivant ferme les paris qui le concernent.
+        if (media.videoId != null) game?.episodeLaunched(media.videoId!);
         _broadcastState();
       case 'play':
       case 'pause':

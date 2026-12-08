@@ -178,11 +178,316 @@ class GameEngine {
     }
   }
 
-  // --------------------------------------------- Paris (fonctionnalité 3)
+  // -------------------------------------------------------------- Paris
 
-  void _onEpisodeEndedForBets(String key, Set<String> events) {}
+  /// Cote en dixièmes (40 = ×4,0) : arrondie à 0,1 et bornée entre 1,1 et 10.
+  static int oddsTenths(double p) {
+    final pp = p.clamp(0.0001, 0.9999);
+    return (10 / pp).round().clamp((GameConfig.minOdds * 10).round(), (GameConfig.maxOdds * 10).round());
+  }
 
-  void _maybeGenerateBets(EpisodeRec rec) {}
+  static double oddsYes(double p) => oddsTenths(p) / 10;
+  static double oddsNo(double p) => oddsTenths(1 - p) / 10;
+
+  /// Gain d'un pari gagné : mise × cote, arrondi à l'entier inférieur
+  /// (calcul entier, sans erreur d'arrondi : 20 × 4,0 = 80, pas 79).
+  static int payout(int stake, int oddsTenths) => (stake * oddsTenths) ~/ 10;
+
+  Bet _bet(String id) => data.bets.firstWhere((b) => b.id == id, orElse: () => throw GameError('Pari introuvable.'));
+
+  /// L'épisode suivant est lancé : ses paris se ferment (les choix sont révélés).
+  void episodeLaunched(String key) {
+    var changed = false;
+    for (final bet in data.bets.where((b) => b.targetKey == key && b.status == BetStatus.open)) {
+      bet.status = BetStatus.closed;
+      bet.closedAt = now();
+      changed = true;
+    }
+    if (changed) _changed();
+  }
+
+  /// L'épisode visé est terminé : on demande « Réalisé / Pas réalisé ».
+  void _onEpisodeEndedForBets(String key, Set<String> events) {
+    for (final bet in data.bets.where((b) => b.targetKey == key)) {
+      if (bet.status == BetStatus.open) {
+        bet.status = BetStatus.closed;
+        bet.closedAt = now();
+      }
+      if (bet.status != BetStatus.closed || bet.awaitingResults) continue;
+      if (bet.wagers.isEmpty) {
+        // Personne n'a misé : rien à trancher.
+        bet.status = BetStatus.settled;
+        bet.decidedBy = 'sans mise';
+        bet.settledAt = now();
+        continue;
+      }
+      bet.awaitingResults = true;
+      events.add('results');
+    }
+  }
+
+  void _maybeGenerateBets(EpisodeRec rec) {
+    final i = rec.info;
+    if (rec.betsState != BetsState.none) return;
+    // Pas de paris après le dernier épisode d'une série.
+    if (!i.isSeries || i.isFinale || i.nextKey == null) {
+      rec.betsState = BetsState.skipped;
+      return;
+    }
+    rec.betsState = BetsState.generating;
+    unawaited(_generate(rec, GameConfig.betsPerEpisode));
+  }
+
+  List<String> get _couple => (data.players.values.toList()..sort((x, y) => x.joinedAt.compareTo(y.joinedAt)))
+      .map((p) => p.id)
+      .take(2)
+      .toList();
+
+  /// Demande des paris à Claude. Une réponse mal formée : un nouvel essai,
+  /// puis « Pas de paris pour cet épisode ». Ne bloque jamais le jeu.
+  Future<int> _generate(EpisodeRec rec, int count) async {
+    final ia = ai();
+    List<ProposedBet>? proposed;
+    String? failure;
+    if (ia == null) {
+      failure = 'Pas de paris pour cet épisode (clé Claude non configurée sur le PC de l\'hôte).';
+    } else {
+      final couple = _couple;
+      PromptPlayer pp(int i) {
+        final id = i < couple.length ? couple[i] : '';
+        final r = rec.ratings[id];
+        return PromptPlayer(i < couple.length ? nameOf(id) : '?', r?.stars, r?.comment);
+      }
+
+      final prompt = betsPrompt(
+        title: rec.info.seriesName,
+        season: rec.info.season ?? 1,
+        episode: rec.info.episode ?? 1,
+        a: pp(0),
+        b: pp(1),
+        history: [for (final b in data.bets.where((b) => b.metaId == rec.info.metaId)) b.text],
+        count: count,
+      );
+      for (var attempt = 0; attempt < GameConfig.claudeAttempts && proposed == null; attempt++) {
+        try {
+          proposed = parseBets(await ia.complete(prompt, betsSchema));
+        } catch (_) {}
+      }
+      if (proposed == null) failure = 'Pas de paris pour cet épisode.';
+    }
+    if (proposed == null) {
+      if (rec.betsState == BetsState.generating) {
+        rec.betsState = BetsState.failed;
+        rec.betsMessage = failure;
+      }
+      _changed();
+      return 0;
+    }
+    for (final p in proposed.take(count)) {
+      data.bets.add(
+        Bet(
+          id: _id('b'),
+          metaId: rec.info.metaId,
+          seriesName: rec.info.seriesName,
+          sourceKey: rec.key,
+          targetKey: rec.info.nextKey!,
+          targetLabel: rec.info.nextLabel,
+          text: p.text,
+          probability: p.probability,
+          category: p.category,
+          createdAt: now(),
+        ),
+      );
+    }
+    rec.betsState = BetsState.done;
+    rec.betsMessage = null;
+    _changed();
+    return proposed.length;
+  }
+
+  /// Miser sur un pari ouvert. La mise est débitée tout de suite ; changer
+  /// d'avis rend l'ancienne mise avant de prendre la nouvelle.
+  void wager(String userId, String betId, {required bool yes, required int stake}) {
+    _player(userId);
+    final bet = _bet(betId);
+    if (bet.status != BetStatus.open) {
+      throw GameError('Les paris sont fermés : l\'épisode suivant a été lancé.');
+    }
+    if (stake < GameConfig.minStake || stake > GameConfig.maxStake) {
+      throw GameError('La mise va de ${GameConfig.minStake} à ${GameConfig.maxStake} points.');
+    }
+    final previous = bet.wagers[userId];
+    final available = balance(userId) + (previous?.stake ?? 0);
+    if (stake > available) throw GameError('Mise supérieure à ton solde ($available points).');
+    if (previous != null) _credit(userId, previous.stake, 'Mise reprise : ${bet.text}', ref: 'bet:${bet.id}');
+    _debit(userId, stake, 'Mise : ${bet.text}', ref: 'bet:${bet.id}');
+    bet.wagers[userId] = Wager(yes: yes, stake: stake, at: now());
+    _changed();
+  }
+
+  int spoilerLeft(String sourceKey) =>
+      GameConfig.spoilerReplacementsPerEpisode - (data.spoilerReplacements[sourceKey] ?? 0);
+
+  /// « Spoiler ? » : retire le pari chez les deux, rend les mises et en demande
+  /// un nouveau à Claude (2 remplacements maximum par épisode).
+  Future<void> spoiler(String userId, String betId) async {
+    _player(userId);
+    final bet = _bet(betId);
+    if (bet.status != BetStatus.open) throw GameError('Ce pari est déjà fermé.');
+    if (spoilerLeft(bet.sourceKey) <= 0) throw GameError('Plus de remplacement possible pour cet épisode.');
+    bet.status = BetStatus.replaced;
+    data.spoilerReplacements[bet.sourceKey] = (data.spoilerReplacements[bet.sourceKey] ?? 0) + 1;
+    for (final w in bet.wagers.entries) {
+      _credit(w.key, w.value.stake, 'Pari retiré (spoiler) : mise rendue', ref: 'bet:${bet.id}');
+    }
+    notifyOthers(userId, '${nameOf(userId)} a retiré un pari qui risquait de spoiler.');
+    _changed();
+    final rec = data.episodes[bet.sourceKey];
+    if (rec != null) await _generate(rec, 1);
+  }
+
+  /// Après l'épisode visé : chacun dit « Réalisé » ou « Pas réalisé ».
+  void claim(String userId, String betId, {required bool realized}) {
+    _player(userId);
+    final bet = _bet(betId);
+    if (!bet.awaitingResults || bet.status != BetStatus.closed || bet.verdict != null) {
+      throw GameError('Ce pari n\'attend pas de résultat.');
+    }
+    if (bet.claims.containsKey(userId)) throw GameError('Tu as déjà répondu.');
+    bet.claims[userId] = realized;
+    final everyone = _couple;
+    if (everyone.every(bet.claims.containsKey)) {
+      final answers = everyone.map((u) => bet.claims[u]!).toSet();
+      if (answers.length == 1) {
+        _settle(bet, answers.single ? Verdict.realise : Verdict.pasRealise, by: 'accord');
+      }
+    }
+    _changed();
+  }
+
+  /// Désaccord : chacun défend sa version en une phrase, puis Claude tranche.
+  Future<void> argue(String userId, String betId, String text) async {
+    _player(userId);
+    final bet = _bet(betId);
+    if (!bet.disputed) throw GameError('Pas de désaccord sur ce pari.');
+    final t = text.trim();
+    if (t.isEmpty) throw GameError('Écris une phrase pour défendre ta version.');
+    if (t.length > GameConfig.commentMaxLength) {
+      throw GameError('${GameConfig.commentMaxLength} caractères maximum.');
+    }
+    if (bet.arguments.containsKey(userId)) throw GameError('Tu as déjà donné ton argument.');
+    bet.arguments[userId] = t;
+    _changed();
+    if (_couple.every(bet.arguments.containsKey) && !bet.arbitrating) {
+      bet.arbitrating = true;
+      _changed();
+      await _arbitrate(bet);
+    }
+  }
+
+  Future<void> _arbitrate(Bet bet) async {
+    final ia = ai();
+    final c = _couple;
+    (String, String)? result;
+    if (ia != null && c.length >= 2) {
+      final src = data.episodes[bet.targetKey]?.info;
+      final prompt = arbitragePrompt(
+        title: bet.seriesName,
+        bet: bet.text,
+        season: src?.season ?? 0,
+        episode: src?.episode ?? 0,
+        nameA: nameOf(c[0]),
+        realizedA: bet.claims[c[0]] ?? false,
+        argumentA: bet.arguments[c[0]] ?? '',
+        nameB: nameOf(c[1]),
+        realizedB: bet.claims[c[1]] ?? false,
+        argumentB: bet.arguments[c[1]] ?? '',
+      );
+      for (var attempt = 0; attempt < GameConfig.claudeAttempts && result == null; attempt++) {
+        try {
+          result = parseVerdict(await ia.complete(prompt, verdictSchema));
+        } catch (_) {}
+      }
+    }
+    bet.arbitrating = false;
+    if (result == null) {
+      _settle(
+        bet,
+        Verdict.annule,
+        by: 'claude',
+        explanation: 'L\'arbitre n\'a pas pu trancher : les mises sont rendues.',
+      );
+    } else {
+      _settle(bet, Verdict.parse(result.$1)!, by: 'claude', explanation: result.$2);
+    }
+    _changed();
+  }
+
+  void _settle(Bet bet, Verdict verdict, {required String by, String? explanation}) {
+    bet.verdict = verdict;
+    bet.decidedBy = by;
+    bet.explanation = explanation;
+    bet.status = BetStatus.settled;
+    bet.awaitingResults = false;
+    bet.settledAt = now();
+    for (final w in bet.wagers.entries) {
+      if (verdict == Verdict.annule) {
+        _credit(w.key, w.value.stake, 'Pari annulé : mise rendue', ref: 'bet:${bet.id}');
+        continue;
+      }
+      final won = w.value.yes == (verdict == Verdict.realise);
+      if (won) {
+        final tenths = oddsTenths(w.value.yes ? bet.probability : 1 - bet.probability);
+        _credit(w.key, payout(w.value.stake, tenths), 'Pari gagné : ${bet.text}', ref: 'bet:${bet.id}');
+      }
+    }
+  }
+
+  Map<String, dynamic> _betView(Bet bet, String me) {
+    final everyone = _couple;
+    final allClaimed = everyone.every(bet.claims.containsKey);
+    final allArgued = everyone.every(bet.arguments.containsKey);
+    final hidden = bet.status == BetStatus.open;
+    final gains = data.ledger
+        .where((e) => e.userId == me && e.ref == 'bet:${bet.id}' && e.reason.startsWith('Pari gagné'))
+        .fold(0, (s, e) => s + e.amount);
+    return {
+      'id': bet.id,
+      'text': bet.text,
+      'category': bet.category,
+      'seriesName': bet.seriesName,
+      'sourceKey': bet.sourceKey,
+      'targetKey': bet.targetKey,
+      'targetLabel': bet.targetLabel,
+      'oddsYes': oddsYes(bet.probability),
+      'oddsNo': oddsNo(bet.probability),
+      'status': bet.status.name,
+      'awaitingResults': bet.awaitingResults,
+      'mine': bet.wagers[me]?.toJson(),
+      // Les choix de l'autre restent secrets tant que le pari est ouvert.
+      'others': {
+        for (final w in bet.wagers.entries)
+          if (w.key != me) w.key: hidden ? {'placed': true} : w.value.toJson(),
+      },
+      'myClaim': bet.claims[me],
+      'otherClaims': {
+        for (final c in bet.claims.entries)
+          if (c.key != me) c.key: allClaimed ? c.value : 'answered',
+      },
+      'disputed': bet.disputed,
+      'myArgument': bet.arguments[me],
+      'otherArguments': {
+        for (final c in bet.arguments.entries)
+          if (c.key != me) c.key: allArgued || bet.verdict != null ? c.value : 'given',
+      },
+      'arbitrating': bet.arbitrating,
+      'verdict': bet.verdict?.wire,
+      'explanation': bet.explanation,
+      'decidedBy': bet.decidedBy,
+      'gain': gains,
+      'spoilerLeft': spoilerLeft(bet.sourceKey),
+    };
+  }
 
   // ------------------------------------------------------------- Vue
 
@@ -220,6 +525,10 @@ class GameEngine {
       'balance': balance(me),
       'ledger': [for (final e in myLedger) e.toJson()],
       'episodes': [for (final e in together.take(60)) _ratingView(e, me)],
+      'bets': [
+        for (final bet in data.bets.where((b) => b.status != BetStatus.replaced).toList().reversed.take(80))
+          _betView(bet, me),
+      ],
       'notices': [for (final n in data.notices.where((n) => n.toUserId == me).toList().reversed.take(50)) n.toJson()],
     };
   }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../room_controller.dart';
+import 'bets_widgets.dart';
 import 'episode_end_page.dart';
 import 'theme.dart';
 
@@ -14,7 +15,7 @@ class TogetherPage extends StatelessWidget {
   /// Affiché dans un onglet de l'accueil (pas de bouton retour).
   final bool embedded;
 
-  static const tabs = ['Points', 'Notes'];
+  static const tabs = ['Paris', 'Points', 'Notes'];
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +45,7 @@ class TogetherPage extends StatelessWidget {
             }
             return TabBarView(
               children: [
+                BetsTab(room: room, view: view),
                 PointsTab(view: view),
                 RatingsTab(room: room, view: view),
               ],

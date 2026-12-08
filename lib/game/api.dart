@@ -30,6 +30,18 @@ class GameApi {
       case 'rate':
         e.rate(userId, _str(data, 'key'), _int(data, 'stars'), data['comment'] as String?);
         return null;
+      case 'wager':
+        e.wager(userId, _str(data, 'betId'), yes: data['yes'] == true, stake: _int(data, 'stake'));
+        return null;
+      case 'spoiler':
+        await e.spoiler(userId, _str(data, 'betId'));
+        return null;
+      case 'claim':
+        e.claim(userId, _str(data, 'betId'), realized: data['realized'] == true);
+        return null;
+      case 'argue':
+        await e.argue(userId, _str(data, 'betId'), (data['text'] as String?) ?? '');
+        return null;
       case 'noticesRead':
         e.markNoticesRead(userId);
         return null;

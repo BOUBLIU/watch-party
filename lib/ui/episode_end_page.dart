@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../game/config.dart';
 import '../game/engine.dart';
 import '../room_controller.dart';
+import 'bets_widgets.dart';
 import 'theme.dart';
 
 /// Écran de fin d'épisode : (résultats des paris), note sur 5 à l'aveugle,
@@ -21,16 +22,38 @@ class EpisodeEndPage extends StatelessWidget {
         valueListenable: room.gameView,
         builder: (context, view, _) {
           final ep = gameEpisode(view, episodeKey);
-          if (ep == null) return const Center(child: CircularProgressIndicator());
+          // Paris qui portaient sur cet épisode : résultats d'abord.
+          final results = (view?['bets'] as List? ?? const [])
+              .cast<Map<String, dynamic>>()
+              .where(
+                (b) =>
+                    b['targetKey'] == episodeKey &&
+                    (b['awaitingResults'] == true || (b['status'] == 'settled' && b['decidedBy'] != 'sans mise')),
+              )
+              .toList();
+          if (ep == null && results.isEmpty) return const Center(child: CircularProgressIndicator());
           return Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  Text(ep['title'] as String? ?? '', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 20),
-                  RatingCard(room: room, episode: ep, view: view!),
+                  if (results.isNotEmpty) ...[
+                    const Text('Résultats des paris', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 10),
+                    for (final b in results) BetCard(key: ValueKey(b['id']), room: room, bet: b, view: view!),
+                    const SizedBox(height: 24),
+                  ],
+                  if (ep != null) ...[
+                    Text(
+                      ep['title'] as String? ?? '',
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 20),
+                    RatingCard(room: room, episode: ep, view: view!),
+                    const SizedBox(height: 28),
+                    NextBetsSection(room: room, view: view, episode: ep),
+                  ],
                 ],
               ),
             ),
