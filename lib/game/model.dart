@@ -422,6 +422,9 @@ class Pact {
   final int createdAt;
   PactStatus status = PactStatus.proposed;
   String? acceptedBy;
+
+  /// Fin demandée par l'un : il faut l'accord de l'autre pour l'arrêter.
+  String? endRequestedBy;
   int? activatedAt;
   int? endedAt;
 
@@ -433,6 +436,7 @@ class Pact {
     'createdAt': createdAt,
     'status': status.name,
     if (acceptedBy != null) 'acceptedBy': acceptedBy,
+    if (endRequestedBy != null) 'endRequestedBy': endRequestedBy,
     if (activatedAt != null) 'activatedAt': activatedAt,
     if (endedAt != null) 'endedAt': endedAt,
   };
@@ -446,6 +450,7 @@ class Pact {
         )
         ..status = PactStatus.values.firstWhere((s) => s.name == j['status'], orElse: () => PactStatus.proposed)
         ..acceptedBy = _s(j['acceptedBy'])
+        ..endRequestedBy = _s(j['endRequestedBy'])
         ..activatedAt = (j['activatedAt'] as num?)?.toInt()
         ..endedAt = (j['endedAt'] as num?)?.toInt();
 }

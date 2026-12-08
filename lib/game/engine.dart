@@ -599,6 +599,117 @@ class GameEngine {
 
   int jokersLeft(String userId) => data.jokers.where((j) => j.ownerId == userId && j.usedAt == null).length;
 
+  // -------------------------------------------------------------- Pacte
+
+  Pact? _livePact(String metaId) {
+    final p = data.pacts[metaId];
+    return p == null || p.status == PactStatus.ended ? null : p;
+  }
+
+  static String _modeLabel(PactMode m) => m == PactMode.strict ? 'strict' : 'souple';
+
+  /// L'un propose, l'autre accepte.
+  void pactPropose(String userId, String metaId, String seriesName, PactMode mode) {
+    _player(userId);
+    if (_livePact(metaId) != null) throw GameError('Un pacte existe déjà pour cette série.');
+    data.pacts[metaId] = Pact(metaId: metaId, seriesName: seriesName, mode: mode, proposedBy: userId, createdAt: now());
+    notifyOthers(userId, '${nameOf(userId)} te propose un pacte « ensemble » (${_modeLabel(mode)}) sur $seriesName 🤝');
+    _changed();
+  }
+
+  void pactAccept(String userId, String metaId) {
+    final p = _livePact(metaId) ?? (throw GameError('Aucun pacte proposé.'));
+    if (p.status != PactStatus.proposed) throw GameError('Ce pacte est déjà actif.');
+    if (p.proposedBy == userId) throw GameError('C\'est à ${nameOf(othersOf(userId).firstOrNull ?? '')} d\'accepter.');
+    p
+      ..status = PactStatus.active
+      ..acceptedBy = userId
+      ..activatedAt = now();
+    notify(p.proposedBy, '${nameOf(userId)} a accepté le pacte sur ${p.seriesName} 🤝');
+    _changed();
+  }
+
+  /// Refuser une proposition, ou demander / accepter la fin d'un pacte actif
+  /// (il faut l'accord des deux pour l'arrêter).
+  void pactEnd(String userId, String metaId) {
+    final p = _livePact(metaId) ?? (throw GameError('Aucun pacte.'));
+    if (p.status == PactStatus.proposed || p.endRequestedBy != null && p.endRequestedBy != userId) {
+      p
+        ..status = PactStatus.ended
+        ..endedAt = now();
+      notifyOthers(userId, 'Le pacte sur ${p.seriesName} est terminé.');
+    } else {
+      p.endRequestedBy = userId;
+      notifyOthers(userId, '${nameOf(userId)} propose de mettre fin au pacte sur ${p.seriesName}.');
+    }
+    _changed();
+  }
+
+  bool _jokerUsedFor(String userId, String key) =>
+      data.pactEvents.any((e) => e.type == 'joker' && e.userId == userId && e.episodeKey == key);
+  bool _betrayedFor(String userId, String key) =>
+      data.pactEvents.any((e) => e.type == 'betrayal' && e.userId == userId && e.episodeKey == key);
+
+  /// L'épisode est protégé pour ce joueur : pacte actif, pas encore vu à
+  /// deux, et ni joker ni trahison déjà comptés pour cet épisode.
+  bool isProtected(String userId, String metaId, String key) {
+    final p = _livePact(metaId);
+    if (p == null || p.status != PactStatus.active) return false;
+    if (data.episodes[key]?.watchedTogetherAt != null) return false; // revoir seul : libre
+    return !_jokerUsedFor(userId, key) && !_betrayedFor(userId, key);
+  }
+
+  Map<String, dynamic> pactCheck(String userId, String metaId, String key) {
+    final p = _livePact(metaId);
+    return {
+      'protected': isProtected(userId, metaId, key),
+      if (p != null) 'mode': p.mode.name,
+      if (p != null) 'seriesName': p.seriesName,
+      'jokers': jokersLeft(userId),
+      'balance': balance(userId),
+    };
+  }
+
+  /// Joker solo : regarder seul cet épisode sans trahison. Prévient l'autre.
+  void useJoker(String userId, String metaId, String key, String episodeLabel) {
+    _player(userId);
+    if (!isProtected(userId, metaId, key)) return; // déjà autorisé : rien à dépenser
+    final joker =
+        data.jokers.where((j) => j.ownerId == userId && j.usedAt == null).firstOrNull ??
+        (throw GameError('Tu n\'as pas de joker.'));
+    joker
+      ..usedAt = now()
+      ..metaId = metaId
+      ..episodeKey = key;
+    data.pactEvents.add(PactEvent(type: 'joker', userId: userId, metaId: metaId, episodeKey: key, at: now()));
+    final series = data.pacts[metaId]?.seriesName ?? '';
+    notifyOthers(userId, '${nameOf(userId)} a utilisé un joker sur $series ($episodeLabel) 🃏');
+    _changed();
+  }
+
+  /// Mode souple : regarder quand même. −30 points une seule fois par épisode,
+  /// et l'autre est prévenu.
+  int betray(String userId, String metaId, String key, String episodeLabel) {
+    _player(userId);
+    final p = _livePact(metaId);
+    if (p == null || p.status != PactStatus.active) return 0;
+    if (p.mode == PactMode.strict) throw GameError('Pacte strict : il faut un joker pour regarder seul.');
+    if (!isProtected(userId, metaId, key)) return 0;
+    final taken = _penalty(
+      userId,
+      GameConfig.betrayalPenalty,
+      'Trahison du pacte : ${p.seriesName} ($episodeLabel)',
+      ref: 'betray:$key',
+    );
+    data.pactEvents.add(PactEvent(type: 'betrayal', userId: userId, metaId: metaId, episodeKey: key, at: now()));
+    notifyOthers(
+      userId,
+      '${nameOf(userId)} a regardé seul ${p.seriesName} ($episodeLabel) malgré le pacte 😤 (−$taken points)',
+    );
+    _changed();
+    return taken;
+  }
+
   Map<String, dynamic> _voucherView(Voucher v) => {
     ...v.toJson(),
     'late': isLate(v),
@@ -703,6 +814,20 @@ class GameEngine {
         'jokers': jokersLeft(me),
         'jokerPrice': GameConfig.jokerPrice,
       },
+      'pacts': [
+        for (final p in data.pacts.values.where((p) => p.status != PactStatus.ended))
+          {
+            ...p.toJson(),
+            // Pour vérifier sans réseau : épisodes que je peux regarder seul.
+            'allowed': [
+              for (final e in data.episodes.values.where(
+                (e) => e.info.metaId == p.metaId && e.watchedTogetherAt != null,
+              ))
+                e.key,
+              for (final e in data.pactEvents.where((e) => e.userId == me && e.metaId == p.metaId)) e.episodeKey,
+            ],
+          },
+      ],
       'bets': [
         for (final bet in data.bets.where((b) => b.status != BetStatus.replaced).toList().reversed.take(80))
           _betView(bet, me),

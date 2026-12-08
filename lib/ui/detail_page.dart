@@ -4,6 +4,7 @@ import '../models.dart';
 import '../room_controller.dart';
 import '../services/library.dart';
 import '../services/source_picker.dart';
+import 'pact_ui.dart';
 import 'settings_page.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -139,8 +140,22 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   /// Lecture en un clic : meilleure source, à la bonne position.
+  /// Pacte « ensemble » : écran « Pacte actif » avant de lancer seul un
+  /// épisode protégé.
+  Future<bool> _pactOk(MetaItem meta, String videoId, MetaVideo? ep) async {
+    if (meta.type != 'series' || ep == null) return true;
+    return pactAllowsSolo(
+      context,
+      room,
+      metaId: meta.id,
+      videoId: videoId,
+      episodeLabel: 'S${ep.season}:É${ep.episode}',
+    );
+  }
+
   Future<void> _play(MetaItem meta, _Target t) async {
     if (_busy != null) return;
+    if (!await _pactOk(meta, t.videoId, t.episode)) return;
     setState(() => _busy = t.videoId);
     try {
       final ranked = await _findSources(meta, t.videoId);
@@ -198,7 +213,9 @@ class _DetailPageState extends State<DetailPage> {
                   subtitle: Text(s.description, maxLines: 2, overflow: TextOverflow.ellipsis),
                   onTap: () {
                     Navigator.pop(sheet);
-                    _launch(meta, s, t.videoId, t.episode, t.startAt);
+                    _pactOk(meta, t.videoId, t.episode).then((ok) {
+                      if (ok) _launch(meta, s, t.videoId, t.episode, t.startAt);
+                    });
                   },
                 );
               },
@@ -343,6 +360,23 @@ class _DetailPageState extends State<DetailPage> {
                 onTap: () => library.toggleMyList(meta),
               ),
               _ActionIcon(icon: Icons.tune, label: 'Sources', onTap: () => _chooseSource(meta, target)),
+              if (meta.type == 'series')
+                ValueListenableBuilder<Map<String, dynamic>?>(
+                  valueListenable: room.gameView,
+                  builder: (context, _, _) {
+                    final pact = pactFor(room, meta.id);
+                    final label = pact == null
+                        ? 'Pacte'
+                        : pact['status'] == 'active'
+                        ? 'Pacte ${pact['mode'] == 'soft' ? 'souple' : 'strict'}'
+                        : 'Pacte proposé';
+                    return _ActionIcon(
+                      icon: pact?['status'] == 'active' ? Icons.handshake : Icons.handshake_outlined,
+                      label: label,
+                      onTap: () => showPactSheet(context, room, metaId: meta.id, seriesName: meta.name),
+                    );
+                  },
+                ),
             ],
           ),
         ],

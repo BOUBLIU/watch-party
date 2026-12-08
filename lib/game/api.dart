@@ -81,6 +81,27 @@ class GameApi {
       case 'buyJoker':
         e.buyJoker(userId);
         return null;
+      case 'pactPropose':
+        e.pactPropose(
+          userId,
+          _str(data, 'metaId'),
+          _str(data, 'seriesName'),
+          data['mode'] == 'soft' ? PactMode.soft : PactMode.strict,
+        );
+        return null;
+      case 'pactAccept':
+        e.pactAccept(userId, _str(data, 'metaId'));
+        return null;
+      case 'pactEnd':
+        e.pactEnd(userId, _str(data, 'metaId'));
+        return null;
+      case 'pactCheck':
+        return e.pactCheck(userId, _str(data, 'metaId'), _str(data, 'key'));
+      case 'useJoker':
+        e.useJoker(userId, _str(data, 'metaId'), _str(data, 'key'), (data['label'] as String?) ?? '');
+        return null;
+      case 'betray':
+        return e.betray(userId, _str(data, 'metaId'), _str(data, 'key'), (data['label'] as String?) ?? '');
       case 'noticesRead':
         e.markNoticesRead(userId);
         return null;
