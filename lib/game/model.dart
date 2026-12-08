@@ -13,14 +13,21 @@ List<Map<String, dynamic>> _l(Object? v) =>
     v is List ? v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList() : [];
 
 class Player {
-  Player({required this.id, required this.name, required this.joinedAt});
+  Player({required this.id, required this.name, required this.joinedAt, this.offersSeeded = false});
   final String id;
   String name;
   final int joinedAt;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'joinedAt': joinedAt};
-  static Player fromJson(Map<String, dynamic> j) =>
-      Player(id: j['id'] as String, name: (j['name'] as String?) ?? '?', joinedAt: _i(j['joinedAt']));
+  /// Les offres d'exemple ont déjà été proposées (à la première ouverture).
+  bool offersSeeded;
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'joinedAt': joinedAt, 'offersSeeded': offersSeeded};
+  static Player fromJson(Map<String, dynamic> j) => Player(
+    id: j['id'] as String,
+    name: (j['name'] as String?) ?? '?',
+    joinedAt: _i(j['joinedAt']),
+    offersSeeded: j['offersSeeded'] == true,
+  );
 }
 
 /// Mouvement de points. Le solde d'un joueur est la somme de ses mouvements.

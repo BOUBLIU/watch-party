@@ -44,17 +44,28 @@ class GameEngine {
   Player ensurePlayer(String id, String name) {
     final existing = data.players[id];
     if (existing != null) {
-      if (name.isNotEmpty && existing.name != name) {
-        existing.name = name;
-        _changed();
-      }
+      if (name.isNotEmpty && existing.name != name) existing.name = name;
+      _seedOffers(existing);
+      _changed();
       return existing;
     }
     final p = Player(id: id, name: name.isEmpty ? 'Invité·e' : name, joinedAt: now());
     data.players[id] = p;
     _credit(id, GameConfig.startingBalance, 'Solde de départ');
+    _seedOffers(p);
     _changed();
     return p;
+  }
+
+  /// Exemples d'offres proposés à la première ouverture (modifiables).
+  void _seedOffers(Player p) {
+    if (p.offersSeeded) return;
+    p.offersSeeded = true;
+    for (final (title, description, price) in GameConfig.defaultOffers) {
+      data.offers.add(
+        Offer(id: _id('o'), sellerId: p.id, title: title, description: description, price: price, createdAt: now()),
+      );
+    }
   }
 
   String nameOf(String id) => data.players[id]?.name ?? '?';
@@ -443,6 +454,161 @@ class GameEngine {
     }
   }
 
+  // ------------------------------------------------------------ Boutique
+
+  Offer _offer(String id) =>
+      data.offers.firstWhere((o) => o.id == id, orElse: () => throw GameError('Offre introuvable.'));
+  Voucher _voucher(String id) =>
+      data.vouchers.firstWhere((v) => v.id == id, orElse: () => throw GameError('Bon introuvable.'));
+
+  static void _checkOffer(String title, int price, int? stock) {
+    if (title.trim().isEmpty) throw GameError('Donne un titre à ton offre.');
+    if (price < GameConfig.minOfferPrice || price > GameConfig.maxOfferPrice) {
+      throw GameError('Le prix va de ${GameConfig.minOfferPrice} à ${GameConfig.maxOfferPrice} points.');
+    }
+    if (stock != null && stock < 0) throw GameError('Stock invalide.');
+  }
+
+  Offer createOffer(
+    String sellerId, {
+    required String title,
+    String description = '',
+    required int price,
+    int? stock,
+    bool active = true,
+  }) {
+    _player(sellerId);
+    _checkOffer(title, price, stock);
+    final o = Offer(
+      id: _id('o'),
+      sellerId: sellerId,
+      title: title.trim(),
+      description: description.trim(),
+      price: price,
+      stock: stock,
+      active: active,
+      createdAt: now(),
+    );
+    data.offers.add(o);
+    _changed();
+    return o;
+  }
+
+  void updateOffer(
+    String sellerId,
+    String offerId, {
+    required String title,
+    String description = '',
+    required int price,
+    int? stock,
+    required bool active,
+  }) {
+    final o = _offer(offerId);
+    if (o.sellerId != sellerId) throw GameError('Ce n\'est pas ton offre.');
+    _checkOffer(title, price, stock);
+    o
+      ..title = title.trim()
+      ..description = description.trim()
+      ..price = price
+      ..stock = stock
+      ..active = active;
+    _changed();
+  }
+
+  void deleteOffer(String sellerId, String offerId) {
+    final o = _offer(offerId);
+    if (o.sellerId != sellerId) throw GameError('Ce n\'est pas ton offre.');
+    data.offers.remove(o);
+    _changed();
+  }
+
+  /// Achat : vérifications et débit d'un seul tenant (pas d'attente entre les
+  /// deux), donc deux achats simultanés du dernier article n'en débitent qu'un.
+  Voucher buy(String buyerId, String offerId) {
+    _player(buyerId);
+    final o = _offer(offerId);
+    if (o.sellerId == buyerId) throw GameError('Tu ne peux pas acheter tes propres offres.');
+    if (!o.active) throw GameError('Cette offre n\'est plus en vente.');
+    if (o.stock != null && o.stock! <= 0) throw GameError('Rupture de stock.');
+    _debit(buyerId, o.price, 'Achat : ${o.title}', ref: 'offer:${o.id}');
+    if (o.stock != null) o.stock = o.stock! - 1;
+    final v = Voucher(
+      id: _id('v'),
+      offerId: o.id,
+      title: o.title,
+      buyerId: buyerId,
+      sellerId: o.sellerId,
+      price: o.price,
+      createdAt: now(),
+    );
+    data.vouchers.add(v);
+    notify(o.sellerId, '${nameOf(buyerId)} a acheté « ${o.title} » : un bon à honorer !');
+    _changed();
+    return v;
+  }
+
+  /// « Je réclame mon bon » : une relance par jour au plus.
+  void remind(String buyerId, String voucherId) {
+    final v = _voucher(voucherId);
+    if (v.buyerId != buyerId) throw GameError('Ce bon n\'est pas à toi.');
+    if (v.status != VoucherStatus.pending) throw GameError('Ce bon est déjà honoré.');
+    final last = v.lastReminderAt;
+    if (last != null && now() - last < GameConfig.voucherReminderInterval.inMilliseconds) {
+      throw GameError('Tu as déjà relancé aujourd\'hui.');
+    }
+    v.lastReminderAt = now();
+    notify(v.sellerId, '${nameOf(buyerId)} réclame son bon « ${v.title} » 👀');
+    _changed();
+  }
+
+  void honor(String sellerId, String voucherId) {
+    final v = _voucher(voucherId);
+    if (v.sellerId != sellerId) throw GameError('C\'est à ${nameOf(v.sellerId)} d\'honorer ce bon.');
+    if (v.status != VoucherStatus.pending) throw GameError('Ce bon est déjà honoré.');
+    v.status = VoucherStatus.honored;
+    v.honoredAt = now();
+    notify(v.buyerId, '${nameOf(sellerId)} a honoré « ${v.title} ». Confirme pour le ranger dans vos souvenirs.');
+    _changed();
+  }
+
+  /// L'acheteur confirme : le bon part dans les souvenirs et les points
+  /// dépensés vont au vendeur (rendre service rapporte aussi).
+  void confirm(String buyerId, String voucherId) {
+    final v = _voucher(voucherId);
+    if (v.buyerId != buyerId) throw GameError('Ce bon n\'est pas à toi.');
+    if (v.status != VoucherStatus.honored) throw GameError('Le bon doit d\'abord être marqué « Honoré ».');
+    v.status = VoucherStatus.confirmed;
+    v.confirmedAt = now();
+    _credit(v.sellerId, v.price, 'Bon honoré : ${v.title}', ref: 'voucher:${v.id}');
+    notify(v.sellerId, '${nameOf(buyerId)} a confirmé « ${v.title} » : +${v.price} points pour toi.');
+    _changed();
+  }
+
+  bool isLate(Voucher v) =>
+      v.status == VoucherStatus.pending && now() - v.createdAt > GameConfig.voucherLateAfter.inMilliseconds;
+
+  /// Joker solo : article de l'app (pas de l'autre), 100 points.
+  Joker buyJoker(String userId) {
+    _player(userId);
+    _debit(userId, GameConfig.jokerPrice, 'Achat : joker solo');
+    final j = Joker(id: _id('j'), ownerId: userId, boughtAt: now());
+    data.jokers.add(j);
+    _changed();
+    return j;
+  }
+
+  int jokersLeft(String userId) => data.jokers.where((j) => j.ownerId == userId && j.usedAt == null).length;
+
+  Map<String, dynamic> _voucherView(Voucher v) => {
+    ...v.toJson(),
+    'late': isLate(v),
+    'buyerName': nameOf(v.buyerId),
+    'sellerName': nameOf(v.sellerId),
+    'canRemind':
+        v.status == VoucherStatus.pending &&
+        (v.lastReminderAt == null || now() - v.lastReminderAt! >= GameConfig.voucherReminderInterval.inMilliseconds),
+  };
+
   Map<String, dynamic> _betView(Bet bet, String me) {
     final everyone = _couple;
     final allClaimed = everyone.every(bet.claims.containsKey);
@@ -525,6 +691,18 @@ class GameEngine {
       'balance': balance(me),
       'ledger': [for (final e in myLedger) e.toJson()],
       'episodes': [for (final e in together.take(60)) _ratingView(e, me)],
+      'shop': {
+        // On ne voit en achat que les offres de l'autre.
+        'forSale': [
+          for (final o in data.offers.where((o) => o.sellerId != me && o.active))
+            {...o.toJson(), 'sellerName': nameOf(o.sellerId)},
+        ],
+        'mine': [for (final o in data.offers.where((o) => o.sellerId == me)) o.toJson()],
+        'bought': [for (final v in data.vouchers.where((v) => v.buyerId == me).toList().reversed) _voucherView(v)],
+        'toHonor': [for (final v in data.vouchers.where((v) => v.sellerId == me).toList().reversed) _voucherView(v)],
+        'jokers': jokersLeft(me),
+        'jokerPrice': GameConfig.jokerPrice,
+      },
       'bets': [
         for (final bet in data.bets.where((b) => b.status != BetStatus.replaced).toList().reversed.take(80))
           _betView(bet, me),

@@ -42,6 +42,45 @@ class GameApi {
       case 'argue':
         await e.argue(userId, _str(data, 'betId'), (data['text'] as String?) ?? '');
         return null;
+      case 'offerCreate':
+        e.createOffer(
+          userId,
+          title: _str(data, 'title'),
+          description: (data['description'] as String?) ?? '',
+          price: _int(data, 'price'),
+          stock: (data['stock'] as num?)?.toInt(),
+          active: data['active'] != false,
+        );
+        return null;
+      case 'offerUpdate':
+        e.updateOffer(
+          userId,
+          _str(data, 'offerId'),
+          title: _str(data, 'title'),
+          description: (data['description'] as String?) ?? '',
+          price: _int(data, 'price'),
+          stock: (data['stock'] as num?)?.toInt(),
+          active: data['active'] != false,
+        );
+        return null;
+      case 'offerDelete':
+        e.deleteOffer(userId, _str(data, 'offerId'));
+        return null;
+      case 'buy':
+        e.buy(userId, _str(data, 'offerId'));
+        return null;
+      case 'remind':
+        e.remind(userId, _str(data, 'voucherId'));
+        return null;
+      case 'honor':
+        e.honor(userId, _str(data, 'voucherId'));
+        return null;
+      case 'confirm':
+        e.confirm(userId, _str(data, 'voucherId'));
+        return null;
+      case 'buyJoker':
+        e.buyJoker(userId);
+        return null;
       case 'noticesRead':
         e.markNoticesRead(userId);
         return null;
