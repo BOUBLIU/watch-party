@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../models.dart';
 import '../room_controller.dart';
 import 'chat_view.dart';
+import 'xray_panel.dart';
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.room});
@@ -29,6 +30,11 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _fullscreen = false;
   Timer? _hide;
   bool _dragging = false;
+
+  /// X-Ray : affiché peu après la mise en pause, masqué à la reprise.
+  bool _xray = false;
+  Timer? _xrayTimer;
+  StreamSubscription? _playingSub;
   final _focus = FocusNode();
   final _floating = <_FloatingReaction>[];
   StreamSubscription? _reactionSub;
@@ -43,6 +49,7 @@ class _PlayerPageState extends State<PlayerPage> {
       PaintingBinding.instance.imageCache.clearLiveImages();
     }
     _reactionSub = room.reactions.listen((r) => _showReaction(r.$1, r.$2));
+    _playingSub = player.stream.playing.listen(_onPlaying);
     if (Platform.isAndroid) _setFullscreen(true);
     _bump();
   }
@@ -51,10 +58,28 @@ class _PlayerPageState extends State<PlayerPage> {
   void dispose() {
     _hide?.cancel();
     _reactionSub?.cancel();
+    _playingSub?.cancel();
+    _xrayTimer?.cancel();
     _focus.dispose();
     room.setWatching(false);
     if (_fullscreen) defaultExitNativeFullscreen();
     super.dispose();
+  }
+
+  void _onPlaying(bool playing) {
+    _xrayTimer?.cancel();
+    if (playing) {
+      if (_xray && mounted) setState(() => _xray = false);
+      return;
+    }
+    if (!room.settings.xrayOnPause) return;
+    // Petit délai : pas de X-Ray pour une pause d'une fraction de seconde
+    // (synchronisation, chargement).
+    _xrayTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted && !player.state.playing && player.state.duration > Duration.zero) {
+        setState(() => _xray = true);
+      }
+    });
   }
 
   void _bump() {
@@ -147,6 +172,31 @@ class _PlayerPageState extends State<PlayerPage> {
                 opacity: _controls ? 1 : 0,
                 duration: const Duration(milliseconds: 200),
                 child: IgnorePointer(ignoring: !_controls, child: _overlay(context)),
+              ),
+              // X-Ray : glisse depuis le haut à gauche à la pause.
+              Positioned(
+                left: 16,
+                top: MediaQuery.paddingOf(context).top + 60,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 280),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween(begin: const Offset(-0.25, -0.15), end: Offset.zero).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: _xray && room.current != null
+                      ? XRayPanel(
+                          key: ValueKey(room.current!.videoId ?? room.current!.url),
+                          room: room,
+                          media: room.current!,
+                          onClose: () => setState(() => _xray = false),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ),
             ],
           ),

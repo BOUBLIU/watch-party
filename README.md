@@ -71,6 +71,12 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
 
 Raccourcis sur PC : `Espace` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
 
+### X-Ray (à la pause)
+
+Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
+
+Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.org → Paramètres → API, puis Choupiflix → Réglages → X-Ray → coller la clé → **Vérifier**. L'invité·e profite du X-Ray sans rien configurer (les infos passent par le PC de l'hôte, la clé ne quitte pas son PC). Désactivable dans Réglages → X-Ray.
+
 ### Si la vidéo ne se lance pas chez l'invité
 
 Avec un seul compte TorBox, il arrive que TorBox refuse une 2ᵉ lecture depuis une autre IP. L'app bascule alors **automatiquement** sur le relais : le PC de l'hôte télécharge le film et le renvoie à l'invité.

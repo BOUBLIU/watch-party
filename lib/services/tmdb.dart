@@ -1,0 +1,247 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../models.dart';
+
+/// Un acteur dans le panneau X-Ray.
+class CastMember {
+  CastMember({required this.id, required this.name, this.character, this.photo});
+  final int id;
+  final String name;
+  final String? character;
+  final String? photo;
+}
+
+/// Ce qu'affiche le panneau X-Ray à la pause.
+class XRayInfo {
+  XRayInfo({this.title, this.overview, this.cast = const [], this.directors = const [], this.rating});
+  final String? title;
+  final String? overview;
+  final List<CastMember> cast;
+  final List<String> directors;
+  final double? rating;
+}
+
+class KnownFor {
+  KnownFor({required this.tmdbId, required this.mediaType, required this.title, this.poster, this.year});
+  final int tmdbId;
+
+  /// `movie` ou `tv`.
+  final String mediaType;
+  final String title;
+  final String? poster;
+  final String? year;
+}
+
+class PersonInfo {
+  PersonInfo({required this.name, this.photo, this.bio, this.birthday, this.place, this.knownFor = const []});
+  final String name;
+  final String? photo;
+  final String? bio;
+  final String? birthday;
+  final String? place;
+  final List<KnownFor> knownFor;
+}
+
+class TmdbUnavailable implements Exception {
+  @override
+  String toString() => 'Ajoute ta clé TMDB dans Réglages → X-Ray.';
+}
+
+/// Accès à TMDB (base de films gratuite) pour le X-Ray.
+///
+/// - Avec une clé (sur le PC de l'hôte) : requêtes directes.
+/// - Sans clé, dans un salon : les requêtes passent par le PC de l'hôte, qui
+///   ajoute sa clé. L'invité·e n'a rien à configurer.
+class Tmdb {
+  Tmdb({required this.key, required this.relay, this.apiBase = api, http.Client? client})
+    : _http = client ?? http.Client();
+
+  final String apiBase;
+
+  /// URL de l'API (modifiable à la compilation, pour les tests).
+  static const api = String.fromEnvironment('TMDB_API', defaultValue: 'https://api.themoviedb.org/3');
+  static const images = 'https://image.tmdb.org/t/p';
+
+  /// Clé saisie dans les réglages (clé API v3 ou jeton d'accès v4).
+  final String Function() key;
+
+  /// Adresse du relais du salon (`http://hôte:port/tmdb?code=…`), si on est invité·e.
+  final Uri? Function() relay;
+  final http.Client _http;
+  final _cache = <String, Future<Object?>>{};
+
+  bool get available => key().trim().isNotEmpty || relay() != null;
+
+  static String? photo(String? path, {String size = 'w185'}) =>
+      path == null || path.isEmpty ? null : '$images/$size$path';
+
+  /// Ajoute la clé à une requête : clé v3 en paramètre, jeton v4 en en-tête.
+  static (Uri, Map<String, String>) authorize(Uri uri, String key) {
+    final k = key.trim();
+    if (k.length > 40) return (uri, {'Authorization': 'Bearer $k'});
+    return (uri.replace(queryParameters: {...uri.queryParameters, 'api_key': k}), const {});
+  }
+
+  Future<Object?> _get(String path, [Map<String, String> query = const {}]) {
+    final q = {'language': 'fr-FR', ...query};
+    final k = key().trim();
+    late final Uri uri;
+    var headers = const <String, String>{};
+    if (k.isNotEmpty) {
+      (uri, headers) = authorize(Uri.parse('$apiBase/$path').replace(queryParameters: q), k);
+    } else {
+      final r = relay();
+      if (r == null) return Future.error(TmdbUnavailable());
+      uri = r.replace(path: '${r.path}/$path', queryParameters: {...r.queryParameters, ...q});
+    }
+    final cacheKey = uri.replace(queryParameters: {...uri.queryParameters}..remove('api_key')).toString();
+    return _cache.putIfAbsent(cacheKey, () async {
+      final res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 401) {
+        _cache.remove(cacheKey);
+        throw Exception('Clé TMDB refusée : vérifie-la dans Réglages → X-Ray.');
+      }
+      if (res.statusCode != 200) {
+        _cache.remove(cacheKey);
+        throw Exception('TMDB : erreur ${res.statusCode}');
+      }
+      return jsonDecode(utf8.decode(res.bodyBytes));
+    });
+  }
+
+  /// Vérifie une clé (bouton « Vérifier » des réglages).
+  Future<bool> check(String key) async {
+    final (uri, headers) = authorize(Uri.parse('$apiBase/configuration'), key);
+    try {
+      final res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static List<Map> _list(Object? json, String field) =>
+      json is Map && json[field] is List ? (json[field] as List).whereType<Map>().toList() : const [];
+
+  static CastMember _cast(Map c) => CastMember(
+    id: (c['id'] as num).toInt(),
+    name: (c['name'] ?? '').toString(),
+    character: (c['character'] as String?)?.trim().isEmpty ?? true ? null : c['character'] as String,
+    photo: photo(c['profile_path'] as String?),
+  );
+
+  static String? _text(Object? json, String field) {
+    final v = json is Map ? json[field] : null;
+    return v is String && v.trim().isNotEmpty ? v.trim() : null;
+  }
+
+  /// Infos X-Ray du film / de l'épisode en cours.
+  Future<XRayInfo> xray(MediaInfo m) async {
+    final imdb = m.metaId;
+    if (imdb == null || !imdb.startsWith('tt')) throw Exception('Pas d\'infos pour cette vidéo.');
+    final found = await _get('find/$imdb', {'external_source': 'imdb_id'});
+
+    if (m.metaType == 'series') {
+      final tv = _list(found, 'tv_results');
+      if (tv.isEmpty) throw Exception('Série introuvable sur TMDB.');
+      final id = tv.first['id'];
+      final parts = (m.videoId ?? '').split(':');
+      final s = parts.length >= 3 ? int.tryParse(parts[1]) : null;
+      final e = parts.length >= 3 ? int.tryParse(parts[2]) : null;
+      if (s == null || e == null) {
+        final credits = await _get('tv/$id/aggregate_credits');
+        return XRayInfo(title: m.name, overview: _text(tv.first, 'overview'), cast: _aggregate(credits));
+      }
+      final base = 'tv/$id/season/$s/episode/$e';
+      final (details, credits) = await (_get(base), _get('$base/credits')).wait;
+      var overview = _text(details, 'overview');
+      overview ??= _text(await _get(base, {'language': 'en-US'}).catchError((_) => null), 'overview');
+      final cast = [..._list(credits, 'cast'), ..._list(credits, 'guest_stars')].map(_cast);
+      return XRayInfo(
+        title: 'S$s:É$e${_text(details, 'name') != null ? ' · ${_text(details, 'name')}' : ''}',
+        overview: overview,
+        cast: _dedupe(cast),
+        directors: [
+          for (final c in _list(details, 'crew'))
+            if (c['job'] == 'Director') c['name'].toString(),
+        ],
+        rating: (details is Map ? details['vote_average'] as num? : null)?.toDouble(),
+      );
+    }
+
+    final movies = _list(found, 'movie_results');
+    if (movies.isEmpty) throw Exception('Film introuvable sur TMDB.');
+    final id = movies.first['id'];
+    final (details, credits) = await (_get('movie/$id'), _get('movie/$id/credits')).wait;
+    var overview = _text(details, 'overview');
+    overview ??= _text(await _get('movie/$id', {'language': 'en-US'}).catchError((_) => null), 'overview');
+    return XRayInfo(
+      title: _text(details, 'title') ?? m.name,
+      overview: overview,
+      cast: _dedupe(_list(credits, 'cast').map(_cast)),
+      directors: [
+        for (final c in _list(credits, 'crew'))
+          if (c['job'] == 'Director') c['name'].toString(),
+      ],
+      rating: (details is Map ? details['vote_average'] as num? : null)?.toDouble(),
+    );
+  }
+
+  static List<CastMember> _aggregate(Object? credits) => _dedupe(
+    _list(credits, 'cast').map((c) {
+      final roles = c['roles'];
+      final character = roles is List && roles.isNotEmpty && roles.first is Map ? roles.first['character'] : null;
+      return CastMember(
+        id: (c['id'] as num).toInt(),
+        name: (c['name'] ?? '').toString(),
+        character: character is String && character.isNotEmpty ? character : null,
+        photo: photo(c['profile_path'] as String?),
+      );
+    }),
+  );
+
+  static List<CastMember> _dedupe(Iterable<CastMember> cast) {
+    final seen = <int>{};
+    return [
+      for (final c in cast)
+        if (seen.add(c.id)) c,
+    ].take(40).toList();
+  }
+
+  /// Fiche d'un acteur : bio (français, sinon anglais) et films connus.
+  Future<PersonInfo> person(int id) async {
+    final (p, credits) = await (_get('person/$id'), _get('person/$id/combined_credits')).wait;
+    var bio = _text(p, 'biography');
+    bio ??= _text(await _get('person/$id', {'language': 'en-US'}).catchError((_) => null), 'biography');
+    final seen = <int>{};
+    final known = _list(credits, 'cast').where((c) => c['media_type'] == 'movie' || c['media_type'] == 'tv').toList()
+      ..sort((a, b) => ((b['popularity'] as num?) ?? 0).compareTo((a['popularity'] as num?) ?? 0));
+    return PersonInfo(
+      name: _text(p, 'name') ?? '',
+      photo: photo(p is Map ? p['profile_path'] as String? : null, size: 'w342'),
+      bio: bio,
+      birthday: _text(p, 'birthday'),
+      place: _text(p, 'place_of_birth'),
+      knownFor: [
+        for (final c in known)
+          if (seen.add((c['id'] as num).toInt()))
+            KnownFor(
+              tmdbId: (c['id'] as num).toInt(),
+              mediaType: c['media_type'] as String,
+              title: (c['title'] ?? c['name'] ?? '').toString(),
+              poster: photo(c['poster_path'] as String?, size: 'w185'),
+              year: ((c['release_date'] ?? c['first_air_date']) as String?)?.split('-').first,
+            ),
+      ].take(16).toList(),
+    );
+  }
+
+  /// Identifiant IMDb d'un film / d'une série TMDB (pour l'ouvrir dans Choupiflix).
+  Future<String?> imdbId(KnownFor k) async {
+    final ids = await _get('${k.mediaType}/${k.tmdbId}/external_ids');
+    return _text(ids, 'imdb_id');
+  }
+}

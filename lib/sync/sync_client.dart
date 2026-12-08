@@ -28,6 +28,9 @@ class SyncClient {
 
   Uri get relayUri => Uri(scheme: 'http', host: host, port: port, path: '/stream', queryParameters: {'code': code});
 
+  /// Relais X-Ray du PC de l'hôte (TMDB via sa clé).
+  Uri get tmdbRelay => Uri(scheme: 'http', host: host, port: port, path: '/tmdb', queryParameters: {'code': code});
+
   int serverNow() => DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
 
   Future<void> connect({required String name, bool isHost = false}) async {

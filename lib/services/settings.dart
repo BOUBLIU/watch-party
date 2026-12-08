@@ -81,6 +81,16 @@ class Settings {
   bool get autoHost => _prefs.getBool('autoHost') ?? true;
   set autoHost(bool v) => _prefs.setBool('autoHost', v);
 
+  // ---------------------------------------------------------------- X-Ray
+
+  /// Clé TMDB (clé API v3 ou jeton d'accès v4). Reste sur cet appareil.
+  String get tmdbKey => _prefs.getString('tmdbKey') ?? '';
+  set tmdbKey(String v) => _prefs.setString('tmdbKey', v.trim());
+
+  /// Afficher le X-Ray quand on met en pause.
+  bool get xrayOnPause => _prefs.getBool('xrayOnPause') ?? true;
+  set xrayOnPause(bool v) => _prefs.setBool('xrayOnPause', v);
+
   /// Lancer et connecter Tailscale automatiquement à l'ouverture de l'app (PC).
   bool get autoTailscale => _prefs.getBool('autoTailscale') ?? true;
   set autoTailscale(bool v) => _prefs.setBool('autoTailscale', v);

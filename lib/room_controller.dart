@@ -10,6 +10,7 @@ import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
+import 'services/tmdb.dart';
 import 'sync/sync_client.dart';
 import 'sync/sync_server.dart';
 
@@ -40,6 +41,9 @@ class RoomController extends ChangeNotifier {
   final Library library;
   final addons = AddonService();
   Timer? _progressTimer;
+
+  /// X-Ray : TMDB en direct avec notre clé, sinon via le PC de l'hôte.
+  late final tmdb = Tmdb(key: () => settings.tmdbKey, relay: () => isHost ? null : _client?.tmdbRelay);
 
   /// Écart avec le salon : notifié à part, pour ne pas reconstruire tout
   /// l'écran deux fois par seconde.
@@ -182,7 +186,7 @@ class RoomController extends ChangeNotifier {
     await leave();
     _setStatus(RoomStatus.connecting);
     try {
-      final server = SyncServer(code: settings.roomCode);
+      final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey);
       await server.start(port: settings.port);
       _server = server;
       await _connect('127.0.0.1', server.port!, server.code, isHost: true);

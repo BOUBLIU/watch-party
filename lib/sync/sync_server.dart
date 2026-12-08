@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../models.dart';
+import '../services/tmdb.dart';
 
 /// Serveur de salon, lancé directement par l'app sur le PC de l'hôte.
 ///
@@ -12,9 +13,15 @@ import '../models.dart';
 ///   quand le lien TorBox ne peut pas être lu depuis une autre IP).
 /// - `GET /` : page de test (« le serveur répond »).
 class SyncServer {
-  SyncServer({String? code}) : code = code ?? generateCode();
+  SyncServer({String? code, this.tmdbKey, this.tmdbApi = Tmdb.api}) : code = code ?? generateCode();
 
   final String code;
+
+  /// Clé TMDB de l'hôte : le serveur relaie les demandes X-Ray de l'invité·e
+  /// (qui n'a pas besoin de clé). La clé n'est jamais envoyée à l'invité·e.
+  final String Function()? tmdbKey;
+  final String tmdbApi;
+  static final _tmdbPath = RegExp(r'^(find|movie|tv|person)/[A-Za-z0-9/_-]+$');
   HttpServer? _http;
   final _clients = <_Client>[];
   final _chat = <ChatMessage>[];
@@ -79,6 +86,9 @@ class SyncServer {
       } else if (path == '/stream') {
         if (!codeOk) return await _deny(req);
         await _relay(req);
+      } else if (path.startsWith('/tmdb/')) {
+        if (!codeOk) return await _deny(req);
+        await _tmdb(req, path.substring('/tmdb/'.length));
       } else {
         req.response
           ..headers.contentType = ContentType.text
@@ -285,6 +295,31 @@ class SyncServer {
     for (final c in _clients) {
       if (c.name != null) c.sendRaw(data);
     }
+  }
+
+  // ------------------------------------------------------------ X-Ray
+
+  Future<void> _tmdb(HttpRequest req, String sub) async {
+    final key = tmdbKey?.call().trim() ?? '';
+    // Seules les lectures utiles au X-Ray sont relayées.
+    if (key.isEmpty || req.method != 'GET' || !_tmdbPath.hasMatch(sub)) {
+      req.response.statusCode = HttpStatus.notFound;
+      return req.response.close();
+    }
+    final query = {...req.uri.queryParameters}..remove('code');
+    final (uri, headers) = Tmdb.authorize(Uri.parse('$tmdbApi/$sub').replace(queryParameters: query), key);
+    final client = _relayClient ??= HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..autoUncompress = false;
+    final upstreamReq = await client.getUrl(uri);
+    headers.forEach(upstreamReq.headers.set);
+    final upstream = await upstreamReq.close();
+    req.response.statusCode = upstream.statusCode;
+    req.response.headers.contentType = ContentType.json;
+    final enc = upstream.headers.value(HttpHeaders.contentEncodingHeader);
+    if (enc != null) req.response.headers.set(HttpHeaders.contentEncodingHeader, enc);
+    await req.response.addStream(upstream);
+    await req.response.close();
   }
 
   // ----------------------------------------------------------------- Relay

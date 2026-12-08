@@ -26,6 +26,22 @@ class _SettingsPageState extends State<SettingsPage> {
   Settings get settings => widget.room.settings;
   late final _name = TextEditingController(text: settings.name);
   late final _port = TextEditingController(text: '${settings.port}');
+  late final _tmdb = TextEditingController(text: settings.tmdbKey);
+  bool? _tmdbOk;
+  bool _tmdbChecking = false;
+
+  Future<void> _checkTmdb() async {
+    settings.tmdbKey = _tmdb.text;
+    setState(() => _tmdbChecking = true);
+    final ok = await widget.room.tmdb.check(_tmdb.text);
+    if (mounted) {
+      setState(() {
+        _tmdbChecking = false;
+        _tmdbOk = ok;
+      });
+    }
+  }
+
   final _addon = TextEditingController();
   bool _adding = false;
   String? _addonError;
@@ -34,6 +50,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     _name.dispose();
     _port.dispose();
+    _tmdb.dispose();
     _addon.dispose();
     super.dispose();
   }
@@ -175,6 +192,55 @@ class _SettingsPageState extends State<SettingsPage> {
                     onChanged: (v) => setState(() => settings.autoTailscale = v),
                   ),
                 ]),
+              _section('X-Ray', [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Afficher le X-Ray à la pause'),
+                  subtitle: const Text('Les acteurs et les infos de l\'épisode apparaissent en haut à gauche.'),
+                  value: settings.xrayOnPause,
+                  onChanged: (v) => setState(() => settings.xrayOnPause = v),
+                ),
+                if (settings.role != DeviceRole.guest) ...[
+                  const Text(
+                    'Clé TMDB (gratuite) : themoviedb.org → Paramètres → API. Colle la « Clé d\'API » ou le '
+                    '« Jeton d\'accès en lecture ». Elle reste sur ce PC ; ton invité·e en profite sans rien configurer.',
+                    style: TextStyle(color: AppColors.textDim, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _tmdb,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            labelText: 'Clé TMDB',
+                            helperText: switch (_tmdbOk) {
+                              true => '✓ Clé valide',
+                              false => null,
+                              null => null,
+                            },
+                            errorText: _tmdbOk == false ? 'Clé refusée par TMDB (ou pas de connexion)' : null,
+                          ),
+                          onChanged: (v) {
+                            settings.tmdbKey = v;
+                            setState(() => _tmdbOk = null);
+                          },
+                          onSubmitted: (_) => _checkTmdb(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 56,
+                        child: _tmdbChecking
+                            ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator())
+                            : FilledButton(onPressed: _checkTmdb, child: const Text('Vérifier')),
+                      ),
+                    ],
+                  ),
+                ],
+              ]),
               _section('Lecture', [
                 const Text('Qualité choisie automatiquement'),
                 const SizedBox(height: 8),
