@@ -34,6 +34,7 @@ Future<void> main() async {
 }
 
 final navigatorKey = GlobalKey<NavigatorState>();
+final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// Version (identifiant du commit), fournie par la compilation GitHub Actions.
 const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
@@ -56,6 +57,7 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
       title: 'Choupiflix',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
+      scaffoldMessengerKey: messengerKey,
       theme: buildTheme(),
       home: _onboarded
           ? Shell(room: widget.room)

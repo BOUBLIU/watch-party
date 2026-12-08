@@ -33,7 +33,7 @@ class SyncClient {
 
   int serverNow() => DateTime.now().millisecondsSinceEpoch + clockOffsetMs;
 
-  Future<void> connect({required String name, bool isHost = false}) async {
+  Future<void> connect({required String name, bool isHost = false, String? userId}) async {
     final socket = await WebSocket.connect(wsUri.toString()).timeout(const Duration(seconds: 8));
     socket.pingInterval = const Duration(seconds: 10);
     _socket = socket;
@@ -54,7 +54,7 @@ class SyncClient {
       onError: (_) => _finish(),
       cancelOnError: true,
     );
-    send({'type': 'hello', 'name': name, 'host': isHost});
+    send({'type': 'hello', 'name': name, 'host': isHost, 'userId': ?userId});
     // Quelques mesures rapides au départ, puis une toutes les 5 s.
     for (var i = 0; i < 5; i++) {
       Future.delayed(Duration(milliseconds: 150 * i), _ping);

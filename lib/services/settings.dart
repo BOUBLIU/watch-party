@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../game/config.dart';
 import '../sync/sync_server.dart';
 import 'source_picker.dart';
 
@@ -80,6 +82,27 @@ class Settings {
   /// Hôte : ouvrir le salon automatiquement au lancement de l'app.
   bool get autoHost => _prefs.getBool('autoHost') ?? true;
   set autoHost(bool v) => _prefs.setBool('autoHost', v);
+
+  // ----------------------------------------------------------------- Jeu
+
+  /// Identifiant stable de cet appareil (points, notes, paris…).
+  String get userId {
+    var id = _prefs.getString('userId');
+    if (id == null || id.length < 8) {
+      final r = Random.secure();
+      id = List.generate(16, (_) => r.nextInt(16).toRadixString(16)).join();
+      _prefs.setString('userId', id);
+    }
+    return id;
+  }
+
+  /// Clé API Claude (hôte uniquement) : les paris et l'arbitrage sont générés
+  /// par le serveur du salon, sur ce PC. L'invité·e n'en a pas besoin.
+  String get claudeKey => _prefs.getString('claudeKey') ?? '';
+  set claudeKey(String v) => _prefs.setString('claudeKey', v.trim());
+
+  String get claudeModel => _prefs.getString('claudeModel') ?? GameConfig.defaultClaudeModel;
+  set claudeModel(String v) => _prefs.setString('claudeModel', v);
 
   // ---------------------------------------------------------------- X-Ray
 

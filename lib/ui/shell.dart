@@ -9,6 +9,7 @@ import '../services/diag.dart';
 import '../services/tailscale.dart';
 import 'browse_view.dart';
 import 'detail_page.dart';
+import 'episode_end_page.dart';
 import 'home_view.dart';
 import 'player_page.dart';
 import 'room_page.dart';
@@ -28,6 +29,24 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _tab = 0;
   StreamSubscription? _sub;
+  StreamSubscription? _gameSub;
+
+  /// Fin d'épisode : l'écran (résultats, note, paris) s'ouvre par-dessus le lecteur.
+  /// Notification : bandeau en bas de l'écran.
+  void _onGameEvent(Map<String, dynamic> e) {
+    switch (e['kind']) {
+      case 'episodeEnd':
+        navigatorKey.currentState?.push(
+          MaterialPageRoute(
+            builder: (_) => EpisodeEndPage(room: widget.room, episodeKey: e['key'] as String),
+          ),
+        );
+      case 'notice':
+        messengerKey.currentState?.showSnackBar(
+          SnackBar(content: Text(e['text'] as String? ?? ''), duration: const Duration(seconds: 6)),
+        );
+    }
+  }
 
   static const _tabs = [
     (Icons.home_outlined, Icons.home, 'Accueil'),
@@ -42,6 +61,7 @@ class _ShellState extends State<Shell> {
     super.initState();
     // Quand quelqu'un lance un film dans le salon, le lecteur s'ouvre tout seul.
     _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
+    _gameSub = widget.room.gameEvents.listen(_onGameEvent);
     // Salon ouvert / rejoint automatiquement : aucune manipulation.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Tailscale d'abord (sans attendre) : l'invité·e réessaie de toute façon
@@ -66,6 +86,7 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     _sub?.cancel();
+    _gameSub?.cancel();
     super.dispose();
   }
 

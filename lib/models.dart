@@ -14,6 +14,11 @@ class MediaInfo {
     this.name,
     this.background,
     this.episodeLabel,
+    this.season,
+    this.episode,
+    this.nextVideoId,
+    this.nextLabel,
+    this.isFinale = false,
   });
 
   /// Titre affiché (ex. « Dune — S01E02 »).
@@ -39,6 +44,14 @@ class MediaInfo {
   final String? background;
   final String? episodeLabel;
 
+  /// Pour les séries : saison / épisode, épisode suivant (le premier de la
+  /// saison suivante après une fin de saison), et dernier épisode de la série.
+  final int? season;
+  final int? episode;
+  final String? nextVideoId;
+  final String? nextLabel;
+  final bool isFinale;
+
   Map<String, dynamic> toJson() => {
     'title': title,
     'url': url,
@@ -50,6 +63,11 @@ class MediaInfo {
     if (name != null) 'name': name,
     if (background != null) 'background': background,
     if (episodeLabel != null) 'episodeLabel': episodeLabel,
+    if (season != null) 'season': season,
+    if (episode != null) 'episode': episode,
+    if (nextVideoId != null) 'nextVideoId': nextVideoId,
+    if (nextLabel != null) 'nextLabel': nextLabel,
+    if (isFinale) 'isFinale': true,
   };
 
   static MediaInfo? fromJson(Object? json) {
@@ -68,6 +86,11 @@ class MediaInfo {
       name: json['name'] as String?,
       background: json['background'] as String?,
       episodeLabel: json['episodeLabel'] as String?,
+      season: (json['season'] as num?)?.toInt(),
+      episode: (json['episode'] as num?)?.toInt(),
+      nextVideoId: json['nextVideoId'] as String?,
+      nextLabel: json['nextLabel'] as String?,
+      isFinale: json['isFinale'] == true,
     );
   }
 }

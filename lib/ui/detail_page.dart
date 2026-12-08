@@ -115,7 +115,19 @@ class _DetailPageState extends State<DetailPage> {
     name: meta.name,
     background: ep?.thumbnail ?? meta.background,
     episodeLabel: ep == null ? null : _episodeLabel(ep),
+    season: ep?.season,
+    episode: ep?.episode,
+    nextVideoId: ep == null ? null : _next(meta, ep)?.id,
+    nextLabel: ep == null ? null : (_next(meta, ep) == null ? null : _episodeLabel(_next(meta, ep)!)),
+    isFinale: ep != null && ep.season > 0 && _next(meta, ep) == null,
   );
+
+  /// Épisode suivant (après une fin de saison : le premier de la saison suivante).
+  MetaVideo? _next(MetaItem meta, MetaVideo ep) {
+    final eps = _episodes(meta).where((v) => v.season > 0).toList();
+    final i = eps.indexWhere((v) => v.id == ep.id);
+    return i >= 0 && i + 1 < eps.length ? eps[i + 1] : null;
+  }
 
   Future<List<StreamSource>?> _findSources(MetaItem meta, String videoId) async {
     if (room.settings.addons.isEmpty) {

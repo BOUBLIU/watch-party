@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import '../game/api.dart';
+import '../game/engine.dart';
 import '../models.dart';
 import '../services/tmdb.dart';
 
@@ -13,7 +15,62 @@ import '../services/tmdb.dart';
 ///   quand le lien TorBox ne peut pas être lu depuis une autre IP).
 /// - `GET /` : page de test (« le serveur répond »).
 class SyncServer {
-  SyncServer({String? code, this.tmdbKey, this.tmdbApi = Tmdb.api}) : code = code ?? generateCode();
+  SyncServer({String? code, this.tmdbKey, this.tmdbApi = Tmdb.api, this.game}) : code = code ?? generateCode() {
+    final g = game;
+    if (g != null) {
+      _api = GameApi(g);
+      g.onChange = _scheduleGameViews;
+      g.onEvent = (userId, event) {
+        for (final c in _clients.where((c) => c.userId == userId)) {
+          c.send({'type': 'gameEvent', 'event': event});
+        }
+      };
+    }
+  }
+
+  /// Jeu (notes, points, paris…). Les données vivent ici, sur le PC de l'hôte.
+  final GameEngine? game;
+  GameApi? _api;
+  bool _viewsScheduled = false;
+  Timer? _gameTimer;
+
+  /// Joueurs distincts connectés (pour « vu ensemble »).
+  int get connectedPlayers =>
+      _clients.where((c) => c.name != null && c.userId != null).map((c) => c.userId).toSet().length;
+
+  void _scheduleGameViews() {
+    if (_viewsScheduled) return;
+    _viewsScheduled = true;
+    scheduleMicrotask(() {
+      _viewsScheduled = false;
+      _sendGameViews();
+    });
+  }
+
+  void _sendGameViews() {
+    final g = game;
+    if (g == null) return;
+    for (final c in _clients) {
+      final u = c.userId;
+      if (c.name != null && u != null) c.send({'type': 'gameView', 'view': g.view(u)});
+    }
+  }
+
+  Future<void> _onGame(_Client c, Map msg) async {
+    final req = msg['req'];
+    final api = _api;
+    final u = c.userId;
+    try {
+      if (api == null || u == null) throw GameError('Jeu indisponible sur ce salon.');
+      final data = msg['data'] is Map ? msg['data'] as Map : const {};
+      final result = await api.handle(u, (msg['action'] as String?) ?? '', data, together: connectedPlayers >= 2);
+      c.send({'type': 'gameReply', 'req': req, 'ok': true, 'result': ?result});
+    } on GameError catch (e) {
+      c.send({'type': 'gameReply', 'req': req, 'ok': false, 'error': e.message});
+    } catch (e) {
+      c.send({'type': 'gameReply', 'req': req, 'ok': false, 'error': 'Erreur : $e'});
+    }
+  }
 
   final String code;
 
@@ -56,10 +113,12 @@ class SyncServer {
     if (_http != null) return;
     _http = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
     _http!.listen(_handle, onError: (_) {});
+    _gameTimer = Timer.periodic(const Duration(seconds: 15), (_) => game?.tick());
   }
 
   Future<void> stop() async {
     _waitTimer?.cancel();
+    _gameTimer?.cancel();
     for (final c in List.of(_clients)) {
       await c.socket.close(WebSocketStatus.goingAway, 'Salon fermé');
     }
@@ -207,6 +266,11 @@ class SyncServer {
       final name = (msg['name'] as String?)?.trim();
       c.name = (name == null || name.isEmpty) ? 'Invité ${c.id}' : name;
       c.host = msg['host'] == true;
+      final userId = (msg['userId'] as String?)?.trim();
+      if (userId != null && userId.isNotEmpty) {
+        c.userId = userId;
+        game?.ensurePlayer(userId, c.name!);
+      }
       c.send({
         'type': 'welcome',
         'you': c.id,
@@ -216,6 +280,11 @@ class SyncServer {
       });
       _system('${c.name} a rejoint le salon');
       _broadcastMembers();
+      _scheduleGameViews();
+      return;
+    }
+    if (type == 'game' && c.name != null) {
+      unawaited(_onGame(c, msg));
       return;
     }
     if (c.name == null) return; // doit dire bonjour d'abord
@@ -368,6 +437,9 @@ class _Client {
   _Client({required this.id, required this.socket});
   final String id;
   final WebSocket socket;
+
+  /// Identifiant stable de l'appareil (pour le jeu : points, notes…).
+  String? userId;
   String? name;
   bool host = false;
   bool buffering = false;

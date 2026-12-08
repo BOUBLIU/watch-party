@@ -4,8 +4,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'game/claude.dart';
+import 'game/config.dart';
+import 'game/engine.dart';
+import 'game/model.dart' show EpisodeInfo;
+import 'game/store.dart';
 import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/library.dart';
@@ -35,6 +41,7 @@ class RoomController extends ChangeNotifier {
     unawaited(_tunePlayer());
     _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _correctDrift());
     _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveProgress());
+    _endTimer = Timer.periodic(const Duration(seconds: 2), (_) => _checkEpisodeEnd());
   }
 
   final Settings settings;
@@ -43,6 +50,91 @@ class RoomController extends ChangeNotifier {
   Timer? _progressTimer;
 
   /// X-Ray : TMDB en direct avec notre clé, sinon via le PC de l'hôte.
+  // ---------------------------------------------------------------- Jeu
+
+  /// Moteur du jeu : n'existe que sur l'hôte (le serveur du salon).
+  GameEngine? _engine;
+  GameStore? _store;
+
+  /// Dernière vue du jeu envoyée par le serveur (points, notes, paris…).
+  final gameView = ValueNotifier<Map<String, dynamic>?>(null);
+  final _gameEvents = StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Événements du jeu : fin d'épisode (noter, paris), notifications.
+  Stream<Map<String, dynamic>> get gameEvents => _gameEvents.stream;
+  final _replies = <int, Completer<Object?>>{};
+  int _reqSeq = 0;
+  Timer? _endTimer;
+  String? _endReported;
+
+  Future<GameEngine> _loadEngine() async {
+    final dir = await getApplicationSupportDirectory();
+    final store = GameStore(File('${dir.path}/choupiflix-jeu.json'));
+    final engine = GameEngine(
+      data: store.load(),
+      ai: () => settings.claudeKey.isEmpty ? null : ClaudeAI(apiKey: settings.claudeKey, model: settings.claudeModel),
+    );
+    _store = store;
+    return engine;
+  }
+
+  /// Envoie une action au serveur du jeu, qui la vérifie et répond.
+  /// Lève [GameError] avec le message du serveur si l'action est refusée.
+  Future<Object?> game(String action, [Map<String, dynamic> data = const {}]) {
+    final c = _client;
+    if (c == null || !inRoom) return Future.error(GameError('Pas connecté au salon.'));
+    final req = ++_reqSeq;
+    final completer = Completer<Object?>();
+    _replies[req] = completer;
+    c.send({'type': 'game', 'action': action, 'data': data, 'req': req});
+    return completer.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () {
+        _replies.remove(req);
+        throw GameError('Le serveur ne répond pas.');
+      },
+    );
+  }
+
+  String get userId => settings.userId;
+
+  /// Prénom de l'autre joueur (d'après la vue du jeu).
+  String? get otherPlayerName {
+    for (final p in (gameView.value?['players'] as List? ?? const [])) {
+      if (p is Map && p['id'] != userId) return p['name'] as String?;
+    }
+    return null;
+  }
+
+  /// Fin d'épisode (90 %) : prévient le serveur une seule fois par lancement.
+  void _checkEpisodeEnd() {
+    final m = current;
+    final d = player.state.duration;
+    if (m == null || !inRoom || m.metaType != 'series' || m.videoId == null || d == Duration.zero) return;
+    final mark = '${m.videoId}#${remote.version}';
+    if (_endReported == mark) return;
+    if (player.state.position.inMilliseconds / d.inMilliseconds < GameConfig.episodeEndFraction) return;
+    _endReported = mark;
+    unawaited(
+      game('episodeEnd', {
+        'episode': EpisodeInfo(
+          key: m.videoId!,
+          metaId: m.metaId ?? m.videoId!.split(':').first,
+          seriesName: m.name ?? m.title,
+          title: m.episodeLabel == null ? m.title : '${m.name ?? ''} · ${m.episodeLabel}',
+          season: m.season,
+          episode: m.episode,
+          nextKey: m.nextVideoId,
+          nextLabel: m.nextLabel,
+          isFinale: m.isFinale,
+        ).toJson(),
+      }).catchError((e) {
+        Diag.log('Jeu : fin d\'épisode non enregistrée ($e)');
+        return null;
+      }),
+    );
+  }
+
   late final tmdb = Tmdb(key: () => settings.tmdbKey, relay: () => isHost ? null : _client?.tmdbRelay);
 
   /// Écart avec le salon : notifié à part, pour ne pas reconstruire tout
@@ -186,7 +278,17 @@ class RoomController extends ChangeNotifier {
     await leave();
     _setStatus(RoomStatus.connecting);
     try {
-      final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey);
+      _engine ??= await _loadEngine();
+      final engine = _engine!;
+      final store = _store!;
+      engine.onChange = () {};
+      final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey, game: engine);
+      // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
+      final send = engine.onChange;
+      engine.onChange = () {
+        send();
+        store.scheduleSave(engine.data);
+      };
       await server.start(port: settings.port);
       _server = server;
       await _connect('127.0.0.1', server.port!, server.code, isHost: true);
@@ -310,7 +412,7 @@ class RoomController extends ChangeNotifier {
 
   Future<void> _connect(String host, int port, String code, {required bool isHost}) async {
     final client = SyncClient(host: host, port: port, code: code);
-    await client.connect(name: myName, isHost: isHost);
+    await client.connect(name: myName, isHost: isHost, userId: userId);
     _client = client;
     _lastHost = host;
     _lastPort = port;
@@ -394,6 +496,22 @@ class RoomController extends ChangeNotifier {
           chat = [...chat, ChatMessage.fromJson(m)];
           if (!chatVisible) unread++;
         }
+      case 'gameView':
+        final v = msg['view'];
+        if (v is Map<String, dynamic>) gameView.value = v;
+        return;
+      case 'gameEvent':
+        final ev = msg['event'];
+        if (ev is Map<String, dynamic>) _gameEvents.add(ev);
+        return;
+      case 'gameReply':
+        final c = _replies.remove((msg['req'] as num?)?.toInt());
+        if (c != null && !c.isCompleted) {
+          msg['ok'] == true
+              ? c.complete(msg['result'])
+              : c.completeError(GameError((msg['error'] as String?) ?? 'Action refusée.'));
+        }
+        return;
       case 'reaction':
         _reactions.add(((msg['from'] as String?) ?? '', (msg['emoji'] as String?) ?? ''));
     }
@@ -750,6 +868,8 @@ class RoomController extends ChangeNotifier {
     _saveProgress();
     _syncTimer?.cancel();
     _progressTimer?.cancel();
+    _endTimer?.cancel();
+    if (_engine != null) _store?.saveNow(_engine!.data);
     _retryTimer?.cancel();
     _scheduledStart?.cancel();
     _bufferingDebounce?.cancel();
