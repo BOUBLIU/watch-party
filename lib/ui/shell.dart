@@ -9,6 +9,7 @@ import '../services/diag.dart';
 import '../services/tailscale.dart';
 import 'browse_view.dart';
 import 'detail_page.dart';
+import 'together_page.dart';
 import 'episode_end_page.dart';
 import 'home_view.dart';
 import 'player_page.dart';
@@ -54,7 +55,12 @@ class _ShellState extends State<Shell> {
     (Icons.tv_outlined, Icons.tv, 'Séries'),
     (Icons.bookmark_border, Icons.bookmark, 'Ma liste'),
     (Icons.search, Icons.search, 'Recherche'),
+    (Icons.favorite_border, Icons.favorite, 'Nous'),
   ];
+
+  /// Onglets du haut (PC) et du bas (téléphone, où « Ma liste » est sur l'accueil).
+  static const _wideTabs = [0, 1, 2, 3, 5];
+  static const _phoneTabs = [0, 1, 2, 5, 4];
 
   @override
   void initState() {
@@ -103,6 +109,7 @@ class _ShellState extends State<Shell> {
     1 => BrowseView(key: const ValueKey('movie'), room: widget.room, type: 'movie', onOpen: _open),
     2 => BrowseView(key: const ValueKey('series'), room: widget.room, type: 'series', onOpen: _open),
     3 => MyListView(room: widget.room, onOpen: _open),
+    5 => TogetherPage(room: widget.room, embedded: true),
     _ => SearchView(room: widget.room, onOpen: _open),
   };
 
@@ -137,10 +144,10 @@ class _ShellState extends State<Shell> {
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        selectedIndex: _phoneTabs.contains(_tab) ? _phoneTabs.indexOf(_tab) : 0,
+        onDestinationSelected: (i) => setState(() => _tab = _phoneTabs[i]),
         destinations: [
-          for (final t in _tabs)
+          for (final t in _phoneTabs.map((i) => _tabs[i]))
             NavigationDestination(
               icon: Icon(t.$1, color: AppColors.textDim),
               selectedIcon: Icon(t.$2, color: Colors.white),
@@ -180,7 +187,7 @@ class _TopBar extends StatelessWidget {
           ),
           if (!compact) ...[
             const SizedBox(width: 36),
-            for (var i = 0; i < 4; i++)
+            for (final i in _ShellState._wideTabs)
               TextButton(
                 onPressed: () => onTab(i),
                 style: TextButton.styleFrom(foregroundColor: tab == i ? Colors.white : AppColors.textDim),
@@ -197,6 +204,8 @@ class _TopBar extends StatelessWidget {
               onPressed: () => onTab(4),
               icon: Icon(Icons.search, color: tab == 4 ? Colors.white : AppColors.textDim),
             ),
+          if (!compact) PointsChip(room: room, onTap: () => onTab(5)),
+          NoticesButton(room: room),
           RoomPill(room: room),
           IconButton(
             tooltip: 'Réglages',
