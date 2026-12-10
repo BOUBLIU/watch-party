@@ -11,7 +11,13 @@ import 'package:path_provider/path_provider.dart';
 class Diag {
   static File? _file;
   static File? _marker;
+
+  /// Taille maximale du journal : au-delà, on ne garde que la fin.
   static const _maxBytes = 200 * 1024;
+  static int _writes = 0;
+  static String? _lastMessage;
+  static int _lastAt = 0;
+  static int _repeats = 0;
 
   /// Vrai si l'app s'est fermée pendant une lecture lors de la session précédente.
   static bool crashedLastTime = false;
@@ -35,11 +41,37 @@ class Diag {
     }
   }
 
+  /// Pour les tests : écrire dans ce fichier.
+  @visibleForTesting
+  static void useFile(File f) {
+    _file = f;
+    _writes = 0;
+    _lastMessage = null;
+  }
+
   static void log(String message) {
-    final line = '${DateTime.now().toIso8601String().substring(0, 19)} $message\n';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // Le même message répété (ex. avertissement audio du lecteur) : écrit une
+    // fois par minute au plus, pour ne pas solliciter le disque en boucle.
+    if (message == _lastMessage && now - _lastAt < 60000) {
+      _repeats++;
+      return;
+    }
+    final repeated = _repeats > 0 && _lastMessage != null ? '(message précédent répété $_repeats fois)\n' : '';
+    _lastMessage = message;
+    _lastAt = now;
+    _repeats = 0;
+    final line = '$repeated${DateTime.now().toIso8601String().substring(0, 19)} $message\n';
     debugPrint(line.trimRight());
     try {
-      _file?.writeAsStringSync(line, mode: FileMode.append, flush: true);
+      final f = _file;
+      if (f == null) return;
+      f.writeAsStringSync(line, mode: FileMode.append, flush: true);
+      // Plafond vérifié aussi pendant la session (pas seulement au démarrage).
+      if (++_writes % 100 == 0 && f.lengthSync() > _maxBytes) {
+        final text = f.readAsStringSync();
+        f.writeAsStringSync(text.substring(text.length - _maxBytes ~/ 2));
+      }
     } catch (_) {}
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -108,6 +109,23 @@ class Library extends ChangeNotifier {
     }
   }
 
+  Timer? _saveTimer;
+
+  /// Pendant la lecture, les écritures sont regroupées (une toutes les 15 s au
+  /// plus) au lieu de réécrire les réglages à chaque mise à jour.
+  void _saveSoon() {
+    if (_saveTimer?.isActive ?? false) return;
+    _saveTimer = Timer(const Duration(seconds: 15), _save);
+  }
+
+  /// Écrit tout de suite ce qui attend (à la pause, en quittant le lecteur).
+  void flush() {
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer!.cancel();
+      _save();
+    }
+  }
+
   void _save() {
     _prefs.setString('lib.entries', jsonEncode(_entries.map((k, v) => MapEntry(k, v.toJson()))));
     _prefs.setString('lib.episodes', jsonEncode(_episodes));
@@ -154,7 +172,7 @@ class Library extends ChangeNotifier {
         finished: finished,
       );
     }
-    _save();
+    finished ? _save() : _saveSoon();
     notifyListeners();
   }
 

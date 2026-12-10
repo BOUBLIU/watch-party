@@ -31,7 +31,10 @@ class RoomController extends ChangeNotifier {
       player.stream.error.listen(_onPlayerError),
       player.stream.log.listen((l) => Diag.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}')),
       player.stream.playing.listen((playing) {
-        if (!playing) _saveProgress();
+        if (!playing) {
+          _saveProgress();
+          library.flush();
+        }
         notifyListeners();
       }),
       player.stream.completed.listen((done) {
@@ -289,6 +292,9 @@ class RoomController extends ChangeNotifier {
         send();
         store.scheduleSave(engine.data);
       };
+      // Temps passé ensemble : sauvegardé au plus une fois par minute, sans
+      // renvoyer toutes les données aux apps toutes les 15 s.
+      engine.onQuietChange = () => store.scheduleSave(engine.data, delay: const Duration(minutes: 1));
       await server.start(port: settings.port);
       _server = server;
       await _connect('127.0.0.1', server.port!, server.code, isHost: true);
@@ -674,7 +680,10 @@ class RoomController extends ChangeNotifier {
   }
 
   void setWatching(bool value) {
-    if (!value) _saveProgress();
+    if (!value) {
+      _saveProgress();
+      library.flush();
+    }
     Diag.playing(value);
     // Quitter le lecteur pendant la lecture met tout le salon en pause :
     // on reste ensemble au même endroit.
@@ -866,6 +875,7 @@ class RoomController extends ChangeNotifier {
   @override
   void dispose() {
     _saveProgress();
+    library.flush();
     _syncTimer?.cancel();
     _progressTimer?.cancel();
     _endTimer?.cancel();

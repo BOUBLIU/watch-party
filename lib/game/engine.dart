@@ -32,6 +32,10 @@ class GameEngine {
   /// Appelé après chaque modification (sauvegarde + envoi aux apps).
   void Function() onChange = () {};
 
+  /// Modification sans intérêt immédiat pour l'écran (temps passé ensemble) :
+  /// seulement sauvegardée, plus tard.
+  void Function() onQuietChange = () {};
+
   /// Événement ponctuel pour un joueur (ouvrir l'écran de fin d'épisode, toast…).
   void Function(String userId, Map<String, dynamic> event) onEvent = (_, _) {};
 
@@ -724,7 +728,7 @@ class GameEngine {
     } else {
       data.segments.add(Segment(start: t - seconds * 1000, end: t, metaId: metaId, videoId: videoId, title: title));
     }
-    _changed();
+    onQuietChange();
   }
 
   /// « Moment préféré » : position + note facultative.

@@ -20,15 +20,18 @@ class GameStore {
     } catch (_) {
       // Fichier illisible : on le met de côté plutôt que de l'écraser.
       try {
-        file.copySync('${file.path}.illisible-${DateTime.now().millisecondsSinceEpoch}');
+        // Une seule copie de secours (remplacée), jamais une accumulation.
+        file.copySync('${file.path}.illisible');
       } catch (_) {}
     }
     return GameData();
   }
 
-  void scheduleSave(GameData data) {
+  void scheduleSave(GameData data, {Duration delay = const Duration(milliseconds: 400)}) {
+    // Une sauvegarde plus proche est déjà prévue : on la garde.
+    if (_pending != null && _pending!.isActive && delay > const Duration(seconds: 1)) return;
     _pending?.cancel();
-    _pending = Timer(const Duration(milliseconds: 400), () => saveNow(data));
+    _pending = Timer(delay, () => saveNow(data));
   }
 
   void saveNow(GameData data) {

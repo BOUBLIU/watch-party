@@ -31,6 +31,7 @@ void main() {
     test('mémorise la position et la retrouve après redémarrage', () async {
       final lib = await Library.load();
       lib.record(movie(), 1800, 7200);
+      lib.flush(); // à la pause / en quittant le lecteur
       final again = await Library.load();
       final e = again.entryFor('tt1')!;
       expect(e.position, 1800);
