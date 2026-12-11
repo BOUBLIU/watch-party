@@ -41,9 +41,27 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - name: Build APK
+      - name: Clé de signature
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          flutter build apk --release --dart-define=APP_VERSION=${{ github.sha }}
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/choupiflix.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/choupiflix.jks" >> "$GITHUB_ENV"
+            echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_BASE64 absent : APK signé avec une clé de debug."
+            echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          flutter build apk --release --build-number=${{ github.run_number }} \
+            --dart-define=APP_VERSION=${{ github.sha }} \
+            --dart-define=BUILD_NUMBER=${{ github.run_number }} \
+            --dart-define=BUILD_TIME=$(git log -1 --format=%ct) \
+            --dart-define=RELEASE_SIGNED=$RELEASE_SIGNED
           cp build/app/outputs/flutter-apk/app-release.apk choupiflix.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -63,7 +81,12 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Build Windows
-        run: flutter build windows --release --dart-define=APP_VERSION=${{ github.sha }}
+        shell: bash
+        run: |
+          flutter build windows --release --build-number=${{ github.run_number }} \
+            --dart-define=APP_VERSION=${{ github.sha }} \
+            --dart-define=BUILD_NUMBER=${{ github.run_number }} \
+            --dart-define=BUILD_TIME=$(git log -1 --format=%ct)
       - name: Zip
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath choupiflix-windows.zip
@@ -76,9 +99,41 @@ jobs:
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
+      # L'historique sert au « Quoi de neuf » affiché dans l'app.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 60
+          path: src
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      - name: version.json
+        env:
+          BUILD: ${{ github.run_number }}
+          SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          BASE: https://github.com/${{ github.repository }}/releases/download/latest
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, subprocess
+          def asset(name, **extra):
+              data = open(name, 'rb').read()
+              return {'url': f"{os.environ['BASE']}/{name}", 'size': len(data),
+                      'sha256': hashlib.sha256(data).hexdigest(), **extra}
+          log = subprocess.check_output(
+              ['git', '-C', 'src', 'log', '-40', '--no-merges', '--format=%H%x1f%ct%x1f%s'], text=True)
+          commits = [{'sha': h[:7], 'time': int(t), 'subject': s}
+                     for h, t, s in (line.split('\x1f') for line in log.splitlines() if line)]
+          info = {
+              'build': int(os.environ['BUILD']),
+              'sha': os.environ['GITHUB_SHA'],
+              'time': commits[0]['time'] if commits else 0,
+              'android': asset('choupiflix.apk', signed=os.environ['SIGNED'] == 'true'),
+              'windows': asset('choupiflix-windows.zip'),
+              'commits': commits,
+          }
+          json.dump(info, open('version.json', 'w'), ensure_ascii=False, indent=1)
+          PY
+          head -c 600 version.json
       - name: Publier dans la release "latest"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,3 +152,5 @@ jobs:
             gh release create "$TAG" choupiflix.apk choupiflix-windows.zip --prerelease \
               --title "Choupiflix — dernière version" --notes "$NOTES" --target "$GITHUB_SHA"
           fi
+          # En dernier : l'app ne voit la nouvelle version qu'une fois les fichiers en ligne.
+          gh release upload "$TAG" version.json --clobber

@@ -16,15 +16,21 @@ import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
 import 'services/tmdb.dart';
+import 'services/update.dart';
+import 'sync/protocol.dart';
 import 'sync/sync_client.dart';
 import 'sync/sync_server.dart';
 
 /// `searching` : invité qui attend que le PC de l'hôte soit en ligne (réessaie tout seul).
 enum RoomStatus { idle, connecting, connected, lost, searching }
 
+/// Les deux appareils n'ont pas la même version du salon : lequel doit se mettre à jour.
+enum VersionGap { updateMine, updateOther }
+
 /// Cœur de l'app : le lecteur, le salon (hôte ou invité) et la synchronisation.
 class RoomController extends ChangeNotifier {
   RoomController(this.settings, this.library) {
+    updates = UpdateService(settings)..beforeExit = prepareForUpdate;
     _subs.addAll([
       player.stream.buffering.listen(_onBuffering),
       player.stream.error.listen(_onPlayerError),
@@ -360,6 +366,31 @@ class RoomController extends ChangeNotifier {
 
   RoomStatus status = RoomStatus.idle;
   String? error;
+
+  /// Mises à jour de l'app (vérification, téléchargement, installation).
+  late final UpdateService updates;
+
+  /// Versions incompatibles entre cet appareil et l'autre (bandeau « mise à jour »).
+  VersionGap? versionGap;
+
+  /// Prénom de l'autre appareil concerné (côté hôte).
+  String? versionPeer;
+
+  void _versionMismatch(int theirs, {String? peer}) {
+    versionGap = theirs > protocolVersion ? VersionGap.updateMine : VersionGap.updateOther;
+    versionPeer = peer;
+    Diag.log('Salon : versions différentes (moi $protocolVersion, l\'autre $theirs)');
+    if (_server == null) {
+      // Inutile de réessayer en boucle : rien ne changera avant une mise à jour.
+      _autoRetry = false;
+      _retryTimer?.cancel();
+      error = versionGap == VersionGap.updateMine
+          ? 'Le PC de l\'hôte a une version plus récente : mets Choupiflix à jour pour rejoindre le salon.'
+          : 'Le PC de l\'hôte a une version plus ancienne : il doit mettre Choupiflix à jour.';
+    }
+    notifyListeners();
+  }
+
   String? _lastHost;
   int? _lastPort;
   String? _lastCode;
@@ -415,7 +446,8 @@ class RoomController extends ChangeNotifier {
       final engine = _engine!;
       final store = _store!;
       engine.onChange = () {};
-      final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey, game: engine);
+      final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey, game: engine)
+        ..onVersionMismatch = (name, protocol) => _versionMismatch(protocol, peer: name);
       // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
       _wireSaves(engine, store);
       await server.start(port: settings.port);
@@ -557,7 +589,9 @@ class RoomController extends ChangeNotifier {
         if (_client == client) {
           Diag.log('Salon : connexion perdue');
           _client = null;
-          if (_server != null) {
+          if (_server == null && versionGap != null) {
+            _setStatus(RoomStatus.idle);
+          } else if (_server != null) {
             // Notre propre serveur : on se reconnecte tout de suite.
             unawaited(reconnect());
           } else if (settings.autoJoin) {
@@ -606,7 +640,18 @@ class RoomController extends ChangeNotifier {
 
   void _onMessage(Map<String, dynamic> msg) {
     switch (msg['type']) {
+      case 'updateRequired':
+        _versionMismatch((msg['protocol'] as num?)?.toInt() ?? 1);
+        return;
       case 'welcome':
+        final theirs = (msg['protocol'] as num?)?.toInt() ?? 1;
+        if (theirs != protocolVersion) {
+          // Hôte d'une version qui ne vérifie pas encore : on se retire nous-mêmes.
+          _versionMismatch(theirs);
+          unawaited(_disconnectClient().then((_) => _setStatus(RoomStatus.idle)));
+          return;
+        }
+        if (_server == null) versionGap = null;
         chat = [
           for (final m in (msg['chat'] as List? ?? const []))
             if (m is Map) ChatMessage.fromJson(m),
@@ -621,6 +666,8 @@ class RoomController extends ChangeNotifier {
           for (final m in (msg['members'] as List? ?? const []))
             if (m is Map) Member.fromJson(m),
         ];
+        // L'autre appareil a fini par se connecter : il est donc à jour.
+        if (_server != null && members.length > 1) versionGap = null;
       case 'chat':
         final m = msg['message'];
         if (m is Map) {
@@ -1003,8 +1050,22 @@ class RoomController extends ChangeNotifier {
     return out;
   }
 
+  /// Lecteur ouvert ou vidéo en cours (ici ou dans le salon) : jamais de mise à jour à ce moment-là.
+  bool get busyWatching => watching || (remote.media != null && remote.playing) || player.state.playing;
+
+  /// Avant de quitter pour installer une mise à jour : tout est enregistré,
+  /// puis le salon est fermé proprement (l'invitée se reconnectera toute seule).
+  Future<void> prepareForUpdate() async {
+    _saveProgress();
+    library.flush();
+    if (_engine != null) _store?.saveNow(_engine!.data);
+    if (_testEngine != null) _testStore?.saveNow(_testEngine!.data);
+    await leave();
+  }
+
   @override
   void dispose() {
+    updates.dispose();
     _saveProgress();
     library.flush();
     _syncTimer?.cancel();

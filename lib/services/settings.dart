@@ -41,6 +41,14 @@ class Settings {
     return Settings._(prefs);
   }
 
+  /// Version écartée avec « Plus tard » : la fenêtre ne la repropose pas.
+  int get skippedUpdate => _prefs.getInt('skippedUpdate') ?? 0;
+  set skippedUpdate(int v) => _prefs.setInt('skippedUpdate', v);
+
+  /// Version en cours d'installation : au redémarrage, on dit si ça a marché.
+  int get pendingUpdate => _prefs.getInt('pendingUpdate') ?? 0;
+  set pendingUpdate(int v) => _prefs.setInt('pendingUpdate', v);
+
   String get name => _prefs.getString('name') ?? '';
   set name(String v) => _prefs.setString('name', v.trim());
 

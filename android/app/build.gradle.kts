@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Clé de signature de Choupiflix, fournie par la CI (Secrets GitHub). Sans elle
+// (compilation locale), l'APK est signé avec la clé de debug.
+val releaseKeystore = System.getenv("ANDROID_KEYSTORE_PATH")
+val releasePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+val hasReleaseKey = !releaseKeystore.isNullOrEmpty() && !releasePassword.isNullOrEmpty()
+
 android {
     namespace = "com.boubliu.watch_party"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +35,21 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(releaseKeystore!!)
+                storePassword = releasePassword
+                storeType = "pkcs12"
+                keyAlias = "choupiflix"
+                keyPassword = releasePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 }
@@ -46,4 +62,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // FileProvider : partage de l'APK téléchargé avec l'installeur.
+    implementation("androidx.core:core:1.13.1")
 }

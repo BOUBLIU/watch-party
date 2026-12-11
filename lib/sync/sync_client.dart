@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'protocol.dart';
+
 /// Connexion WebSocket au serveur du salon, avec estimation du décalage
 /// d'horloge (pour que tout le monde calcule la même position).
 class SyncClient {
@@ -54,7 +56,7 @@ class SyncClient {
       onError: (_) => _finish(),
       cancelOnError: true,
     );
-    send({'type': 'hello', 'name': name, 'host': isHost, 'userId': ?userId});
+    send({'type': 'hello', 'protocol': protocolVersion, 'name': name, 'host': isHost, 'userId': ?userId});
     // Quelques mesures rapides au départ, puis une toutes les 5 s.
     for (var i = 0; i < 5; i++) {
       Future.delayed(Duration(milliseconds: 150 * i), _ping);

@@ -13,6 +13,7 @@ import '../services/settings.dart';
 import '../services/source_picker.dart';
 import 'components.dart';
 import 'theme.dart';
+import 'update_ui.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.room});
@@ -365,6 +366,7 @@ class _SettingsPageState extends State<SettingsPage> {
               _section('Mode test', [
                 ListenableBuilder(listenable: widget.room, builder: (context, _) => _testSection(context)),
               ]),
+              _section('Mise à jour', [UpdateSettings(room: widget.room, version: appVersion)]),
               _section('Diagnostic', [
                 const Text(
                   'Si l\'app se ferme ou qu\'une vidéo ne se lance pas, copie le journal et envoie-le : '
@@ -401,8 +403,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                const Text('Version $appVersion', style: TextStyle(color: AppColors.textDim, fontSize: 12)),
               ]),
               _section('Avancé', [
                 // Vérifié pendant la saisie : un port invalide n'est jamais enregistré.

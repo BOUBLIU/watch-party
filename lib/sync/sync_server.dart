@@ -8,6 +8,7 @@ import '../game/config.dart';
 import '../game/engine.dart';
 import '../models.dart';
 import '../services/tmdb.dart';
+import 'protocol.dart';
 
 /// Serveur de salon, lancé directement par l'app sur le PC de l'hôte.
 ///
@@ -29,6 +30,9 @@ class SyncServer {
       };
     }
   }
+
+  /// Un appareil d'une autre version a été refusé : (son prénom, son protocole).
+  void Function(String name, int protocol)? onVersionMismatch;
 
   /// Jeu (notes, points, paris…). Les données vivent ici, sur le PC de l'hôte.
   final GameEngine? game;
@@ -304,6 +308,14 @@ class SyncServer {
     }
     if (type == 'hello') {
       final name = (msg['name'] as String?)?.trim();
+      // Les versions sans ce champ parlent le protocole 1.
+      final protocol = (msg['protocol'] as num?)?.toInt() ?? 1;
+      if (protocol != protocolVersion) {
+        c.send({'type': 'updateRequired', 'protocol': protocolVersion});
+        onVersionMismatch?.call(name == null || name.isEmpty ? 'L\'autre appareil' : name, protocol);
+        unawaited(c.socket.close());
+        return;
+      }
       c.name = (name == null || name.isEmpty) ? 'Invité ${c.id}' : name;
       c.host = msg['host'] == true;
       final userId = (msg['userId'] as String?)?.trim();
@@ -318,6 +330,7 @@ class SyncServer {
       }
       c.send({
         'type': 'welcome',
+        'protocol': protocolVersion,
         'you': c.id,
         'server': now(),
         'state': _state.toJson(),

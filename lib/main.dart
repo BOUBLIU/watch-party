@@ -12,6 +12,7 @@ import 'ui/components.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/shell.dart';
 import 'ui/test_banner.dart';
+import 'ui/update_ui.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -63,7 +64,10 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
       scaffoldMessengerKey: messengerKey,
       theme: buildTheme(),
       builder: (context, child) => UndoShortcut(
-        child: TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
+        child: UpdateFrame(
+          room: widget.room,
+          child: TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
+        ),
       ),
       home: _onboarded
           ? Shell(room: widget.room)

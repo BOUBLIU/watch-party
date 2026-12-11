@@ -1,0 +1,348 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+import 'diag.dart';
+import 'settings.dart';
+
+/// Numéro de build, fourni par GitHub Actions (0 = version de développement).
+const buildNumber = int.fromEnvironment('BUILD_NUMBER');
+
+/// Date du commit compilé (secondes depuis 1970) : sert à trier le « Quoi de neuf ».
+const buildTime = int.fromEnvironment('BUILD_TIME');
+
+/// APK signé avec la clé de Choupiflix (et non une clé de debug jetable).
+const releaseSigned = bool.fromEnvironment('RELEASE_SIGNED');
+
+/// Où la CI publie `version.json`, l'APK et le zip.
+const updateBase = String.fromEnvironment(
+  'UPDATE_URL',
+  defaultValue: 'https://github.com/BOUBLIU/watch-party/releases/download/latest',
+);
+
+/// Page des téléchargements, en dernier recours.
+const releasePage = 'https://github.com/BOUBLIU/watch-party/releases/tag/latest';
+
+class UpdateError implements Exception {
+  UpdateError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// Un fichier téléchargeable, avec de quoi vérifier qu'il est arrivé entier.
+class UpdateAsset {
+  UpdateAsset({required this.url, required this.size, required this.sha256, this.signed = false});
+  final String url;
+  final int size;
+  final String sha256;
+
+  /// APK signé avec la clé de Choupiflix.
+  final bool signed;
+
+  static UpdateAsset? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final url = j['url'], size = j['size'], hash = j['sha256'];
+    if (url is! String || size is! num || hash is! String) return null;
+    return UpdateAsset(url: url, size: size.toInt(), sha256: hash.toLowerCase(), signed: j['signed'] == true);
+  }
+}
+
+class Change {
+  Change(this.time, this.subject);
+  final int time;
+  final String subject;
+}
+
+/// Contenu de `version.json`.
+class ReleaseInfo {
+  ReleaseInfo({required this.build, required this.time, required this.changes, this.android, this.windows});
+  final int build;
+  final int time;
+  final List<Change> changes;
+  final UpdateAsset? android;
+  final UpdateAsset? windows;
+
+  static ReleaseInfo? fromJson(Object? j) {
+    if (j is! Map || j['build'] is! num) return null;
+    return ReleaseInfo(
+      build: (j['build'] as num).toInt(),
+      time: (j['time'] as num?)?.toInt() ?? 0,
+      changes: [
+        for (final c in (j['commits'] as List? ?? const []))
+          if (c is Map && c['subject'] is String) Change((c['time'] as num?)?.toInt() ?? 0, c['subject'] as String),
+      ],
+      android: UpdateAsset.fromJson(j['android']),
+      windows: UpdateAsset.fromJson(j['windows']),
+    );
+  }
+
+  /// Ce qui a changé depuis la version installée (compilée à [since]).
+  List<String> changesSince(int since) => [
+    for (final c in changes)
+      if (since == 0 || c.time > since) c.subject,
+  ];
+}
+
+/// Le fichier téléchargé est-il complet et intact ?
+bool isIntact(List<int> bytesHash, int length, UpdateAsset asset) =>
+    length == asset.size && bytesHash.map((b) => b.toRadixString(16).padLeft(2, '0')).join() == asset.sha256;
+
+enum UpdatePhase { idle, downloading, installing, failed }
+
+/// Vérifie s'il existe une version plus récente, la télécharge et l'installe.
+/// Même logique sur Android (installeur du système) et Windows (script qui
+/// remplace les fichiers une fois l'app fermée, puis la relance).
+class UpdateService extends ChangeNotifier {
+  UpdateService(this.settings, {http.Client? client, this.installedBuild = buildNumber, this.installedTime = buildTime})
+    : _http = client ?? http.Client();
+
+  final Settings settings;
+  final http.Client _http;
+  final int installedBuild;
+  final int installedTime;
+
+  /// Appelé juste avant de quitter (Windows) : sauvegarde et fermeture du salon.
+  Future<void> Function()? beforeExit;
+
+  ReleaseInfo? latest;
+  UpdatePhase phase = UpdatePhase.idle;
+  double progress = 0;
+  String? error;
+  Timer? _timer;
+
+  static bool get platformSupported => Platform.isAndroid || Platform.isWindows;
+
+  /// Les versions de développement ne se mettent jamais à jour toutes seules.
+  bool get enabled => installedBuild > 0 && platformSupported;
+
+  UpdateAsset? get asset => latest == null ? null : (Platform.isAndroid ? latest!.android : latest!.windows);
+
+  bool get available => enabled && latest != null && latest!.build > installedBuild && asset != null;
+
+  /// Sur Android, un APK signé avec une autre clé ne peut pas remplacer l'app :
+  /// il faut désinstaller une fois (passage à la clé de Choupiflix).
+  bool get needsReinstall => Platform.isAndroid && !(releaseSigned && (asset?.signed ?? false));
+
+  /// La fenêtre « Quoi de neuf » ne revient pas pour une version écartée.
+  bool get shouldPrompt => available && settings.skippedUpdate != latest!.build;
+
+  List<String> get changes => latest?.changesSince(installedTime) ?? const [];
+
+  void start() {
+    if (!enabled) return;
+    Timer(const Duration(seconds: 8), check);
+    _timer = Timer.periodic(const Duration(hours: 3), (_) => check());
+  }
+
+  Future<void> check() async {
+    if (!enabled || phase == UpdatePhase.downloading || phase == UpdatePhase.installing) return;
+    try {
+      final r = await _http
+          .get(Uri.parse('$updateBase/version.json?b=$installedBuild'))
+          .timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) throw UpdateError('HTTP ${r.statusCode}');
+      final info = ReleaseInfo.fromJson(jsonDecode(utf8.decode(r.bodyBytes)));
+      if (info == null) throw UpdateError('version.json illisible');
+      latest = info;
+      notifyListeners();
+    } catch (e) {
+      Diag.log('Mise à jour : vérification impossible ($e)');
+    }
+  }
+
+  void skip() {
+    if (latest != null) settings.skippedUpdate = latest!.build;
+    notifyListeners();
+  }
+
+  /// Au démarrage : la mise à jour lancée la dernière fois a-t-elle réussi ?
+  /// Renvoie un message à afficher, ou null.
+  String? takeOutcome() {
+    final pending = settings.pendingUpdate;
+    if (pending == 0 || !enabled) return null;
+    settings.pendingUpdate = 0;
+    return installedBuild >= pending
+        ? 'Choupiflix est à jour (version $installedBuild).'
+        : 'La mise à jour n\'a pas pu s\'installer. Tu peux réessayer depuis Réglages → Mise à jour.';
+  }
+
+  /// Télécharge, vérifie, puis lance l'installation.
+  Future<void> install() async {
+    final a = asset;
+    final info = latest;
+    if (a == null || info == null || phase == UpdatePhase.downloading || phase == UpdatePhase.installing) return;
+    phase = UpdatePhase.downloading;
+    progress = 0;
+    error = null;
+    notifyListeners();
+    try {
+      final file = await _download(a, info.build);
+      phase = UpdatePhase.installing;
+      notifyListeners();
+      settings.pendingUpdate = info.build;
+      if (Platform.isAndroid) {
+        await _installAndroid(file);
+        // L'installeur du système prend la main ; l'app sera relancée par lui.
+        phase = UpdatePhase.idle;
+        notifyListeners();
+      } else {
+        await _installWindows(file, info.build);
+      }
+    } catch (e) {
+      settings.pendingUpdate = 0;
+      Diag.log('Mise à jour : échec ($e)');
+      phase = UpdatePhase.failed;
+      error = e is UpdateError ? e.message : 'Téléchargement impossible. Vérifie ta connexion et réessaie.';
+      notifyListeners();
+    }
+  }
+
+  Future<File> _download(UpdateAsset a, int build) async {
+    final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+    final file = File('${dir.path}/choupiflix-$build.${Platform.isAndroid ? 'apk' : 'zip'}');
+    final response = await _http.send(http.Request('GET', Uri.parse(a.url))).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) throw UpdateError('Le téléchargement a échoué (HTTP ${response.statusCode}).');
+    final sink = file.openWrite();
+    final digest = _DigestSink();
+    final hasher = sha256.startChunkedConversion(digest);
+    var received = 0;
+    try {
+      await for (final chunk in response.stream.timeout(const Duration(seconds: 60))) {
+        sink.add(chunk);
+        hasher.add(chunk);
+        received += chunk.length;
+        final p = a.size == 0 ? 0.0 : received / a.size;
+        if (p - progress >= 0.01 || p >= 1) {
+          progress = p.clamp(0, 1);
+          notifyListeners();
+        }
+      }
+    } finally {
+      await sink.close();
+    }
+    hasher.close();
+    if (!isIntact(digest.value!.bytes, received, a)) {
+      file.deleteSync();
+      throw UpdateError('Le fichier reçu est incomplet ou abîmé. Réessaie dans un instant.');
+    }
+    return file;
+  }
+
+  static const _channel = MethodChannel('choupiflix/update');
+
+  Future<void> _installAndroid(File apk) async {
+    final allowed = await _channel.invokeMethod<bool>('canInstall') ?? false;
+    if (!allowed) {
+      await _channel.invokeMethod('openInstallSettings');
+      throw UpdateError(
+        'Autorise « Installer des applis inconnues » pour Choupiflix dans l\'écran qui vient de s\'ouvrir, '
+        'puis appuie de nouveau sur « Mettre à jour ».',
+      );
+    }
+    await _channel.invokeMethod('install', {'path': apk.path});
+  }
+
+  Future<void> _installWindows(File zip, int build) async {
+    final exe = File(Platform.resolvedExecutable);
+    final appDir = exe.parent;
+    // Un dossier protégé (Program Files…) ne peut pas être modifié sans droits d'administrateur.
+    try {
+      final probe = File('${appDir.path}${Platform.pathSeparator}.choupiflix-test')..writeAsStringSync('ok');
+      probe.deleteSync();
+    } catch (_) {
+      throw UpdateError(
+        'Choupiflix est dans un dossier protégé. Déplace-le dans Documents, '
+        'ou télécharge la nouvelle version depuis la page GitHub.',
+      );
+    }
+    final tmp = (await getTemporaryDirectory()).path;
+    final staging = Directory('$tmp${Platform.pathSeparator}choupiflix-update-$build');
+    if (staging.existsSync()) staging.deleteSync(recursive: true);
+    await extractFileToDisk(zip.path, staging.path);
+    final name = exe.uri.pathSegments.last;
+    if (!File('${staging.path}${Platform.pathSeparator}$name').existsSync()) {
+      throw UpdateError('Le paquet de mise à jour ne contient pas $name.');
+    }
+    final script = File('$tmp${Platform.pathSeparator}choupiflix-update.ps1')..writeAsStringSync(windowsUpdateScript);
+    await beforeExit?.call();
+    await Process.start('powershell.exe', [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-File',
+      script.path,
+      '-AppPid',
+      '$pid',
+      '-Source',
+      staging.path,
+      '-Target',
+      appDir.path,
+      '-Exe',
+      name,
+    ], mode: ProcessStartMode.detached);
+    Diag.log('Mise à jour : fermeture pour installer la version $build');
+    exit(0);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? value;
+  @override
+  void add(Digest data) => value = data;
+  @override
+  void close() {}
+}
+
+/// Remplace les fichiers une fois Choupiflix fermé, puis le relance.
+/// En cas d'échec, l'ancienne version est remise en place.
+/// (ASCII uniquement : Windows PowerShell lit les scripts sans BOM en ANSI.)
+const windowsUpdateScript = r'''
+param([int]$AppPid, [string]$Source, [string]$Target, [string]$Exe)
+$log = Join-Path $env:TEMP 'choupiflix-update.log'
+function Log($m) { Add-Content -Path $log -Value ("{0:u} {1}" -f (Get-Date), $m) }
+Log "Waiting for Choupiflix ($AppPid) to exit"
+try { Wait-Process -Id $AppPid -Timeout 60 -ErrorAction Stop } catch {}
+Start-Sleep -Seconds 1
+$backup = Join-Path $env:TEMP 'choupiflix-previous-version'
+try {
+  if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
+  Copy-Item -Path $Target -Destination $backup -Recurse -Force -ErrorAction Stop
+  $ok = $false
+  for ($i = 1; $i -le 5 -and -not $ok; $i++) {
+    try {
+      Copy-Item -Path (Join-Path $Source '*') -Destination $Target -Recurse -Force -ErrorAction Stop
+      $ok = $true
+    } catch {
+      Log "Attempt ${i}: $_"
+      Start-Sleep -Seconds 2
+    }
+  }
+  if (-not $ok) { throw 'copy failed' }
+  Log 'Files replaced'
+} catch {
+  Log "Update failed: $_ - restoring previous version"
+  if (Test-Path $backup) {
+    Copy-Item -Path (Join-Path $backup '*') -Destination $Target -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+Start-Process -FilePath (Join-Path $Target $Exe) -WorkingDirectory $Target
+Remove-Item $Source -Recurse -Force -ErrorAction SilentlyContinue
+''';

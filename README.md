@@ -22,7 +22,22 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 | Android | `choupiflix.apk` | Ouvrir le fichier sur le téléphone et autoriser « Installer des applis inconnues ». |
 
 > Au premier lancement d'un salon, **Windows demande d'autoriser l'accès réseau** : coche « Réseaux privés » **et** « Réseaux publics », puis Autoriser.
-> Les APK sont signés avec une clé de développement : si une mise à jour refuse de s'installer, désinstalle d'abord l'ancienne version.
+> **Ensuite, plus besoin de revenir ici** : Choupiflix se met à jour tout seul (voir « Mises à jour » plus bas).
+
+## Mises à jour
+
+Toutes les 3 heures, Choupiflix regarde s'il existe une nouvelle version. Si oui, une fenêtre **« Quoi de neuf »** liste les changements depuis ta version :
+
+- **Mettre à jour** : le fichier est téléchargé puis vérifié (taille et empreinte SHA-256).
+  - **Android** : l'installeur du système s'ouvre, il suffit de confirmer. La première fois, Android demande d'autoriser « Installer des applis inconnues » pour Choupiflix.
+  - **Windows** : Choupiflix se ferme, remplace ses fichiers et redémarre tout seul (moins d'une minute). Si la copie échoue, l'ancienne version est remise en place. Le journal est dans `%TEMP%\choupiflix-update.log`.
+- **Plus tard** : cette version ne sera plus proposée en fenêtre, mais reste disponible dans **Réglages → Mise à jour**.
+
+La fenêtre n'apparaît **jamais pendant une vidéo**. Sur le PC de l'hôte, elle prévient que l'invité·e sera déconnecté·e le temps du redémarrage (puis se reconnectera tout·e seul·e). Tes données (points, notes, réglages, « Reprendre ») ne sont pas touchées.
+
+Si les deux appareils n'ont pas la même version du salon, ils refusent de se connecter et un **bandeau orange** dit lequel doit se mettre à jour.
+
+> **Android, une seule fois** : les anciennes versions étaient signées avec une clé jetable. Pour passer à la clé de Choupiflix, il faut désinstaller l'app puis installer la nouvelle version (l'app te le dit). Les points et le jeu sont sur le PC et ne sont pas perdus ; l'invitation est à recoller.
 
 ## 1. Ajouter ton addon TorBox (sur le PC de l'hôte)
 
@@ -120,6 +135,8 @@ flutter test            # tests de la synchro et du relais
 flutter run -d windows  # ou : flutter run (téléphone Android branché)
 ```
 
+Publication : GitHub Actions construit l'APK et le zip à chaque push, avec le numéro de build `github.run_number`, puis publie `version.json` (build, empreintes, derniers commits) dans la release `latest`, en dernier. L'APK est signé avec la clé dont le contenu (base64) et le mot de passe sont dans les Secrets du dépôt `ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD` (alias `choupiflix`). **Garde une copie du keystore** : sans lui, il faudrait de nouveau tout désinstaller. Le protocole du salon a un numéro (`lib/sync/protocol.dart`), à augmenter seulement quand un message change de forme.
+
 Architecture :
 
 | Fichier | Rôle |
@@ -128,6 +145,7 @@ Architecture :
 | `lib/sync/sync_client.dart` | Connexion au salon et estimation du décalage d'horloge |
 | `lib/room_controller.dart` | Lecteur, application de l'état partagé, correction de dérive |
 | `lib/services/addons.dart` | Protocole des addons Stremio (catalogue, métadonnées, sources, sous-titres) |
+| `lib/services/update.dart` | Mises à jour : `version.json`, téléchargement vérifié, installation Android et Windows |
 | `lib/services/library.dart` | Progression (« Reprendre ») et « Ma liste », stockées sur l'appareil |
 | `lib/services/source_picker.dart` | Choix automatique de la meilleure source |
 | `lib/game/` | Jeu : règles (`engine.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
