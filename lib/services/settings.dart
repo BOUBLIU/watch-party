@@ -106,6 +106,15 @@ class Settings {
   /// Change l'identité de cet appareil (ex. la tablette devient « Léa »).
   set userId(String id) => _prefs.setString('userId', id);
 
+  /// Mode test : un salon d'essai sur cet appareil, avec des données de jeu
+  /// à part. Les vraies données (sur le PC de l'hôte) ne sont jamais touchées.
+  bool get testMode => _prefs.getBool('testMode') ?? false;
+  set testMode(bool v) => _prefs.setBool('testMode', v);
+
+  /// En mode test : on joue le rôle du partenaire simulé.
+  bool get testAsPartner => _prefs.getBool('testAsPartner') ?? false;
+  set testAsPartner(bool v) => _prefs.setBool('testAsPartner', v);
+
   // ---------------------------------------------------------------- X-Ray
 
   /// Clé TMDB (clé API v3 ou jeton d'accès v4). Reste sur cet appareil.

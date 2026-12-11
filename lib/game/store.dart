@@ -27,6 +27,17 @@ class GameStore {
     return GameData();
   }
 
+  /// Efface le fichier (données de test).
+  void delete() {
+    _pending?.cancel();
+    _pending = null;
+    for (final f in [file, File('${file.path}.tmp'), File('${file.path}.illisible')]) {
+      try {
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+  }
+
   void scheduleSave(GameData data, {Duration delay = const Duration(milliseconds: 400)}) {
     // Une sauvegarde plus proche est déjà prévue : on la garde.
     if (_pending != null && _pending!.isActive && delay > const Duration(seconds: 1)) return;

@@ -86,11 +86,22 @@ Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui
 
 Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
 
-### X-Ray (à la pause)
+### X-Ray (à la pause et sur la fiche)
 
 Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
 
+Sur la fiche d'un film ou d'une série, le bouton **X-Ray** montre qui joue dedans (toute la distribution pour une série), sans lancer la vidéo.
+
 Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.org → Paramètres → API, puis Choupiflix → Réglages → X-Ray → coller la clé → **Vérifier**. L'invité·e profite du X-Ray sans rien configurer (les infos passent par le PC de l'hôte, la clé ne quitte pas son PC). Désactivable dans Réglages → X-Ray.
+
+### Mode test (essayer sans toucher à vos vraies données)
+
+Réglages → **Mode test** → *Activer le mode test*. L'appareil ouvre un salon d'essai rien qu'à lui, avec ses propres points, notes, paris, pactes, « Reprendre » et « Ma liste ». Les vraies données ne sont ni lues ni modifiées, et le vrai salon est mis de côté le temps des essais (sur le PC de l'hôte, l'invité·e est déconnecté·e jusqu'à la sortie du mode test).
+
+- Un **partenaire test** est toujours considéré comme présent : tout compte comme « vu ensemble ».
+- Le bandeau jaune en haut de l'écran rappelle qui tu joues : **Jouer le partenaire** pour accepter un pacte, noter à sa place ou répondre à ses paris, puis **Redevenir moi**.
+- **Effacer les données de test** (dans Réglages) repart de zéro. **Quitter** retrouve le vrai salon et toutes vos données.
+- Pour le X-Ray en mode test sur une tablette, colle aussi une clé TMDB dans Réglages → X-Ray (dans le vrai salon, celle de l'hôte suffit).
 
 ### Si la vidéo ne se lance pas chez l'invité
 

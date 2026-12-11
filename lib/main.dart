@@ -10,6 +10,7 @@ import 'services/library.dart';
 import 'services/settings.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/shell.dart';
+import 'ui/test_banner.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -59,6 +60,7 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       theme: buildTheme(),
+      builder: (context, child) => TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
       home: _onboarded
           ? Shell(room: widget.room)
           : OnboardingPage(room: widget.room, onDone: () => setState(() => _onboarded = true)),

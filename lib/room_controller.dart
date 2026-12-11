@@ -44,6 +44,7 @@ class RoomController extends ChangeNotifier {
     _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _correctDrift());
     _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveProgress());
     _endTimer = Timer.periodic(const Duration(seconds: 2), (_) => _checkEpisodeEnd());
+    if (settings.testMode) library.useTestProfile(true);
   }
 
   final Settings settings;
@@ -77,6 +78,95 @@ class RoomController extends ChangeNotifier {
     return engine;
   }
 
+  // ---------------------------------------------------------- Mode test
+
+  /// Mode test : salon d'essai sur cet appareil, avec son propre fichier de
+  /// jeu. Le vrai salon et les vraies données ne sont jamais utilisés.
+  bool get testMode => settings.testMode;
+  static const testMeId = 'test-moi';
+  static const testPartnerId = 'test-partenaire';
+  static const testPartnerName = 'Partenaire test';
+  GameEngine? _testEngine;
+  GameStore? _testStore;
+
+  String get _baseName => settings.name.isEmpty ? (Platform.isAndroid ? 'Mobile' : 'PC') : settings.name;
+  String get _testMeName => '$_baseName (test)';
+
+  Future<void> setTestMode(bool on) async {
+    if (on == testMode) return;
+    await leave();
+    settings.testMode = on;
+    gameView.value = null;
+    identityChoices = null;
+    library.useTestProfile(on);
+    notifyListeners();
+    on ? await _startTest() : await autoConnect();
+  }
+
+  /// En mode test : jouer « moi » ou le partenaire simulé (pour accepter un
+  /// pacte, miser contre soi-même, voir les notes de l'autre…).
+  Future<void> setTestPartner(bool partner) async {
+    if (settings.testAsPartner == partner) return;
+    settings.testAsPartner = partner;
+    gameView.value = null;
+    notifyListeners();
+    if (testMode && _server != null) await reconnect();
+  }
+
+  /// Repart de zéro : points, notes, paris, pactes de test effacés.
+  Future<void> resetTestData() async {
+    final wasOn = testMode && _server != null;
+    if (wasOn) await leave();
+    if (_testStore == null) {
+      final dir = await getApplicationSupportDirectory();
+      _testStore = GameStore(File('${dir.path}/choupiflix-jeu-test.json'));
+    }
+    _testStore!.delete();
+    _testEngine = null;
+    library.clearTestProfile();
+    gameView.value = null;
+    if (testMode) await _startTest();
+  }
+
+  Future<void> _startTest() async {
+    await leave();
+    _setStatus(RoomStatus.connecting);
+    try {
+      if (_testEngine == null) {
+        final dir = await getApplicationSupportDirectory();
+        final store = _testStore ?? GameStore(File('${dir.path}/choupiflix-jeu-test.json'));
+        _testStore = store;
+        _testEngine = GameEngine(data: store.load());
+      }
+      final engine = _testEngine!;
+      // Le jeu se joue à deux : les deux joueurs de test existent toujours.
+      engine.ensurePlayer(testMeId, _testMeName);
+      engine.ensurePlayer(testPartnerId, testPartnerName);
+      final server = SyncServer(code: 'TEST00', tmdbKey: () => settings.tmdbKey, game: engine, simulatePartner: true);
+      _wireSaves(engine, _testStore!);
+      await server.start(port: 0, loopbackOnly: true);
+      _server = server;
+      await _connect('127.0.0.1', server.port!, server.code, isHost: true);
+    } catch (e) {
+      await leave();
+      error = 'Impossible de lancer le mode test : $e';
+      notifyListeners();
+    }
+  }
+
+  /// Après chaque changement : envoi aux apps (branché par le serveur) puis
+  /// sauvegarde sur disque.
+  void _wireSaves(GameEngine engine, GameStore store) {
+    final send = engine.onChange;
+    engine.onChange = () {
+      send();
+      store.scheduleSave(engine.data);
+    };
+    // Temps passé ensemble : sauvegardé au plus une fois par minute, sans
+    // renvoyer toutes les données aux apps toutes les 15 s.
+    engine.onQuietChange = () => store.scheduleSave(engine.data, delay: const Duration(minutes: 1));
+  }
+
   /// Envoie une action au serveur du jeu, qui la vérifie et répond.
   /// Lève [GameError] avec le message du serveur si l'action est refusée.
   Future<Object?> game(String action, [Map<String, dynamic> data = const {}]) {
@@ -95,7 +185,7 @@ class RoomController extends ChangeNotifier {
     );
   }
 
-  String get userId => settings.userId;
+  String get userId => testMode ? (settings.testAsPartner ? testPartnerId : testMeId) : settings.userId;
 
   /// Rempli quand le salon compte déjà deux joueurs et que cet appareil
   /// (une tablette…) n'en fait pas partie : il faut choisir qui l'utilise.
@@ -311,12 +401,13 @@ class RoomController extends ChangeNotifier {
   bool get inRoom => _client != null && status == RoomStatus.connected;
   String? get roomCode => _server?.code ?? _lastCode;
   int get port => _server?.port ?? _lastPort ?? settings.port;
-  String get myName => settings.name.isEmpty ? (Platform.isAndroid ? 'Mobile' : 'PC') : settings.name;
+  String get myName => testMode ? (settings.testAsPartner ? testPartnerName : _testMeName) : _baseName;
 
   // ------------------------------------------------------------- Salon
 
   /// Crée un salon sur cet appareil (le serveur tourne dans l'app).
   Future<void> host() async {
+    if (testMode) return _startTest();
     await leave();
     _setStatus(RoomStatus.connecting);
     try {
@@ -326,14 +417,7 @@ class RoomController extends ChangeNotifier {
       engine.onChange = () {};
       final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey, game: engine);
       // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
-      final send = engine.onChange;
-      engine.onChange = () {
-        send();
-        store.scheduleSave(engine.data);
-      };
-      // Temps passé ensemble : sauvegardé au plus une fois par minute, sans
-      // renvoyer toutes les données aux apps toutes les 15 s.
-      engine.onQuietChange = () => store.scheduleSave(engine.data, delay: const Duration(minutes: 1));
+      _wireSaves(engine, store);
       await server.start(port: settings.port);
       _server = server;
       await _connect('127.0.0.1', server.port!, server.code, isHost: true);
@@ -353,6 +437,7 @@ class RoomController extends ChangeNotifier {
   /// Rejoint le salon d'un autre appareil. [address] accepte `100.x.y.z`,
   /// `mon-pc.tailnet.ts.net`, ou `adresse:port`.
   Future<void> join(String address, String code, {bool retry = false}) async {
+    if (testMode) return _startTest();
     _retryTimer?.cancel();
     await leave();
     _autoRetry = retry;
@@ -418,6 +503,7 @@ class RoomController extends ChangeNotifier {
   /// Au lancement de l'app : ouvre le salon (PC) ou le rejoint (invitée),
   /// selon le rôle choisi au premier lancement. Aucune manipulation.
   Future<void> autoConnect() async {
+    if (testMode) return _startTest();
     if (settings.role == DeviceRole.host && settings.autoHost) {
       await host();
     } else if (settings.role == DeviceRole.guest && settings.autoJoin && settings.lastHost.isNotEmpty) {
@@ -925,6 +1011,7 @@ class RoomController extends ChangeNotifier {
     _progressTimer?.cancel();
     _endTimer?.cancel();
     if (_engine != null) _store?.saveNow(_engine!.data);
+    if (_testEngine != null) _testStore?.saveNow(_testEngine!.data);
     _retryTimer?.cancel();
     _scheduledStart?.cancel();
     _bufferingDebounce?.cancel();

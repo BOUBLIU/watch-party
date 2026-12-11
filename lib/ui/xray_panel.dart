@@ -10,11 +10,14 @@ import 'widgets.dart';
 /// Panneau X-Ray : à la pause, en haut à gauche de la vidéo. Infos de la scène
 /// (épisode / film), puis les acteurs ; un clic ouvre la fiche de l'acteur.
 class XRayPanel extends StatefulWidget {
-  const XRayPanel({super.key, required this.room, required this.media, required this.onClose});
+  const XRayPanel({super.key, required this.room, required this.media, required this.onClose, this.width});
 
   final RoomController room;
   final MediaInfo media;
   final VoidCallback onClose;
+
+  /// Largeur voulue (fiche) ; sinon proportionnelle à l'écran (lecteur).
+  final double? width;
 
   @override
   State<XRayPanel> createState() => _XRayPanelState();
@@ -38,7 +41,9 @@ class _XRayPanelState extends State<XRayPanel> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final width = (size.width * 0.42).clamp(260.0, 400.0);
+    final width = widget.width != null
+        ? widget.width!.clamp(240.0, size.width - 32)
+        : (size.width * 0.42).clamp(260.0, 400.0);
     // Absorbe les clics : cliquer dans le panneau ne relance pas la vidéo.
     return GestureDetector(
       onTap: () {},
@@ -197,6 +202,21 @@ class _XRayPanelState extends State<XRayPanel> {
     );
   }
 }
+
+/// X-Ray depuis la fiche : qui joue dans le film (ou dans toute la série).
+Future<void> showXRay(BuildContext context, RoomController room, MetaItem meta) => showDialog<void>(
+  context: context,
+  builder: (dialog) => Dialog(
+    backgroundColor: Colors.transparent,
+    insetPadding: const EdgeInsets.all(16),
+    child: XRayPanel(
+      room: room,
+      width: 440,
+      media: MediaInfo(title: meta.name, url: '', metaType: meta.type, metaId: meta.id, name: meta.name),
+      onClose: () => Navigator.pop(dialog),
+    ),
+  ),
+);
 
 /// Fiche d'un acteur : photo, biographie, et ses films / séries connus
 /// (un clic les ouvre dans Choupiflix).

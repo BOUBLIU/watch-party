@@ -22,6 +22,7 @@ class RoomPage extends StatelessWidget {
       body: ListenableBuilder(
         listenable: room,
         builder: (context, _) => switch (room.status) {
+          _ when room.testMode => _TestRoom(room: room),
           RoomStatus.connected => _InRoom(room: room),
           RoomStatus.connecting => const Center(child: CircularProgressIndicator()),
           RoomStatus.searching => _Searching(room: room),
@@ -30,6 +31,46 @@ class RoomPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Mode test : pas de vrai salon, on explique et on propose d'en sortir.
+class _TestRoom extends StatelessWidget {
+  const _TestRoom({required this.room});
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.science_outlined, size: 48, color: AppColors.amber),
+            const SizedBox(height: 16),
+            const Text('Mode test actif', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Text(
+              'Tu es dans un salon d\'essai sur cet appareil, avec ${RoomController.testPartnerName} '
+              '(toujours présent). Le vrai salon reprend quand tu quittes le mode test.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textDim, height: 1.5),
+            ),
+            const SizedBox(height: 24),
+            if (room.status == RoomStatus.connecting)
+              const CircularProgressIndicator()
+            else
+              FilledButton.icon(
+                icon: const Icon(Icons.logout),
+                label: const Text('Quitter le mode test'),
+                onPressed: () => room.setTestMode(false),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// Ligne d'état de Tailscale, avec une action quand il faut intervenir.

@@ -16,7 +16,8 @@ import '../services/tmdb.dart';
 ///   quand le lien TorBox ne peut pas être lu depuis une autre IP).
 /// - `GET /` : page de test (« le serveur répond »).
 class SyncServer {
-  SyncServer({String? code, this.tmdbKey, this.tmdbApi = Tmdb.api, this.game}) : code = code ?? generateCode() {
+  SyncServer({String? code, this.tmdbKey, this.tmdbApi = Tmdb.api, this.game, this.simulatePartner = false})
+    : code = code ?? generateCode() {
     final g = game;
     if (g != null) {
       _api = GameApi(g);
@@ -35,9 +36,15 @@ class SyncServer {
   bool _viewsScheduled = false;
   Timer? _gameTimer;
 
+  /// Mode test : le partenaire est considéré comme présent (on peut tester
+  /// « vu ensemble », les notes et les paris seul·e sur un appareil).
+  final bool simulatePartner;
+
   /// Joueurs distincts connectés (pour « vu ensemble »).
-  int get connectedPlayers =>
-      _clients.where((c) => c.name != null && c.userId != null).map((c) => c.userId).toSet().length;
+  int get connectedPlayers {
+    final n = _clients.where((c) => c.name != null && c.userId != null).map((c) => c.userId).toSet().length;
+    return simulatePartner && n > 0 ? 2 : n;
+  }
 
   void _scheduleGameViews() {
     if (_viewsScheduled) return;
@@ -124,9 +131,14 @@ class SyncServer {
 
   static int now() => DateTime.now().millisecondsSinceEpoch;
 
-  Future<void> start({int port = 8642}) async {
+  /// [loopbackOnly] : joignable seulement depuis cet appareil (mode test).
+  Future<void> start({int port = 8642, bool loopbackOnly = false}) async {
     if (_http != null) return;
-    _http = await HttpServer.bind(InternetAddress.anyIPv4, port, shared: true);
+    _http = await HttpServer.bind(
+      loopbackOnly ? InternetAddress.loopbackIPv4 : InternetAddress.anyIPv4,
+      port,
+      shared: !loopbackOnly,
+    );
     _http!.listen(_handle, onError: (_) {});
     _gameTimer = Timer.periodic(GameConfig.togetherTick, (_) {
       final g = game;

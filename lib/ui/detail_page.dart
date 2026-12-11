@@ -9,6 +9,7 @@ import 'settings_page.dart';
 import 'shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'xray_panel.dart';
 
 /// Fiche d'un film ou d'une série.
 ///
@@ -376,6 +377,7 @@ class _DetailPageState extends State<DetailPage> {
                 label: 'Ma liste',
                 onTap: () => library.toggleMyList(meta),
               ),
+              _ActionIcon(icon: Icons.people_alt_outlined, label: 'X-Ray', onTap: () => showXRay(context, room, meta)),
               _ActionIcon(icon: Icons.tune, label: 'Sources', onTap: () => _chooseSource(meta, target)),
               if (meta.type == 'series')
                 ValueListenableBuilder<Map<String, dynamic>?>(
@@ -398,7 +400,7 @@ class _DetailPageState extends State<DetailPage> {
             ],
           ),
         ],
-        if (room.inRoom) ...[
+        if (room.inRoom && !room.testMode) ...[
           const SizedBox(height: 8),
           Row(
             children: [

@@ -83,6 +83,37 @@ class Library extends ChangeNotifier {
   static Future<Library> load() async => Library._(await SharedPreferences.getInstance());
 
   final SharedPreferences _prefs;
+
+  /// Mode test : « Reprendre » et « Ma liste » à part (préfixe `test.`).
+  String _prefix = '';
+  bool get testProfile => _prefix.isNotEmpty;
+
+  void useTestProfile(bool test) {
+    final p = test ? 'test.' : '';
+    if (p == _prefix) return;
+    flush();
+    _prefix = p;
+    _entries.clear();
+    _episodes.clear();
+    _myList.clear();
+    _load();
+    notifyListeners();
+  }
+
+  /// Efface « Reprendre » et « Ma liste » du mode test (jamais les vrais).
+  void clearTestProfile() {
+    if (testProfile) {
+      _saveTimer?.cancel();
+      _entries.clear();
+      _episodes.clear();
+      _myList.clear();
+    }
+    for (final k in const ['lib.entries', 'lib.episodes', 'lib.myList']) {
+      _prefs.remove('test.$k');
+    }
+    notifyListeners();
+  }
+
   final _entries = <String, WatchEntry>{};
   final _episodes = <String, double>{};
   final _myList = <String, MetaItem>{};
@@ -92,14 +123,14 @@ class Library extends ChangeNotifier {
 
   void _load() {
     try {
-      final e = jsonDecode(_prefs.getString('lib.entries') ?? '{}') as Map;
+      final e = jsonDecode(_prefs.getString('${_prefix}lib.entries') ?? '{}') as Map;
       for (final v in e.values) {
         final entry = WatchEntry.fromJson(v);
         if (entry != null) _entries[entry.metaId] = entry;
       }
-      final ep = jsonDecode(_prefs.getString('lib.episodes') ?? '{}') as Map;
+      final ep = jsonDecode(_prefs.getString('${_prefix}lib.episodes') ?? '{}') as Map;
       ep.forEach((k, v) => _episodes[k.toString()] = (v as num).toDouble());
-      final l = jsonDecode(_prefs.getString('lib.myList') ?? '[]') as List;
+      final l = jsonDecode(_prefs.getString('${_prefix}lib.myList') ?? '[]') as List;
       for (final m in l) {
         final item = MetaItem.fromJson(m);
         if (item != null) _myList[item.id] = item;
@@ -127,10 +158,10 @@ class Library extends ChangeNotifier {
   }
 
   void _save() {
-    _prefs.setString('lib.entries', jsonEncode(_entries.map((k, v) => MapEntry(k, v.toJson()))));
-    _prefs.setString('lib.episodes', jsonEncode(_episodes));
+    _prefs.setString('${_prefix}lib.entries', jsonEncode(_entries.map((k, v) => MapEntry(k, v.toJson()))));
+    _prefs.setString('${_prefix}lib.episodes', jsonEncode(_episodes));
     _prefs.setString(
-      'lib.myList',
+      '${_prefix}lib.myList',
       jsonEncode([
         for (final m in _myList.values) {'id': m.id, 'type': m.type, 'name': m.name, 'poster': m.poster},
       ]),

@@ -8,6 +8,9 @@ abstract final class AppColors {
   static const red = Color(0xFFE50914);
   static const textDim = Color(0xFFB3B3B3);
   static const green = Color(0xFF46D369);
+
+  /// Mode test : bandeau et pastille (texte noir dessus).
+  static const amber = Color(0xFFFFC94D);
 }
 
 ThemeData buildTheme() {

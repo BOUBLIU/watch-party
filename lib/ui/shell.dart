@@ -297,6 +297,7 @@ class RoomPill extends StatelessWidget {
       builder: (context, _) {
         final others = room.members.where((m) => m.name != room.myName).map((m) => m.name).toList();
         final (Color dot, String label) = switch (room.status) {
+          RoomStatus.connected when room.testMode => (AppColors.amber, 'Mode test'),
           RoomStatus.connected when others.isNotEmpty => (AppColors.green, 'Avec ${others.join(', ')}'),
           RoomStatus.connected => (AppColors.green, room.isHost ? 'Salon ouvert' : 'Connecté'),
           RoomStatus.searching => (Colors.orange, 'Recherche de l\'hôte…'),

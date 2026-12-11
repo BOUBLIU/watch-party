@@ -200,11 +200,15 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: settings.xrayOnPause,
                   onChanged: (v) => setState(() => settings.xrayOnPause = v),
                 ),
-                if (settings.role != DeviceRole.guest) ...[
-                  const Text(
-                    'Clé TMDB (gratuite) : themoviedb.org → Paramètres → API. Colle la « Clé d\'API » ou le '
-                    '« Jeton d\'accès en lecture ». Elle reste sur ce PC ; ton invité·e en profite sans rien configurer.',
-                    style: TextStyle(color: AppColors.textDim, fontSize: 13),
+                ...[
+                  Text(
+                    settings.role == DeviceRole.guest
+                        ? 'Ici, la clé n\'est utile qu\'en mode test : dans le vrai salon, celle de l\'hôte sert '
+                              'pour vous deux. Clé gratuite : themoviedb.org → Paramètres → API.'
+                        : 'Clé TMDB (gratuite) : themoviedb.org → Paramètres → API. Colle la « Clé d\'API » ou le '
+                              '« Jeton d\'accès en lecture ». Elle reste sur cet appareil ; ton invité·e en profite '
+                              'sans rien configurer.',
+                    style: const TextStyle(color: AppColors.textDim, fontSize: 13),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -328,6 +332,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: const TextStyle(color: AppColors.textDim, fontSize: 12),
                 ),
               ]),
+              _section('Mode test', [
+                ListenableBuilder(listenable: widget.room, builder: (context, _) => _testSection(context)),
+              ]),
               _section('Diagnostic', [
                 const Text(
                   'Si l\'app se ferme ou qu\'une vidéo ne se lance pas, copie le journal et envoie-le : '
@@ -370,6 +377,96 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+  }
+
+  Widget _testSection(BuildContext context) {
+    final room = widget.room;
+    const dim = TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Activer le mode test'),
+          subtitle: const Text(
+            'Un salon d\'essai sur cet appareil, avec ses propres points, notes, paris, pactes et « Reprendre ». '
+            'Tes vraies données ne sont ni lues ni modifiées.',
+          ),
+          value: room.testMode,
+          onChanged: (on) => _setTestMode(context, on),
+        ),
+        if (room.testMode) ...[
+          const SizedBox(height: 8),
+          const Text('Tu joues en tant que'),
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Moi'), icon: Icon(Icons.person)),
+              ButtonSegment(value: true, label: Text(RoomController.testPartnerName), icon: Icon(Icons.person_outline)),
+            ],
+            selected: {settings.testAsPartner},
+            onSelectionChanged: (s) => room.setTestPartner(s.first),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Passe sur le partenaire pour accepter un pacte, noter à sa place ou miser sur ses paris. '
+            'Le partenaire est toujours considéré comme présent : tout compte comme « vu ensemble ».',
+            style: dim,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.restart_alt),
+            label: const Text('Effacer les données de test'),
+            onPressed: () => _confirmResetTest(context),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _setTestMode(BuildContext context, bool on) async {
+    final room = widget.room;
+    if (on && room.inRoom && !room.testMode) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Passer en mode test ?'),
+          content: Text(
+            room.isHost
+                ? 'Le vrai salon sera fermé : ${room.otherPlayerName ?? 'ton invité·e'} sera déconnecté·e '
+                      'jusqu\'à ce que tu quittes le mode test.'
+                : 'Tu quittes le vrai salon le temps des essais. Tu le retrouves en quittant le mode test.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Passer en mode test')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await room.setTestMode(on);
+  }
+
+  Future<void> _confirmResetTest(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Effacer les données de test ?'),
+        content: const Text(
+          'Points, notes, paris, pactes et souvenirs de test repartent de zéro. Tes vraies données ne bougent pas.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Effacer')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.room.resetTestData();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Données de test effacées.')));
+    }
   }
 
   /// Masque la partie de l'URL qui contient la clé API.
