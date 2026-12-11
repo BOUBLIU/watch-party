@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'config.dart';
 import 'model.dart';
 
@@ -812,40 +814,290 @@ class GameEngine {
     return w.yes == (b.verdict == Verdict.realise);
   }
 
+  static const _days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+  /// Séances (lecture ensemble, coupée par une pause de plus de 30 min) puis
+  /// soirées (séances espacées de moins de 2 h), triées dans le temps.
+  List<({int start, int end})> _group(Iterable<({int start, int end})> spans, Duration gap) {
+    final sorted = spans.toList()..sort((x, y) => x.start.compareTo(y.start));
+    final out = <({int start, int end})>[];
+    for (final s in sorted) {
+      if (out.isNotEmpty && s.start - out.last.end < gap.inMilliseconds) {
+        final last = out.removeLast();
+        out.add((start: last.start, end: s.end > last.end ? s.end : last.end));
+      } else {
+        out.add(s);
+      }
+    }
+    return out;
+  }
+
+  static double? _mean(Iterable<num> v) => v.isEmpty ? null : v.fold<double>(0, (t, x) => t + x) / v.length;
+  static DateTime _day(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return DateTime(d.year, d.month, d.day);
+  }
+
   /// Toutes les stats, recalculées à partir des données enregistrées
-  /// (aucun compteur tenu à part). [year] : bilan d'une année.
+  /// (aucun compteur tenu à part). [year] : bilan d'une année ;
+  /// [metaId] : une seule série (carte de fin de série).
   Map<String, dynamic> stats({int? year, String? metaId}) {
     bool inScope(int at, String m) => _inYear(at, year) && (metaId == null || m == metaId);
     final together = data.episodes.values
         .where((e) => e.watchedTogetherAt != null && inScope(e.watchedTogetherAt!, e.info.metaId))
         .toList();
-    final seconds = data.segments.where((s) => inScope(s.start, s.metaId)).fold(0, (t, s) => t + s.seconds);
-    final finished = together.where((e) => e.info.isFinale).toList();
+    final episodes = together.where((e) => e.info.isSeries).toList();
+    final segs = data.segments.where((s) => inScope(s.start, s.metaId)).toList();
+    final seconds = segs.fold(0, (t, s) => t + s.seconds);
+    final finished = episodes.where((e) => e.info.isFinale).toList();
     final players = _couple;
 
+    // ---------------------------------------------------------- Visionnage
+    final sessions = _group(segs.map((s) => (start: s.start, end: s.end)), GameConfig.sessionGap);
+    final evenings = _group(sessions, GameConfig.eveningGap);
+
+    // Record de binge : le plus d'épisodes finis pendant une même soirée.
+    Map<String, dynamic>? binge;
+    const margin = 15 * 60 * 1000;
+    for (final ev in evenings) {
+      final n = episodes.where((e) => e.watchedTogetherAt! >= ev.start && e.watchedTogetherAt! <= ev.end + margin);
+      if (n.isNotEmpty && (binge == null || n.length > (binge['episodes'] as int))) {
+        binge = {'episodes': n.length, 'at': ev.start};
+      }
+    }
+
+    // Semaines d'affilée avec au moins une séance (semaines du lundi au dimanche).
+    DateTime monday(int ms) {
+      final d = _day(ms);
+      return DateTime(d.year, d.month, d.day - (d.weekday - 1));
+    }
+
+    final weeks = {for (final s in sessions) monday(s.start)}.toList()..sort();
+    var record = 0, run = 0;
+    for (var i = 0; i < weeks.length; i++) {
+      final consecutive = i > 0 && weeks[i].difference(weeks[i - 1]).inHours.abs() < 24 * 7 + 2;
+      run = consecutive ? run + 1 : 1;
+      if (run > record) record = run;
+    }
+    // La série en cours compte tant que la dernière séance date de cette
+    // semaine ou de la précédente.
+    final thisWeek = monday(now());
+    final current = weeks.isNotEmpty && thisWeek.difference(weeks.last).inDays <= 7 ? run : 0;
+
+    // Soir préféré et heure moyenne de lancement (moyenne circulaire :
+    // 23 h et 1 h donnent minuit, pas midi).
+    final perDay = List.filled(7, 0);
+    var sx = 0.0, sy = 0.0;
+    for (final s in sessions) {
+      final d = DateTime.fromMillisecondsSinceEpoch(s.start);
+      perDay[d.weekday - 1]++;
+      final angle = (d.hour * 60 + d.minute) / 1440 * 2 * math.pi;
+      sx += math.cos(angle);
+      sy += math.sin(angle);
+    }
+    String? favoriteDay;
+    var favoriteCount = 0;
+    for (var i = 0; i < 7; i++) {
+      if (perDay[i] > favoriteCount) {
+        favoriteCount = perDay[i];
+        favoriteDay = _days[i];
+      }
+    }
+    String? startTime;
+    if (sessions.isNotEmpty) {
+      var minutes = (math.atan2(sy, sx) / (2 * math.pi) * 1440).round();
+      minutes = ((minutes % 1440) + 1440) % 1440;
+      startTime = '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}';
+    }
+
+    // Série la plus vite terminée : jours entre le premier et le dernier épisode.
+    Map<String, dynamic>? fastest;
+    for (final fin in finished) {
+      final first = episodes
+          .where((e) => e.info.metaId == fin.info.metaId)
+          .map((e) => e.watchedTogetherAt!)
+          .reduce(math.min);
+      final days = _day(fin.watchedTogetherAt!).difference(_day(first)).inHours ~/ 24 + 1;
+      if (fastest == null || days < (fastest['days'] as int)) {
+        fastest = {'seriesName': fin.info.seriesName, 'days': days};
+      }
+    }
+
+    // --------------------------------------------------------------- Notes
+    // Seulement les notes révélées (les deux ont voté) : rien de secret ne fuit.
+    final rated = together.where((e) => ratingsRevealed(e) && e.ratings.length >= 2).toList();
+    double avgOf(EpisodeRec e) => _mean(e.ratings.values.map((r) => r.stars))!;
+    int gapOf(EpisodeRec e) {
+      final s = e.ratings.values.map((r) => r.stars);
+      return s.reduce(math.max) - s.reduce(math.min);
+    }
+
+    final compatible = rated.where((e) => gapOf(e) <= GameConfig.compatibleGap).length;
+
+    Map<String, dynamic>? disagreement;
+    Map<String, dynamic>? best;
+    for (final e in rated) {
+      if (disagreement == null || gapOf(e) > (disagreement['gap'] as int)) {
+        disagreement = {
+          'title': e.info.title,
+          'gap': gapOf(e),
+          'ratings': {for (final r in e.ratings.entries) nameOf(r.key): r.value.stars},
+        };
+      }
+      if (best == null || avgOf(e) > (best['average'] as double)) {
+        best = {'title': e.info.title, 'key': e.key, 'average': avgOf(e)};
+      }
+    }
+
+    // Classement des séries et série qui s'est effondrée.
+    final bySeries = <String, List<EpisodeRec>>{};
+    for (final e in rated.where((e) => e.info.isSeries)) {
+      bySeries.putIfAbsent(e.info.metaId, () => []).add(e);
+    }
+    final ranking = [
+      for (final list in bySeries.values)
+        {'seriesName': list.first.info.seriesName, 'average': _mean(list.map(avgOf)), 'episodes': list.length},
+    ]..sort((x, y) => (y['average'] as double).compareTo(x['average'] as double));
+    Map<String, dynamic>? collapse;
+    for (final list in bySeries.values.where((l) => l.length >= GameConfig.collapseMinEpisodes)) {
+      list.sort((x, y) {
+        final s = (x.info.season ?? 0).compareTo(y.info.season ?? 0);
+        if (s != 0) return s;
+        final ep = (x.info.episode ?? 0).compareTo(y.info.episode ?? 0);
+        return ep != 0 ? ep : x.watchedTogetherAt!.compareTo(y.watchedTogetherAt!);
+      });
+      const w = GameConfig.collapseWindow;
+      final first = _mean(list.take(w).map(avgOf))!;
+      final last = _mean(list.skip(list.length - w).map(avgOf))!;
+      if (first - last > 0 && (collapse == null || first - last > (collapse['drop'] as double))) {
+        collapse = {'seriesName': list.first.info.seriesName, 'first': first, 'last': last, 'drop': first - last};
+      }
+    }
+
+    // --------------------------------------------------------------- Paris
+    final betsInScope = data.bets.where((b) => inScope(b.createdAt, b.metaId)).toList();
+    final settledBets = data.bets
+        .where((b) => b.settledAt != null && inScope(b.settledAt!, b.metaId) && b.verdict != Verdict.annule)
+        .toList();
+
+    Map<String, dynamic>? longshot;
+    var maxOdds = 0;
+    for (final b in settledBets) {
+      for (final p in players) {
+        if (_won(b, p) != true) continue;
+        final w = b.wagers[p]!;
+        final odds = oddsTenths(w.yes ? b.probability : 1 - b.probability);
+        if (odds > maxOdds) {
+          maxOdds = odds;
+          longshot = {
+            'text': b.text,
+            'odds': odds / 10,
+            'by': nameOf(p),
+            'gain': payout(w.stake, odds),
+            'seriesName': b.seriesName,
+          };
+        }
+      }
+    }
+
+    // Série la plus imprévisible : le plus faible taux de mises gagnées.
+    Map<String, dynamic>? unpredictable;
+    final betsBySeries = <String, List<Bet>>{};
+    for (final b in settledBets) {
+      betsBySeries.putIfAbsent(b.metaId, () => []).add(b);
+    }
+    for (final list in betsBySeries.values.where((l) => l.length >= GameConfig.unpredictableMinBets)) {
+      final results = [
+        for (final b in list)
+          for (final p in players) ?_won(b, p),
+      ];
+      if (results.isEmpty) continue;
+      final rate = results.where((r) => r).length / results.length;
+      if (unpredictable == null || rate < (unpredictable['winRate'] as double)) {
+        unpredictable = {'seriesName': list.first.seriesName, 'winRate': rate, 'bets': list.length};
+      }
+    }
+
+    // ------------------------------------------------------------ Boutique
+    final vouchers = data.vouchers.where((v) => _inYear(v.createdAt, year) && metaId == null).toList();
+    Map<String, dynamic>? mostBought;
+    final bought = <String, int>{};
+    for (final v in vouchers) {
+      bought[v.title] = (bought[v.title] ?? 0) + 1;
+    }
+    for (final e in bought.entries) {
+      if (mostBought == null || e.value > (mostBought['count'] as int)) {
+        mostBought = {'title': e.key, 'count': e.value};
+      }
+    }
+
+    // --------------------------------------------------------------- Pacte
+    // Fidélité : épisodes des séries sous pacte vus ensemble sans joker ni
+    // trahison, sur tous les épisodes de ces séries vus pendant le pacte.
+    final pactKeys = <String>{}, soloKeys = <String>{};
+    for (final pact in data.pacts.values.where((p) => p.activatedAt != null)) {
+      if (metaId != null && pact.metaId != metaId) continue;
+      final from = pact.activatedAt!, to = pact.endedAt ?? now();
+      for (final e in episodes.where((e) => e.info.metaId == pact.metaId)) {
+        if (e.watchedTogetherAt! >= from && e.watchedTogetherAt! <= to) pactKeys.add(e.key);
+      }
+      for (final ev in data.pactEvents.where((ev) => ev.metaId == pact.metaId && _inYear(ev.at, year))) {
+        soloKeys.add(ev.episodeKey);
+      }
+    }
+    final pactTotal = pactKeys.union(soloKeys).length;
+    final faithful = pactKeys.difference(soloKeys).length;
+
+    // ---------------------------------------------------------- Par joueur
     final perPlayer = <String, Map<String, dynamic>>{};
     for (final p in players) {
       final ratings = together.map((e) => e.ratings[p]?.stars).whereType<int>().toList();
-      final settled = data.bets
-          .where((b) => b.settledAt != null && inScope(b.settledAt!, b.metaId) && _won(b, p) != null)
-          .toList();
+      final settled = settledBets.where((b) => _won(b, p) != null).toList();
       final wins = settled.where((b) => _won(b, p) == true).toList();
       final gains = data.ledger
           .where((e) => e.userId == p && e.reason.startsWith('Pari gagné') && _inYear(e.at, year))
           .where((e) => metaId == null || data.bets.any((b) => 'bet:${b.id}' == e.ref && b.metaId == metaId))
           .fold(0, (t, e) => t + e.amount);
+      final stakes = [for (final b in betsInScope) ?b.wagers[p]?.stake];
+      // Points gagnés / dépensés : chaque pari compte pour son résultat net
+      // (une mise rendue n'est ni un gain ni une dépense).
+      var earned = 0, spent = 0;
+      final perBet = <String, int>{};
+      for (final e in data.ledger.where((e) => e.userId == p && _inYear(e.at, year))) {
+        if (e.reason == 'Solde de départ' || e.reason.startsWith('Fusion des profils')) continue;
+        if (e.ref != null && e.ref!.startsWith('bet:')) {
+          perBet[e.ref!] = (perBet[e.ref!] ?? 0) + e.amount;
+        } else if (e.amount > 0) {
+          earned += e.amount;
+        } else {
+          spent -= e.amount;
+        }
+      }
+      for (final net in perBet.values) {
+        if (net > 0) earned += net;
+        if (net < 0) spent -= net;
+      }
+      final sold = vouchers.where((v) => v.sellerId == p).toList();
+      final delays = [
+        for (final v in sold)
+          if (v.honoredAt != null) v.honoredAt! - v.createdAt,
+      ];
       perPlayer[p] = {
         'name': nameOf(p),
-        'averageRating': ratings.isEmpty ? null : ratings.reduce((x, y) => x + y) / ratings.length,
+        'averageRating': _mean(ratings),
         'ratings': ratings.length,
         'betsSettled': settled.length,
         'betsWon': wins.length,
         'winRate': settled.isEmpty ? null : wins.length / settled.length,
         'betGains': gains,
-        'purchases': data.vouchers.where((v) => v.buyerId == p && _inYear(v.createdAt, year)).length,
-        'vouchersHonored': data.vouchers
-            .where((v) => v.sellerId == p && v.confirmedAt != null && _inYear(v.confirmedAt!, year))
-            .length,
+        'wagers': stakes.length,
+        'averageStake': _mean(stakes),
+        'pointsEarned': earned,
+        'pointsSpent': spent,
+        'purchases': vouchers.where((v) => v.buyerId == p).length,
+        'vouchersHonored': sold.where((v) => v.honoredAt != null).length,
+        'vouchersPending': sold.where((v) => v.status == VoucherStatus.pending).length,
+        'honorDelayHours': delays.isEmpty ? null : _mean(delays)! / 3600000,
         'jokersUsed': data.pactEvents
             .where((e) => e.type == 'joker' && e.userId == p && inScope(e.at, e.metaId))
             .length,
@@ -855,70 +1107,51 @@ class GameEngine {
       };
     }
 
-    // Plus gros désaccord et épisode le mieux noté (notes révélées seulement).
-    Map<String, dynamic>? disagreement;
-    Map<String, dynamic>? best;
-    var maxGap = -1;
-    var bestAvg = -1.0;
-    for (final e in together.where((e) => ratingsRevealed(e) && e.ratings.length >= 2)) {
-      final s = e.ratings.values.map((r) => r.stars).toList();
-      final gap = s.reduce((x, y) => x > y ? x : y) - s.reduce((x, y) => x < y ? x : y);
-      if (gap > maxGap) {
-        maxGap = gap;
-        disagreement = {
-          'title': e.info.title,
-          'gap': gap,
-          'ratings': {for (final r in e.ratings.entries) nameOf(r.key): r.value.stars},
-        };
-      }
-      final avg = s.reduce((x, y) => x + y) / s.length;
-      if (avg > bestAvg) {
-        bestAvg = avg;
-        best = {'title': e.info.title, 'key': e.key, 'average': avg};
-      }
-    }
-
     // Meilleur parieur : meilleur taux de réussite, puis plus gros gains.
     String? bestBettor;
     for (final p in players) {
       final st = perPlayer[p]!;
       if ((st['betsSettled'] as int) == 0) continue;
-      if (bestBettor == null) {
-        bestBettor = p;
-        continue;
-      }
-      final cur = perPlayer[bestBettor]!;
-      final better =
+      final cur = bestBettor == null ? null : perPlayer[bestBettor]!;
+      if (cur == null ||
           (st['winRate'] as double) > (cur['winRate'] as double) ||
-          (st['winRate'] == cur['winRate'] && (st['betGains'] as int) > (cur['betGains'] as int));
-      if (better) bestBettor = p;
-    }
-
-    // Pari le plus improbable gagné (la plus grosse cote).
-    Map<String, dynamic>? longshot;
-    var maxOdds = 0;
-    for (final b in data.bets.where((b) => b.settledAt != null && inScope(b.settledAt!, b.metaId))) {
-      for (final p in players) {
-        if (_won(b, p) != true) continue;
-        final w = b.wagers[p]!;
-        final odds = oddsTenths(w.yes ? b.probability : 1 - b.probability);
-        if (odds > maxOdds) {
-          maxOdds = odds;
-          longshot = {'text': b.text, 'odds': odds / 10, 'by': nameOf(p), 'gain': payout(w.stake, odds)};
-        }
+          (st['winRate'] == cur['winRate'] && (st['betGains'] as int) > (cur['betGains'] as int))) {
+        bestBettor = p;
       }
     }
 
     return {
       'year': year,
+      // Visionnage
       'hoursTogether': seconds / 3600,
-      'episodesTogether': together.length,
+      'episodesTogether': episodes.length,
+      'moviesTogether': together.length - episodes.length,
       'seriesFinished': finished.length,
-      'players': perPlayer,
-      'biggestDisagreement': maxGap >= 0 ? disagreement : null,
+      'sessions': sessions.length,
+      'bingeRecord': binge,
+      'weekStreak': {'current': current, 'record': record},
+      'favoriteDay': favoriteDay == null ? null : {'day': favoriteDay, 'sessions': favoriteCount},
+      'averageStartTime': startTime,
+      'fastestSeries': fastest,
+      // Notes
+      'ratedTogether': rated.length,
+      'compatibility': rated.isEmpty
+          ? null
+          : {'rate': compatible / rated.length, 'agree': compatible, 'total': rated.length},
+      'biggestDisagreement': disagreement,
       'bestEpisode': best,
+      'seriesRanking': ranking,
+      'collapse': collapse,
+      // Paris
+      'betsSettled': settledBets.length,
       'bestBettor': bestBettor == null ? null : nameOf(bestBettor),
       'longshot': longshot,
+      'unpredictable': unpredictable,
+      // Boutique
+      'mostBought': mostBought,
+      // Pacte
+      'fidelity': pactTotal == 0 ? null : {'rate': faithful / pactTotal, 'together': faithful, 'total': pactTotal},
+      'players': perPlayer,
     };
   }
 

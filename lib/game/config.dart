@@ -73,4 +73,20 @@ abstract final class GameConfig {
 
   /// Intervalle de comptage du temps passé ensemble.
   static const togetherTick = Duration(seconds: 15);
+
+  /// Une séance : lecture ensemble, coupée par une pause de plus de 30 min.
+  static const sessionGap = Duration(minutes: 30);
+
+  /// Une soirée : séances espacées de moins de 2 h (record de binge).
+  static const eveningGap = Duration(hours: 2);
+
+  /// Compatibilité : épisodes notés avec au plus 1 point d'écart.
+  static const compatibleGap = 1;
+
+  /// Série qui s'est effondrée : au moins 6 épisodes notés, 3 premiers contre 3 derniers.
+  static const collapseMinEpisodes = 6;
+  static const collapseWindow = 3;
+
+  /// Série la plus imprévisible : au moins 5 paris tranchés.
+  static const unpredictableMinBets = 5;
 }

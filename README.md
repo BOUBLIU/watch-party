@@ -84,7 +84,8 @@ Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui
 - **Paris** : à la fin d'un épisode, chacun **écrit ses paris** sur l'épisode suivant (3 max) et choisit à quel point c'est probable (de « Peu probable » ×6,7 à « Très probable » ×1,2). Mise 5-50 ; les choix restent secrets jusqu'au lancement de l'épisode suivant. L'auteur peut retirer son pari tant qu'il est ouvert. À la fin de l'épisode visé : « Réalisé » ou « Pas réalisé » ; en cas de désaccord, on en discute, on peut changer sa réponse, ou annuler le pari (mises rendues). Aucune IA, aucun coût.
 - **Boutique** : chacun vend des faveurs à l'autre (massage, choisir la prochaine série…). Un achat crée un bon à honorer ; les points vont au vendeur une fois le bon honoré et confirmé. Joker solo : 100 points.
 - **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : strict (impossible de regarder seul sans joker) ou souple (possible, mais l'autre est prévenu et ça coûte 30 points). L'autre reçoit une pop-up avec l'affiche de la série pour accepter ou refuser.
-- **Stats et souvenirs** : heures ensemble, notes, meilleur parieur…, fil de souvenirs, cartes de fin de série, bilan de l'année en décembre. Bouton ♡ pendant la lecture pour marquer un moment préféré.
+- **Stats** : 24 chiffres rangés en 5 sections (Visionnage, Notes, Paris, Boutique, Pacte), « depuis le début » ou « cette année » (ouvert sur l'année en décembre). Une séance regroupe les lectures à moins de 30 min d'écart ; une soirée, les séances à moins de 2 h. Les seuils sont dans `lib/game/config.dart`.
+- **Souvenirs** : cartes des séries terminées, moments préférés (bouton ♡ pendant la lecture) et fil de votre histoire.
 
 Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
 
