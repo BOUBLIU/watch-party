@@ -3,32 +3,22 @@ import 'package:material_ui/material_ui.dart';
 import '../game/config.dart';
 import '../game/engine.dart';
 import '../room_controller.dart';
+import 'components.dart';
 import 'theme.dart';
 
 Future<bool> _act(BuildContext context, Future<Object?> Function() action, {String? done}) async {
   try {
     await action();
-    if (done != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+    if (done != null) notify(done);
     return true;
   } on GameError catch (e) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    notify(e.message);
     return false;
   }
 }
 
-Future<bool> _confirm(BuildContext context, String title, String text, String ok) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(title),
-        content: Text(text),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(ok)),
-        ],
-      ),
-    ) ==
-    true;
+Future<bool> _confirm(BuildContext context, String title, String text, String ok) =>
+    confirm(context, title: title, message: text, confirmLabel: ok);
 
 /// Boutique : faveurs de l'autre, bons, mes offres, joker solo.
 class ShopTab extends StatelessWidget {
@@ -56,7 +46,7 @@ class ShopTab extends StatelessWidget {
       ),
     );
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: contentPadding(context),
       children: [
         // Joker solo (article de l'app).
         Container(
@@ -178,7 +168,11 @@ class ShopTab extends StatelessWidget {
             subtitle: Text(
               '🪙 ${o['price']} · ${o['stock'] == null ? 'illimité' : 'stock ${o['stock']}'}${o['active'] == true ? '' : ' · inactive'}',
             ),
-            trailing: IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _editOffer(context, room, o)),
+            trailing: IconButton(
+              tooltip: 'Modifier « ${o['title']} »',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => _editOffer(context, room, o),
+            ),
           ),
       ],
     );
@@ -213,14 +207,9 @@ class _VoucherTile extends StatelessWidget {
                       child: Text(v['title'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
                     if (v['late'] == true)
-                      Container(
-                        margin: const EdgeInsets.only(left: 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.shade900,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Text('En retard', style: TextStyle(fontSize: 11)),
+                      const Padding(
+                        padding: EdgeInsets.only(left: Space.sm),
+                        child: StatusChip(icon: Icons.schedule, label: 'En retard', color: AppColors.warning),
                       ),
                   ],
                 ),
@@ -314,8 +303,18 @@ Future<void> _editOffer(BuildContext context, RoomController room, Map? offer) a
         actions: [
           if (offer != null)
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: AppColors.redText),
               onPressed: () async {
-                if (await _act(d, () => room.game('offerDelete', {'offerId': offer['id']})) && d.mounted) {
+                final sure = await confirm(
+                  d,
+                  title: 'Supprimer « ${offer['title']} » ?',
+                  message: 'L\'offre disparaît de la boutique. Les bons déjà achetés restent valables.',
+                  confirmLabel: 'Supprimer',
+                  destructive: true,
+                );
+                if (!sure || !d.mounted) return;
+                if (await _act(d, () => room.game('offerDelete', {'offerId': offer['id']}), done: 'Offre supprimée.') &&
+                    d.mounted) {
                   Navigator.pop(d);
                 }
               },

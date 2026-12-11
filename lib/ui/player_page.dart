@@ -12,6 +12,7 @@ import '../room_controller.dart';
 import '../game/engine.dart' show GameError;
 import 'chat_view.dart';
 import 'episode_end_page.dart' show EpisodeEndPage, gameEpisode;
+import 'theme.dart';
 import 'xray_panel.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -313,6 +314,7 @@ class _PlayerPageState extends State<PlayerPage> {
             Row(
               children: [
                 IconButton(
+                  tooltip: 'Quitter le lecteur',
                   icon: const Icon(Icons.arrow_back, color: Colors.white),
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
@@ -356,6 +358,7 @@ class _PlayerPageState extends State<PlayerPage> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   IconButton(
+                    tooltip: 'Reculer de 10 s',
                     iconSize: 40,
                     icon: const Icon(Icons.replay_10, color: Colors.white),
                     onPressed: () => room.seekBy(-10),
@@ -364,6 +367,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   _PlayButton(room: room, size: 64),
                   const SizedBox(width: 32),
                   IconButton(
+                    tooltip: 'Avancer de 10 s',
                     iconSize: 40,
                     icon: const Icon(Icons.forward_10, color: Colors.white),
                     onPressed: () => room.seekBy(10),
@@ -390,10 +394,12 @@ class _PlayerPageState extends State<PlayerPage> {
                 if (!Platform.isAndroid) ...[
                   _PlayButton(room: room, size: 32),
                   IconButton(
+                    tooltip: 'Reculer de 10 s (←)',
                     icon: const Icon(Icons.replay_10, color: Colors.white),
                     onPressed: () => room.seekBy(-10),
                   ),
                   IconButton(
+                    tooltip: 'Avancer de 10 s (→)',
                     icon: const Icon(Icons.forward_10, color: Colors.white),
                     onPressed: () => room.seekBy(10),
                   ),
@@ -416,10 +422,12 @@ class _PlayerPageState extends State<PlayerPage> {
                 if (room.inRoom)
                   for (final e in const ['❤️', '😂', '😮'])
                     IconButton(
+                      tooltip: 'Envoyer $e',
                       onPressed: () => room.sendReaction(e),
                       icon: Text(e, style: const TextStyle(fontSize: 18)),
                     ),
                 IconButton(
+                  tooltip: _fullscreen ? 'Quitter le plein écran (Échap)' : 'Plein écran (F)',
                   icon: Icon(_fullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white),
                   onPressed: () => _setFullscreen(!_fullscreen),
                 ),
@@ -667,6 +675,7 @@ class _PlayButton extends StatelessWidget {
   Widget build(BuildContext context) => StreamBuilder<bool>(
     stream: room.player.stream.playing,
     builder: (_, _) => IconButton(
+      tooltip: room.player.state.playing ? 'Pause (Espace)' : 'Lecture (Espace)',
       iconSize: size,
       icon: Icon(room.player.state.playing ? Icons.pause : Icons.play_arrow, color: Colors.white),
       onPressed: room.togglePlay,
@@ -687,12 +696,19 @@ class _VolumeButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
+            tooltip: v == 0 ? 'Remettre le son' : 'Couper le son',
             icon: Icon(v == 0 ? Icons.volume_off : Icons.volume_up, color: Colors.white),
             onPressed: () => player.setVolume(v == 0 ? 100 : 0),
           ),
           SizedBox(
             width: 100,
-            child: Slider(value: v.clamp(0, 100), max: 100, onChanged: player.setVolume),
+            child: Slider(
+              value: v.clamp(0, 100),
+              max: 100,
+              label: 'Volume',
+              semanticFormatterCallback: (v) => 'Volume ${v.round()} %',
+              onChanged: player.setVolume,
+            ),
           ),
         ],
       );
@@ -715,19 +731,20 @@ class _SyncBadge extends StatelessWidget {
     }
     final d = room.drift.abs();
     final waiting = room.remote.waitingFor;
-    final (color, text) = waiting != null
-        ? (Colors.orange, 'Attente de $waiting…')
+    // Icône différente pour chaque état (pas seulement la couleur).
+    final (icon, color, text) = waiting != null
+        ? (Icons.hourglass_top, AppColors.warning, 'Attente de $waiting…')
         : d < 0.15
-        ? (Colors.green, 'Synchro')
+        ? (Icons.check_circle, AppColors.green, 'Synchro')
         : d < 1.5
-        ? (Colors.orange, 'Rattrapage…')
-        : (Colors.red, 'Décalé');
+        ? (Icons.sync, AppColors.warning, 'Rattrapage…')
+        : (Icons.error_outline, AppColors.redText, 'Décalé');
     return Tooltip(
       message:
           'Écart avec le salon : ${(room.drift * 1000).round()} ms'
           '${room.usingRelay ? '\nLecture via le PC de l\'hôte' : ''}',
       child: Chip(
-        avatar: Icon(Icons.circle, size: 12, color: color),
+        avatar: Icon(icon, size: 16, color: color),
         label: Text('$text · ${room.members.length} 👤${room.usingRelay ? ' · relais' : ''}'),
         visualDensity: VisualDensity.compact,
       ),

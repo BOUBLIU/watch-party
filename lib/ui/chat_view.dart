@@ -104,12 +104,13 @@ class _ChatViewState extends State<ChatView> {
               ),
             ),
             SizedBox(
-              height: 40,
+              height: 48,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   for (final e in emojis)
                     IconButton(
+                      tooltip: 'Envoyer $e',
                       onPressed: () => room.sendReaction(e),
                       icon: Text(e, style: const TextStyle(fontSize: 20)),
                       padding: EdgeInsets.zero,
@@ -129,7 +130,15 @@ class _ChatViewState extends State<ChatView> {
                       textInputAction: TextInputAction.send,
                     ),
                   ),
-                  IconButton(onPressed: _send, icon: const Icon(Icons.send)),
+                  // Désactivé tant qu'il n'y a rien à envoyer.
+                  ListenableBuilder(
+                    listenable: _input,
+                    builder: (context, _) => IconButton(
+                      tooltip: 'Envoyer',
+                      onPressed: _input.text.trim().isEmpty ? null : _send,
+                      icon: const Icon(Icons.send),
+                    ),
+                  ),
                 ],
               ),
             ),

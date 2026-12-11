@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../room_controller.dart';
 import 'detail_page.dart';
+import 'components.dart';
 import 'theme.dart';
 import 'together_page.dart' show formatDate;
 
@@ -115,7 +116,7 @@ class StatsTab extends StatelessWidget {
     final cards = (view['seriesCards'] as List).cast<Map>();
     final december = DateTime.now().month == 12;
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: contentPadding(context),
       children: [
         // Bilan annuel en décembre, façon rétrospective.
         if (december && (year['episodesTogether'] as num) > 0) ...[
@@ -207,7 +208,7 @@ class MemoriesTab extends StatelessWidget {
     final memories = (view['memories'] as List).cast<Map>();
     final moments = (view['moments'] as List).cast<Map>();
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: contentPadding(context),
       children: [
         if (moments.isNotEmpty) ...[
           const Text('Moments préférés', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),

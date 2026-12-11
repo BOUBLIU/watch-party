@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../room_controller.dart';
 import 'episode_end_page.dart';
+import 'components.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -69,7 +70,7 @@ class FriseTab extends StatelessWidget {
       rows.add(_FriseItem(room: room, view: view, episode: e, date: d, last: i == eps.length - 1));
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      padding: contentPadding(context, top: Space.sm),
       children: [
         Center(
           child: ConstrainedBox(
@@ -210,8 +211,12 @@ class _FriseItem extends StatelessWidget {
                                 ),
                               if (e['bigDisagreement'] == true)
                                 const Padding(
-                                  padding: EdgeInsets.only(top: 4),
-                                  child: Text('⚡ Gros désaccord', style: TextStyle(color: Colors.orangeAccent)),
+                                  padding: EdgeInsets.only(top: Space.sm),
+                                  child: StatusChip(
+                                    icon: Icons.bolt,
+                                    label: 'Gros désaccord',
+                                    color: AppColors.warning,
+                                  ),
                                 ),
                               for (final m in moments)
                                 Padding(
@@ -279,7 +284,13 @@ class _RatingLine extends StatelessWidget {
                 Flexible(
                   child: Text(
                     showRate ? '$missing · toucher pour noter' : missing,
-                    style: TextStyle(color: showRate ? Colors.amber : AppColors.textDim, fontSize: 13),
+                    style: TextStyle(
+                      color: showRate ? AppColors.amber : AppColors.textDim,
+                      fontSize: 13,
+                      fontWeight: showRate ? FontWeight.w700 : FontWeight.w400,
+                      decoration: showRate ? TextDecoration.underline : null,
+                      decorationColor: AppColors.amber,
+                    ),
                   ),
                 ),
             ],

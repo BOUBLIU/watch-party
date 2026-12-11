@@ -72,13 +72,15 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
 
 Raccourcis sur PC : `Espace` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
 
+Partout dans l'app : `Tab` / `Maj+Tab` passe d'un élément à l'autre (un anneau blanc montre où l'on est), `Entrée` ou `Espace` ouvre. `Ctrl+Z` annule la dernière action réversible (ajout ou retrait de « Ma liste », retrait de « Reprendre », suppression d'un addon), comme le bouton **Annuler** du message qui s'affiche en bas. Les actions qu'on ne peut pas annuler demandent d'abord une confirmation.
+
 ### Frise, notes, paris, boutique, pacte et souvenirs (onglet « Nous »)
 
 Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui utilise cet appareil ? » et reprend le profil choisi. Si un 3ᵉ profil existe déjà, un bandeau dans « Nous » permet de le rattacher au bon joueur (**Corriger**).
 
 - **Frise** : tout ce que vous avez regardé ensemble jusqu'au bout (épisodes et films), avec l'affiche, la date, la note et le commentaire de chacun, et vos moments préférés.
 - **Note à l'aveugle** : en pause vers la fin d'un épisode ou d'un film vu ensemble (90 %), un bouton **Noter** apparaît à droite au-dessus de la barre de lecture. Chacun note sur 5 (+ commentaire). La note de l'autre reste cachée jusqu'à ce que vous ayez voté tous les deux ; badge « Gros désaccord » à 3 points d'écart.
-- **Points** : 100 au départ, +10 chacun par épisode vu ensemble jusqu'au bout, +5 pour avoir noté. Tout l'historique est dans « Points ».
+- **Points** : 100 au départ, +10 chacun par épisode vu ensemble jusqu'au bout, +5 pour avoir noté. Un appui sur ton solde (🪙 en haut de l'écran) montre les deux soldes et tout l'historique.
 - **Paris** : à la fin d'un épisode, chacun **écrit ses paris** sur l'épisode suivant (3 max) et choisit à quel point c'est probable (de « Peu probable » ×6,7 à « Très probable » ×1,2). Mise 5-50 ; les choix restent secrets jusqu'au lancement de l'épisode suivant. L'auteur peut retirer son pari tant qu'il est ouvert. À la fin de l'épisode visé : « Réalisé » ou « Pas réalisé » ; en cas de désaccord, on en discute, on peut changer sa réponse, ou annuler le pari (mises rendues). Aucune IA, aucun coût.
 - **Boutique** : chacun vend des faveurs à l'autre (massage, choisir la prochaine série…). Un achat crée un bon à honorer ; les points vont au vendeur une fois le bon honoré et confirmé. Joker solo : 100 points.
 - **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : strict (impossible de regarder seul sans joker) ou souple (possible, mais l'autre est prévenu et ça coûte 30 points). L'autre reçoit une pop-up avec l'affiche de la série pour accepter ou refuser.

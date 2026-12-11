@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import 'components.dart';
 import 'theme.dart';
 
 /// Image réseau décodée à la taille affichée (et pas en pleine résolution) :
@@ -59,63 +60,55 @@ class PosterCard extends StatefulWidget {
 }
 
 class _PosterCardState extends State<PosterCard> {
-  bool _hover = false;
-
   @override
   Widget build(BuildContext context) {
     final w = widget.width;
     final h = w * 1.5;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _hover ? 1.06 : 1,
-          duration: const Duration(milliseconds: 160),
-          child: SizedBox(
-            width: w,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: Stack(
-                    children: [
-                      NetImage(
-                        widget.poster,
-                        width: w,
-                        height: h,
-                        placeholder: Container(
-                          color: AppColors.surfaceHigh,
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.all(8),
-                          child: Text(
-                            widget.title,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
+    final progress = widget.progress;
+    return SizedBox(
+      width: w,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Pressable(
+            onTap: widget.onTap,
+            radius: 6,
+            semanticLabel: [widget.title, if (progress != null) 'vu à ${(progress * 100).round()} %'].join(', '),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Stack(
+                children: [
+                  NetImage(
+                    widget.poster,
+                    width: w,
+                    height: h,
+                    placeholder: Container(
+                      color: AppColors.surfaceHigh,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.all(Space.sm),
+                      child: Text(
+                        widget.title,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      if (widget.progress != null)
-                        Positioned(left: 0, right: 0, bottom: 0, child: ProgressStrip(widget.progress!)),
-                    ],
+                    ),
                   ),
-                ),
-                if (widget.subtitle != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    widget.subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppColors.textDim, fontSize: 12),
-                  ),
+                  if (progress != null) Positioned(left: 0, right: 0, bottom: 0, child: ProgressStrip(progress)),
                 ],
-              ],
+              ),
             ),
           ),
-        ),
+          if (widget.subtitle != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              widget.subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -191,8 +184,8 @@ class _MediaRowState extends State<MediaRow> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(pad, 18, pad, 8),
-            child: Text(widget.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+            padding: EdgeInsets.fromLTRB(pad, Space.xl, pad, Space.xs),
+            child: Semantics(header: true, child: Text(widget.title, style: Theme.of(context).textTheme.titleLarge)),
           ),
           SizedBox(
             height: widget.height,
@@ -203,13 +196,26 @@ class _MediaRowState extends State<MediaRow> {
                   child: ListView.separated(
                     controller: _scroll,
                     scrollDirection: Axis.horizontal,
-                    padding: EdgeInsets.symmetric(horizontal: pad, vertical: 8),
+                    padding: EdgeInsets.symmetric(horizontal: pad, vertical: Space.md),
                     itemCount: widget.itemCount,
-                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    separatorBuilder: (_, _) => const SizedBox(width: Space.md),
                     itemBuilder: widget.itemBuilder,
                   ),
                 ),
-                if (_hover) ...[_Arrow(left: true, onTap: () => _page(-1)), _Arrow(left: false, onTap: () => _page(1))],
+                // Flèches au survol (souris) ; au clavier, Tab fait défiler tout seul.
+                AnimatedOpacity(
+                  opacity: _hover ? 1 : 0,
+                  duration: Motion.fast,
+                  child: IgnorePointer(
+                    ignoring: !_hover,
+                    child: Stack(
+                      children: [
+                        _Arrow(left: true, onTap: () => _page(-1)),
+                        _Arrow(left: false, onTap: () => _page(1)),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -233,7 +239,14 @@ class _Arrow extends StatelessWidget {
     width: 44,
     child: Material(
       color: Colors.black54,
-      child: InkWell(onTap: onTap, child: Icon(left ? Icons.chevron_left : Icons.chevron_right, size: 36)),
+      child: Tooltip(
+        message: left ? 'Précédents' : 'Suivants',
+        child: InkWell(
+          canRequestFocus: false,
+          onTap: onTap,
+          child: Icon(left ? Icons.chevron_left : Icons.chevron_right, size: 36),
+        ),
+      ),
     ),
   );
 }
@@ -267,18 +280,15 @@ class CatalogRow extends StatelessWidget {
         if (items == null) {
           return MediaRow(
             title: title,
-            height: w * 1.5 + 16,
+            height: w * 1.5 + 28,
             itemCount: 8,
-            itemBuilder: (_, _) => Container(
-              width: w,
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(6)),
-            ),
+            itemBuilder: (_, _) => Skeleton(width: w, height: w * 1.5),
           );
         }
         if (items.isEmpty) return const SizedBox.shrink();
         return MediaRow(
           title: title,
-          height: w * 1.5 + 16,
+          height: w * 1.5 + 28,
           itemCount: items.length,
           itemBuilder: (_, i) =>
               PosterCard(title: items[i].name, poster: items[i].poster, width: w, onTap: () => onOpen(items[i])),

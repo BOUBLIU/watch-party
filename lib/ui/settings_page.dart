@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 
 import '../services/settings.dart';
 import '../services/source_picker.dart';
+import 'components.dart';
 import 'theme.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -75,20 +76,23 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _section(String title, List<Widget> children) => Padding(
-    padding: const EdgeInsets.only(top: 28),
+    padding: const EdgeInsets.only(top: Space.xxl),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title.toUpperCase(),
-          style: const TextStyle(
-            color: AppColors.textDim,
-            fontSize: 13,
-            letterSpacing: 1.2,
-            fontWeight: FontWeight.w700,
+        Semantics(
+          header: true,
+          child: Text(
+            title.toUpperCase(),
+            style: const TextStyle(
+              color: AppColors.textDim,
+              fontSize: 13,
+              letterSpacing: 1.2,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: Space.sm),
         ...children,
       ],
     ),
@@ -220,11 +224,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           obscureText: true,
                           decoration: InputDecoration(
                             labelText: 'Clé TMDB',
-                            helperText: switch (_tmdbOk) {
-                              true => '✓ Clé valide',
-                              false => null,
-                              null => null,
-                            },
+                            helperText: _tmdbOk == true ? '✓ Clé valide' : null,
+                            helperStyle: const TextStyle(color: AppColors.green),
                             errorText: _tmdbOk == false ? 'Clé refusée par TMDB (ou pas de connexion)' : null,
                           ),
                           onChanged: (v) {
@@ -237,9 +238,16 @@ class _SettingsPageState extends State<SettingsPage> {
                       const SizedBox(width: 8),
                       SizedBox(
                         height: 56,
-                        child: _tmdbChecking
-                            ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator())
-                            : FilledButton(onPressed: _checkTmdb, child: const Text('Vérifier')),
+                        child: FilledButton(
+                          onPressed: _tmdbChecking ? null : _checkTmdb,
+                          child: _tmdbChecking
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2.5, semanticsLabel: 'Vérification'),
+                                )
+                              : const Text('Vérifier'),
+                        ),
                       ),
                     ],
                   ),
@@ -284,8 +292,19 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                         subtitle: Text(_mask(url), maxLines: 1, overflow: TextOverflow.ellipsis),
                         trailing: IconButton(
+                          tooltip: 'Supprimer cet addon',
                           icon: const Icon(Icons.delete_outline),
-                          onPressed: () => setState(() => settings.addons = [...settings.addons]..remove(url)),
+                          onPressed: () {
+                            final before = settings.addons;
+                            setState(() => settings.addons = [...before]..remove(url));
+                            notify(
+                              'Addon supprimé.',
+                              undo: () {
+                                settings.addons = before;
+                                if (mounted) setState(() {});
+                              },
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -308,9 +327,20 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(width: 8),
                     SizedBox(
                       height: 56,
-                      child: _adding
-                          ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator())
-                          : FilledButton(onPressed: _addAddon, child: const Text('Ajouter')),
+                      // Désactivé tant que le champ est vide : pas d'erreur possible.
+                      child: ListenableBuilder(
+                        listenable: _addon,
+                        builder: (context, _) => FilledButton(
+                          onPressed: _adding || _addon.text.trim().isEmpty ? null : _addAddon,
+                          child: _adding
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2.5, semanticsLabel: 'Vérification'),
+                                )
+                              : const Text('Ajouter'),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -350,25 +380,51 @@ class _SettingsPageState extends State<SettingsPage> {
                       label: const Text('Copier le journal'),
                       onPressed: () async {
                         await Clipboard.setData(ClipboardData(text: Diag.read()));
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Journal copié.')));
-                        }
+                        notify('Journal copié : colle-le dans un message.');
                       },
                     ),
-                    TextButton(onPressed: Diag.clear, child: const Text('Effacer')),
+                    TextButton(
+                      onPressed: () async {
+                        final ok = await confirm(
+                          context,
+                          title: 'Effacer le journal ?',
+                          message: 'Le journal aide à comprendre un plantage. Une fois effacé, il ne peut pas être récupéré.',
+                          confirmLabel: 'Effacer',
+                          destructive: true,
+                        );
+                        if (ok) {
+                          Diag.clear();
+                          notify('Journal effacé.');
+                        }
+                      },
+                      child: const Text('Effacer'),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 const Text('Version $appVersion', style: TextStyle(color: AppColors.textDim, fontSize: 12)),
               ]),
               _section('Avancé', [
-                TextField(
-                  controller: _port,
-                  decoration: const InputDecoration(labelText: 'Port du salon', helperText: 'Par défaut 8642'),
-                  keyboardType: TextInputType.number,
-                  onChanged: (v) {
-                    final p = int.tryParse(v);
-                    if (p != null && p > 0 && p < 65536) settings.port = p;
+                // Vérifié pendant la saisie : un port invalide n'est jamais enregistré.
+                ListenableBuilder(
+                  listenable: _port,
+                  builder: (context, _) {
+                    final p = int.tryParse(_port.text);
+                    final valid = p != null && p >= 1024 && p < 65536;
+                    return TextField(
+                      controller: _port,
+                      decoration: InputDecoration(
+                        labelText: 'Port du salon',
+                        helperText: 'Par défaut 8642. Prend effet à la prochaine ouverture du salon.',
+                        errorText: valid ? null : 'Un nombre entre 1024 et 65535.',
+                      ),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (v) {
+                        final p = int.tryParse(v);
+                        if (p != null && p >= 1024 && p < 65536) settings.port = p;
+                      },
+                    );
                   },
                 ),
               ]),
@@ -449,24 +505,17 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _confirmResetTest(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Effacer les données de test ?'),
-        content: const Text(
+    final ok = await confirm(
+      context,
+      title: 'Effacer les données de test ?',
+      message:
           'Points, notes, paris, pactes et souvenirs de test repartent de zéro. Tes vraies données ne bougent pas.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Effacer')),
-        ],
-      ),
+      confirmLabel: 'Effacer',
+      destructive: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     await widget.room.resetTestData();
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Données de test effacées.')));
-    }
+    notify('Données de test effacées.');
   }
 
   /// Masque la partie de l'URL qui contient la clé API.

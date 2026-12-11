@@ -116,6 +116,20 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   ),
                 ],
                 const SizedBox(height: 32),
+                // Ce qui manque est dit, plutôt qu'un bouton grisé sans explication.
+                if (!canFinish)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _name.text.trim().isEmpty
+                          ? 'Écris ton prénom pour continuer.'
+                          : _role == null
+                          ? 'Choisis ce que fait cet appareil.'
+                          : 'Colle l\'invitation reçue pour continuer.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+                    ),
+                  ),
                 FilledButton(onPressed: canFinish ? _finish : null, child: const Text('C\'est parti')),
                 TextButton(
                   onPressed: () {
@@ -150,33 +164,40 @@ class _RoleCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(10),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: selected ? Colors.white : Colors.transparent, width: 2),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 34),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(color: AppColors.textDim, fontSize: 13)),
-              ],
+  Widget build(BuildContext context) => Semantics(
+    selected: selected,
+    button: true,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: selected ? Colors.white : Colors.transparent, width: 2),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 34),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(subtitle, style: const TextStyle(color: AppColors.textDim, fontSize: 13)),
+                ],
+              ),
             ),
-          ),
-          if (selected) const Icon(Icons.check_circle),
-        ],
+            if (selected)
+              const Icon(Icons.check_circle)
+            else
+              const Icon(Icons.radio_button_unchecked, color: AppColors.textDim),
+          ],
+        ),
       ),
     ),
   );

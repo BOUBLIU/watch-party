@@ -207,8 +207,18 @@ class Library extends ChangeNotifier {
     notifyListeners();
   }
 
-  void remove(String metaId) {
-    if (_entries.remove(metaId) == null) return;
+  /// Retire de « Reprendre » ; renvoie l'entrée pour pouvoir l'annuler.
+  WatchEntry? remove(String metaId) {
+    final removed = _entries.remove(metaId);
+    if (removed == null) return null;
+    _save();
+    notifyListeners();
+    return removed;
+  }
+
+  /// Annule [remove].
+  void restore(WatchEntry entry) {
+    _entries[entry.metaId] = entry;
     _save();
     notifyListeners();
   }

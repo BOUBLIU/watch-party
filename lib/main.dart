@@ -8,6 +8,7 @@ import 'room_controller.dart';
 import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
+import 'ui/components.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/shell.dart';
 import 'ui/test_banner.dart';
@@ -30,6 +31,7 @@ Future<void> main() async {
     // Moins d'images gardées en mémoire sur téléphone : la vidéo en a besoin.
     PaintingBinding.instance.imageCache.maximumSizeBytes = 48 << 20;
   }
+  InputMode.init();
   final (settings, library) = await (Settings.load(), Library.load()).wait;
   runApp(WatchPartyApp(room: RoomController(settings, library)));
 }
@@ -60,7 +62,9 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       theme: buildTheme(),
-      builder: (context, child) => TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => UndoShortcut(
+        child: TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
+      ),
       home: _onboarded
           ? Shell(room: widget.room)
           : OnboardingPage(room: widget.room, onDone: () => setState(() => _onboarded = true)),

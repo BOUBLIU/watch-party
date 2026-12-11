@@ -7,6 +7,7 @@ import '../services/source_picker.dart';
 import 'pact_ui.dart';
 import 'settings_page.dart';
 import 'shell.dart';
+import 'components.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'xray_panel.dart';
@@ -202,7 +203,6 @@ class _DetailPageState extends State<DetailPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
       builder: (sheet) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.7,
@@ -213,20 +213,31 @@ class _DetailPageState extends State<DetailPage> {
               return const Center(child: CircularProgressIndicator());
             }
             final list = snap.data ?? const [];
-            if (list.isEmpty) return const Center(child: Text('Aucune source trouvée.'));
+            if (list.isEmpty) {
+              return const EmptyState(
+                icon: Icons.search_off,
+                title: 'Aucune source trouvée',
+                message: 'Ton addon ne propose rien pour cette vidéo pour l\'instant. Réessaie plus tard.',
+              );
+            }
             return ListView.builder(
               controller: scroll,
               itemCount: list.length + 1,
               itemBuilder: (context, i) {
                 if (i == 0) {
                   return const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                    child: Text('Choisir la source', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                    padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, 0),
+                    child: SectionTitle(
+                      'Choisir la source',
+                      subtitle: 'La première (★) est celle que l\'app choisirait toute seule.',
+                    ),
                   );
                 }
                 final s = list[i - 1];
                 return ListTile(
-                  leading: i == 1 ? const Icon(Icons.star, color: Colors.amber) : const Icon(Icons.play_circle_outline),
+                  leading: i == 1
+                      ? const Icon(Icons.star, color: AppColors.amber, semanticLabel: 'Recommandée')
+                      : const Icon(Icons.play_circle_outline),
                   title: Text(SourcePicker.badge(s).isEmpty ? s.name.replaceAll('\n', ' ') : SourcePicker.badge(s)),
                   subtitle: Text(s.description, maxLines: 2, overflow: TextOverflow.ellipsis),
                   onTap: () {
@@ -278,7 +289,8 @@ class _DetailPageState extends State<DetailPage> {
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         leading: IconButton.filledTonal(
-          style: IconButton.styleFrom(backgroundColor: Colors.black45),
+          tooltip: 'Retour',
+          style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
@@ -374,11 +386,29 @@ class _DetailPageState extends State<DetailPage> {
                 ),
               _ActionIcon(
                 icon: library.inMyList(meta.id) ? Icons.check : Icons.add,
-                label: 'Ma liste',
-                onTap: () => library.toggleMyList(meta),
+                label: library.inMyList(meta.id) ? 'Dans ma liste' : 'Ma liste',
+                tooltip: library.inMyList(meta.id) ? 'Retirer de Ma liste' : 'Ajouter à Ma liste',
+                onTap: () {
+                  final added = !library.inMyList(meta.id);
+                  library.toggleMyList(meta);
+                  notify(
+                    added ? '« ${meta.name} » ajouté à Ma liste.' : '« ${meta.name} » retiré de Ma liste.',
+                    undo: () => library.toggleMyList(meta),
+                  );
+                },
               ),
-              _ActionIcon(icon: Icons.people_alt_outlined, label: 'X-Ray', onTap: () => showXRay(context, room, meta)),
-              _ActionIcon(icon: Icons.tune, label: 'Sources', onTap: () => _chooseSource(meta, target)),
+              _ActionIcon(
+                icon: Icons.people_alt_outlined,
+                label: 'X-Ray',
+                tooltip: 'Qui joue dedans',
+                onTap: () => showXRay(context, room, meta),
+              ),
+              _ActionIcon(
+                icon: Icons.tune,
+                label: 'Sources',
+                tooltip: 'Choisir la source à la main',
+                onTap: () => _chooseSource(meta, target),
+              ),
               if (meta.type == 'series')
                 ValueListenableBuilder<Map<String, dynamic>?>(
                   valueListenable: room.gameView,
@@ -392,6 +422,7 @@ class _DetailPageState extends State<DetailPage> {
                     return _ActionIcon(
                       icon: pact?['status'] == 'active' ? Icons.handshake : Icons.handshake_outlined,
                       label: label,
+                      tooltip: 'Pacte « ensemble » : ne pas regarder cette série seul·e',
                       onTap: () =>
                           showPactSheet(context, room, metaId: meta.id, seriesName: meta.name, poster: meta.poster),
                     );
@@ -416,8 +447,12 @@ class _DetailPageState extends State<DetailPage> {
           ),
         ],
         if (meta.description != null) ...[
-          const SizedBox(height: 18),
-          Text(meta.description!, style: const TextStyle(fontSize: 16, height: 1.4)),
+          const SizedBox(height: Space.lg),
+          // Ligne de 60 à 75 caractères : plus facile à lire.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: readableWidth),
+            child: Text(meta.description!, style: Theme.of(context).textTheme.bodyLarge),
+          ),
         ],
       ],
     );
@@ -514,23 +549,38 @@ class _Backdrop extends StatelessWidget {
 }
 
 class _ActionIcon extends StatelessWidget {
-  const _ActionIcon({required this.icon, required this.label, required this.onTap});
+  const _ActionIcon({required this.icon, required this.label, required this.onTap, this.tooltip});
   final IconData icon;
   final String label;
+  final String? tooltip;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    borderRadius: BorderRadius.circular(8),
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: Column(
-        children: [
-          Icon(icon, size: 28),
-          const SizedBox(height: 4),
-          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textDim)),
-        ],
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip ?? label,
+    child: Pressable(
+      zoom: false,
+      onTap: onTap,
+      semanticLabel: tooltip ?? label,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 96, minHeight: 64),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedSwitcher(
+                duration: Motion.fast,
+                child: Icon(icon, key: ValueKey(icon), size: 28),
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textDim, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
       ),
     ),
   );
@@ -547,11 +597,14 @@ class _EpisodeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 600;
     final thumbW = compact ? 130.0 : 180.0;
-    return InkWell(
+    final title = ep.title ?? 'Épisode ${ep.episode}';
+    final watched = progress != null && progress! >= Library.finishedAt;
+    return Pressable(
+      zoom: false,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
+      semanticLabel: 'Épisode ${ep.episode}, $title${watched ? ', vu' : ''}',
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(vertical: Space.md, horizontal: Space.xs),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -574,7 +627,7 @@ class _EpisodeTile extends StatelessWidget {
                     NetImage(ep.thumbnail, width: thumbW),
                     Center(
                       child: loading
-                          ? const CircularProgressIndicator()
+                          ? const CircularProgressIndicator(semanticsLabel: 'Recherche de la source')
                           : Container(
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
@@ -596,18 +649,23 @@ class _EpisodeTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    compact
-                        ? '${ep.episode}. ${ep.title ?? 'Épisode ${ep.episode}'}'
-                        : (ep.title ?? 'Épisode ${ep.episode}'),
+                    compact ? '${ep.episode}. $title' : title,
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
+                  if (watched) ...[
+                    const SizedBox(height: Space.xs),
+                    const StatusChip(icon: Icons.check, label: 'Vu', color: AppColors.green),
+                  ],
                   if (ep.overview != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      ep.overview!,
-                      maxLines: compact ? 2 : 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.35),
+                    const SizedBox(height: Space.xs),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: readableWidth),
+                      child: Text(
+                        ep.overview!,
+                        maxLines: compact ? 2 : 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.textDim, fontSize: 13.5, height: 1.45),
+                      ),
                     ),
                   ],
                 ],

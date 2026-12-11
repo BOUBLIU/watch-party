@@ -4,6 +4,7 @@ import '../game/config.dart';
 import '../game/engine.dart';
 import '../room_controller.dart';
 import 'bets_widgets.dart';
+import 'components.dart';
 import 'theme.dart';
 
 /// Écran de fin d'épisode ou de film (ouvert avec le bouton « Noter ») :
@@ -119,7 +120,7 @@ class _RatingCardState extends State<RatingCard> {
         if (_comment.text.trim().isNotEmpty) 'comment': _comment.text.trim(),
       });
     } on GameError catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      notify(e.message);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -142,11 +143,7 @@ class _RatingCardState extends State<RatingCard> {
               const Text('Ta note', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const Spacer(),
               if (ep['bigDisagreement'] == true)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(color: Colors.orange.shade800, borderRadius: BorderRadius.circular(20)),
-                  child: const Text('⚡ Gros désaccord', style: TextStyle(fontWeight: FontWeight.w700)),
-                ),
+                const StatusChip(icon: Icons.bolt, label: 'Gros désaccord', color: AppColors.warning),
             ],
           ),
           const SizedBox(height: 12),
@@ -237,24 +234,72 @@ class _RatingLine extends StatelessWidget {
   );
 }
 
-class Stars extends StatelessWidget {
+/// Note en étoiles. Modifiable : chaque étoile est un bouton (souris, doigt
+/// ou clavier), avec aperçu au survol. Lecture seule : « 4 sur 5 » pour les
+/// lecteurs d'écran.
+class Stars extends StatefulWidget {
   const Stars({super.key, required this.value, this.onChanged, this.size = 40});
   final int value;
   final ValueChanged<int>? onChanged;
   final double size;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      for (var i = 1; i <= GameConfig.ratingMax; i++)
-        GestureDetector(
-          onTap: onChanged == null ? null : () => onChanged!(i),
-          child: Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Icon(i <= value ? Icons.star_rounded : Icons.star_outline_rounded, size: size, color: Colors.amber),
+  State<Stars> createState() => _StarsState();
+}
+
+class _StarsState extends State<Stars> {
+  int? _hover;
+
+  @override
+  Widget build(BuildContext context) {
+    const max = GameConfig.ratingMax;
+    final shown = _hover ?? widget.value;
+    Widget star(int i) => AnimatedScale(
+      scale: _hover != null && i <= _hover! ? 1.12 : 1,
+      duration: Motion.fast,
+      child: Icon(
+        i <= shown ? Icons.star_rounded : Icons.star_outline_rounded,
+        size: widget.size,
+        color: AppColors.amber,
+      ),
+    );
+    if (widget.onChanged == null) {
+      return Semantics(
+        label: 'Note : ${widget.value} sur $max',
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 1; i <= max; i++) Padding(padding: const EdgeInsets.only(right: 2), child: star(i)),
+            ],
           ),
         ),
-    ],
-  );
+      );
+    }
+    return MouseRegion(
+      onExit: (_) => setState(() => _hover = null),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 1; i <= max; i++)
+            MouseRegion(
+              onEnter: (_) => setState(() => _hover = i),
+              child: IconButton(
+                tooltip: '$i étoile${i > 1 ? 's' : ''} sur $max',
+                isSelected: i <= widget.value,
+                padding: const EdgeInsets.all(2),
+                onPressed: () => widget.onChanged!(i),
+                icon: star(i),
+              ),
+            ),
+          const SizedBox(width: Space.sm),
+          // La note choisie est aussi écrite (pas seulement le nombre d'étoiles colorées).
+          Text(
+            widget.value == 0 ? 'Pas de note' : '${widget.value}/$max',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(color: AppColors.textDim),
+          ),
+        ],
+      ),
+    );
+  }
 }

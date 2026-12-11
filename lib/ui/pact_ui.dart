@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../game/config.dart';
 import '../game/engine.dart';
 import '../room_controller.dart';
+import 'components.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -106,12 +107,12 @@ class _PactGateState extends State<_PactGate> {
               const SizedBox(height: 12),
               const Text(
                 'Connecte-toi au salon (le PC de l\'hôte doit être allumé) pour utiliser un joker ou regarder quand même.',
-                style: TextStyle(color: Colors.orangeAccent),
+                style: TextStyle(color: AppColors.warning),
               ),
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+              Text('⚠ ${_error!}', style: const TextStyle(color: AppColors.redText)),
             ],
             const SizedBox(height: 16),
             if (_busy) const Center(child: CircularProgressIndicator()),
@@ -252,7 +253,7 @@ class _PactInviteDialogState extends State<PactInviteDialog> {
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 10),
-                      Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+                      Text('⚠ ${_error!}', style: const TextStyle(color: AppColors.redText)),
                     ],
                   ],
                 ),
@@ -299,7 +300,7 @@ Future<void> showPactSheet(
           try {
             await room.game(action, {'metaId': metaId, ...extra});
           } on GameError catch (e) {
-            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+            notify(e.message);
           }
         }
 

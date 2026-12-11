@@ -70,6 +70,17 @@ void main() {
       expect(lib.continueWatching.map((e) => e.metaId), ['a']);
     });
 
+    test('« Retirer de Reprendre » peut être annulé', () async {
+      final lib = await Library.load();
+      lib.record(movie(), 1800, 7200);
+      final removed = lib.remove('tt1');
+      expect(lib.continueWatching, isEmpty);
+      lib.restore(removed!);
+      expect(lib.entryFor('tt1')!.position, 1800);
+      expect((await Library.load()).entryFor('tt1'), isNotNull);
+      expect(lib.remove('inconnu'), isNull);
+    });
+
     test('Ma liste', () async {
       final lib = await Library.load();
       final item = MetaItem(id: 'tt5', type: 'movie', name: 'X', poster: 'p');

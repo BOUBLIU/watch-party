@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../room_controller.dart';
 import 'home_view.dart';
+import 'components.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -26,8 +27,8 @@ class PosterGrid extends StatelessWidget {
         gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
           maxCrossAxisExtent: w + 10,
           childAspectRatio: 1 / 1.5,
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 14,
+          crossAxisSpacing: Space.md,
+          mainAxisSpacing: Space.lg,
         ),
         delegate: SliverChildBuilderDelegate(
           (context, i) => LayoutBuilder(
@@ -90,11 +91,14 @@ class _BrowseViewState extends State<BrowseView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  widget.type == 'movie' ? 'Films' : 'Séries',
-                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    widget.type == 'movie' ? 'Films' : 'Séries',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.lg),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -122,18 +126,23 @@ class _BrowseViewState extends State<BrowseView> {
         FutureBuilder<List<MetaItem>>(
           future: _items,
           builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const SliverFillRemaining(child: Center(child: CircularProgressIndicator()));
-            }
+            if (snap.connectionState != ConnectionState.done) return const _SkeletonGrid();
             if (snap.hasError) {
               return SliverFillRemaining(
-                child: _Message(
-                  'Catalogue indisponible. Vérifie ta connexion.',
-                  action: TextButton(onPressed: () => setState(() => _items = _load()), child: const Text('Réessayer')),
+                hasScrollBody: false,
+                child: ErrorState(
+                  message: 'Le catalogue ne répond pas. Vérifie ta connexion internet.',
+                  onRetry: () => setState(() => _items = _load()),
                 ),
               );
             }
-            return PosterGrid(items: snap.data!, onOpen: widget.onOpen, topPadding: 8);
+            if (snap.data!.isEmpty) {
+              return const SliverFillRemaining(
+                hasScrollBody: false,
+                child: EmptyState(icon: Icons.movie_filter_outlined, message: 'Rien dans ce genre pour l\'instant.'),
+              );
+            }
+            return PosterGrid(items: snap.data!, onOpen: widget.onOpen, topPadding: Space.sm);
           },
         ),
       ],
@@ -158,14 +167,21 @@ class MyListView extends StatelessWidget {
           slivers: [
             SliverPadding(
               padding: EdgeInsets.fromLTRB(pad, _topBarSpace(context), pad, 12),
-              sliver: const SliverToBoxAdapter(
-                child: Text('Ma liste', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+              sliver: SliverToBoxAdapter(
+                child: Semantics(
+                  header: true,
+                  child: Text('Ma liste', style: Theme.of(context).textTheme.headlineMedium),
+                ),
               ),
             ),
             if (items.isEmpty)
               const SliverFillRemaining(
                 hasScrollBody: false,
-                child: _Message('Ajoute des films et des séries avec le bouton « + Ma liste » sur leur fiche.'),
+                child: EmptyState(
+                  icon: Icons.bookmark_border,
+                  title: 'Ta liste est vide',
+                  message: 'Sur la fiche d\'un film ou d\'une série, appuie sur « + Ma liste » pour le garder ici.',
+                ),
               )
             else
               PosterGrid(items: items, onOpen: onOpen),
@@ -231,27 +247,60 @@ class _SearchViewState extends State<SearchView> {
         SliverPadding(
           padding: EdgeInsets.fromLTRB(pad, _topBarSpace(context), pad, 12),
           sliver: SliverToBoxAdapter(
-            child: TextField(
-              controller: _controller,
-              autofocus: true,
-              onChanged: _onChanged,
-              style: const TextStyle(fontSize: 18),
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Titres, séries, films…'),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: readableWidth),
+              child: TextField(
+                controller: _controller,
+                autofocus: true,
+                onChanged: _onChanged,
+                textInputAction: TextInputAction.search,
+                style: const TextStyle(fontSize: 18),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText: 'Titres, séries, films…',
+                  // Effacer la recherche d'un clic.
+                  suffixIcon: ListenableBuilder(
+                    listenable: _controller,
+                    builder: (context, _) => _controller.text.isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            tooltip: 'Effacer',
+                            icon: const Icon(Icons.close),
+                            onPressed: () {
+                              _controller.clear();
+                              _onChanged('');
+                            },
+                          ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
         if (_results == null)
-          const SliverFillRemaining(hasScrollBody: false, child: _Message('Tape le nom d\'un film ou d\'une série.'))
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: EmptyState(
+              icon: Icons.search,
+              message: 'Tape au moins 2 lettres du nom d\'un film ou d\'une série.',
+            ),
+          )
         else
           FutureBuilder<List<MetaItem>>(
             future: _results,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) {
-                return const SliverFillRemaining(child: Center(child: CircularProgressIndicator()));
-              }
+              if (snap.connectionState != ConnectionState.done) return const _SkeletonGrid();
               final items = snap.data ?? const [];
               if (items.isEmpty) {
-                return const SliverFillRemaining(hasScrollBody: false, child: _Message('Aucun résultat.'));
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: EmptyState(
+                    icon: Icons.search_off,
+                    title: 'Aucun résultat',
+                    message:
+                        'Rien pour « ${_controller.text.trim()} ». Vérifie l\'orthographe ou essaie le titre original.',
+                  ),
+                );
               }
               return PosterGrid(items: items, onOpen: widget.onOpen);
             },
@@ -261,26 +310,25 @@ class _SearchViewState extends State<SearchView> {
   }
 }
 
-class _Message extends StatelessWidget {
-  const _Message(this.text, {this.action});
-  final String text;
-  final Widget? action;
+/// Grille d'emplacements pendant le chargement.
+class _SkeletonGrid extends StatelessWidget {
+  const _SkeletonGrid();
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textDim, fontSize: 16),
-          ),
-          ?action,
-        ],
+  Widget build(BuildContext context) {
+    final w = posterWidth(context);
+    final pad = edgePadding(context);
+    return SliverPadding(
+      padding: EdgeInsets.fromLTRB(pad, Space.sm, pad, Space.xxl),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: w + 10,
+          childAspectRatio: 1 / 1.5,
+          crossAxisSpacing: Space.md,
+          mainAxisSpacing: Space.lg,
+        ),
+        delegate: SliverChildBuilderDelegate((_, _) => const Skeleton(), childCount: 18),
       ),
-    ),
-  );
+    );
+  }
 }

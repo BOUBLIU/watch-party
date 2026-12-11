@@ -86,7 +86,7 @@ class TailscaleStatus extends StatelessWidget {
         final (icon, color) = switch (s) {
           TailscaleState.connected => (Icons.check_circle, AppColors.green),
           TailscaleState.starting || TailscaleState.unknown => (Icons.sync, AppColors.textDim),
-          _ => (Icons.warning_amber, Colors.orangeAccent),
+          _ => (Icons.warning_amber, AppColors.warning),
         };
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -213,7 +213,7 @@ class _LobbyState extends State<_Lobby> {
                     decoration: BoxDecoration(color: const Color(0xFF3A1212), borderRadius: BorderRadius.circular(8)),
                     child: Row(
                       children: [
-                        const Icon(Icons.error_outline, color: Colors.redAccent),
+                        const Icon(Icons.error_outline, color: AppColors.redText),
                         const SizedBox(width: 12),
                         Expanded(child: Text(room.error!)),
                       ],
@@ -382,7 +382,7 @@ class _InRoom extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(m.name),
-                  if (m.buffering) const Text('chargement…', style: TextStyle(fontSize: 11, color: AppColors.textDim)),
+                  if (m.buffering) const Text('chargement…', style: TextStyle(fontSize: 12, color: AppColors.textDim)),
                 ],
               ),
           ],
@@ -492,7 +492,7 @@ class _Invite extends StatelessWidget {
               if (tailscale.isEmpty) {
                 return const Text(
                   '⚠ Tailscale n\'est pas détecté sur ce PC : sans lui, personne ne pourra te rejoindre à distance.',
-                  style: TextStyle(color: Colors.orangeAccent),
+                  style: TextStyle(color: AppColors.warning),
                 );
               }
               return Text(

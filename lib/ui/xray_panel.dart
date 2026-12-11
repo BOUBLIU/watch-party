@@ -66,7 +66,7 @@ class _XRayPanelState extends State<XRayPanel> {
                 children: [
                   const Text(
                     'X-RAY',
-                    style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w900, letterSpacing: 2),
+                    style: TextStyle(color: AppColors.redText, fontWeight: FontWeight.w900, letterSpacing: 2),
                   ),
                   const Spacer(),
                   IconButton(tooltip: 'Fermer', icon: const Icon(Icons.close, size: 20), onPressed: widget.onClose),
@@ -268,7 +268,11 @@ Future<void> showActor(BuildContext context, RoomController room, CastMember act
                         ],
                       ),
                     ),
-                    IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(dialog)),
+                    IconButton(
+                      tooltip: 'Fermer',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(dialog),
+                    ),
                   ],
                 ),
                 if (p.bio != null) ...[const SizedBox(height: 16), Text(p.bio!, style: const TextStyle(height: 1.4))],

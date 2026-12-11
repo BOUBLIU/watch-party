@@ -4,6 +4,7 @@ import '../game/config.dart';
 import '../game/engine.dart';
 import '../room_controller.dart';
 import 'episode_end_page.dart' show playerName;
+import 'components.dart';
 import 'theme.dart';
 
 String _odds(Object? v) => '×${((v as num?) ?? 1).toStringAsFixed(1).replaceAll('.', ',')}';
@@ -22,7 +23,7 @@ Future<void> _act(BuildContext context, Future<Object?> Function() action) async
   try {
     await action();
   } on GameError catch (e) {
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    notify(e.message);
   }
 }
 
@@ -68,7 +69,7 @@ class _BetCardState extends State<BetCard> {
                       : bet['authorName'] == null
                       ? 'PARI'
                       : 'PARI DE ${(bet['authorName'] as String).toUpperCase()}',
-                  style: const TextStyle(fontSize: 11, letterSpacing: 1, color: AppColors.textDim),
+                  style: const TextStyle(fontSize: 12, letterSpacing: 0.8, color: AppColors.textDim),
                 ),
               ),
               const SizedBox(width: 8),
@@ -302,7 +303,7 @@ class _BetCardState extends State<BetCard> {
   List<Widget> _verdict(String verdict) {
     final (label, color) = switch (verdict) {
       'realise' => ('Réalisé', AppColors.green),
-      'pas_realise' => ('Pas réalisé', Colors.redAccent),
+      'pas_realise' => ('Pas réalisé', AppColors.redText),
       _ => ('Annulé : mises rendues', AppColors.textDim),
     };
     final gain = (bet['gain'] as num?)?.toInt() ?? 0;
@@ -413,8 +414,9 @@ class _ProposeBetFormState extends State<ProposeBetForm> {
       await widget.room.game('proposeBet', {'key': widget.episodeKey, 'text': _text.text, 'probability': _p});
       _text.clear();
       _p = null;
+      notify('Pari proposé : ton/ta partenaire peut miser dessus.');
     } on GameError catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      notify(e.message);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -422,7 +424,14 @@ class _ProposeBetFormState extends State<ProposeBetForm> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = _text.text.trim().length >= GameConfig.betMinLength && _p != null && !_sending;
+    final length = _text.text.trim().length;
+    final ready = length >= GameConfig.betMinLength && _p != null && !_sending;
+    // Ce qui manque, dit clairement (plutôt qu'un bouton grisé sans explication).
+    final missing = length < GameConfig.betMinLength
+        ? (length == 0 ? 'Écris ton pari' : 'Encore ${GameConfig.betMinLength - length} caractère(s) au moins')
+        : _p == null
+        ? 'Choisis à quel point c\'est probable'
+        : null;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -433,21 +442,22 @@ class _ProposeBetFormState extends State<ProposeBetForm> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text('✍️ Proposer un pari', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
+          const SizedBox(height: Space.xs),
           Text(
             'Ce qui va se passer dans l\'épisode suivant. Vous pourrez miser dessus tous les deux. '
-            '(Encore ${widget.left})',
-            style: const TextStyle(color: AppColors.textDim, fontSize: 13),
+            '(${widget.left} pari${widget.left > 1 ? 's' : ''} restant${widget.left > 1 ? 's' : ''})',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: Space.md),
           TextField(
             controller: _text,
             maxLength: GameConfig.betMaxLength,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(hintText: 'Ex. : « Ils vont enfin s\'embrasser »'),
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Ton pari', hintText: 'Ex. : « Ils vont enfin s\'embrasser »'),
           ),
-          const Text('À quel point c\'est probable ?', style: TextStyle(fontSize: 13)),
-          const SizedBox(height: 6),
+          const Text('À quel point c\'est probable ?', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: Space.sm),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -460,14 +470,25 @@ class _ProposeBetFormState extends State<ProposeBetForm> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: ready ? _send : null,
-              icon: const Icon(Icons.add),
-              label: const Text('Proposer'),
-            ),
+          const SizedBox(height: Space.md),
+          Row(
+            children: [
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: Motion.fast,
+                  layoutBuilder: (current, previous) =>
+                      Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+                  child: Text(missing ?? '', key: ValueKey(missing), style: Theme.of(context).textTheme.bodySmall),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: ready ? _send : null,
+                icon: _sending
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.5))
+                    : const Icon(Icons.add),
+                label: const Text('Proposer'),
+              ),
+            ],
           ),
         ],
       ),
@@ -495,8 +516,8 @@ class BetsTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 8),
-                child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                padding: const EdgeInsets.only(top: Space.lg),
+                child: SectionTitle('$title (${list.length})'),
               ),
               for (final b in list) BetCard(key: ValueKey(b['id']), room: room, bet: b, view: view),
             ],
@@ -507,29 +528,22 @@ class BetsTab extends StatelessWidget {
         .where((e) => e['canPropose'] == true && ((e['proposalsLeft'] as num?) ?? 0) > 0)
         .firstOrNull;
     if (bets.isEmpty && open == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32),
-          child: Text(
+      return const EmptyState(
+        icon: Icons.casino_outlined,
+        title: 'Pas encore de pari',
+        message:
             'À la fin d\'un épisode vu ensemble, écrivez vos paris sur le suivant '
             '(bouton « Noter » en pause, ou ici).',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.textDim, fontSize: 16),
-          ),
-        ),
       );
     }
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: contentPadding(context, top: 0),
       children: [
         section('À trancher', toSettle),
         if (open != null) ...[
           Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 8),
-            child: Text(
-              'Écrire un pari · ${open['seriesName']} ${open['nextLabel'] ?? ''}',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
+            padding: const EdgeInsets.only(top: Space.lg),
+            child: SectionTitle('Écrire un pari · ${open['seriesName']} ${open['nextLabel'] ?? ''}'),
           ),
           ProposeBetForm(room: room, episodeKey: open['key'] as String, left: (open['proposalsLeft'] as num).toInt()),
         ],

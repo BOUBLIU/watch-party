@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../room_controller.dart';
 import '../services/library.dart';
+import 'components.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -50,7 +51,7 @@ class _HomeViewState extends State<HomeView> {
   Widget build(BuildContext context) {
     final library = widget.room.library;
     return ListView(
-      padding: EdgeInsets.only(bottom: 32),
+      padding: const EdgeInsets.only(bottom: Space.xxxl),
       children: [
         FutureBuilder<MetaItem?>(
           future: _hero,
@@ -65,7 +66,7 @@ class _HomeViewState extends State<HomeView> {
               if (library.myList.isNotEmpty)
                 MediaRow(
                   title: 'Ma liste',
-                  height: posterWidth(context) * 1.5 + 16,
+                  height: posterWidth(context) * 1.5 + 28,
                   itemCount: library.myList.length,
                   itemBuilder: (_, i) {
                     final m = library.myList[i];
@@ -151,7 +152,7 @@ class _Hero extends StatelessWidget {
                   const SizedBox(height: 12),
                   Text(
                     [if (item.releaseInfo != null) item.releaseInfo!, ...item.genres.take(3)].join('  •  '),
-                    style: const TextStyle(color: Colors.white70),
+                    style: const TextStyle(color: Color(0xE6FFFFFF), fontWeight: FontWeight.w500),
                   ),
                   if (wide && item.description != null) ...[
                     const SizedBox(height: 12),
@@ -161,7 +162,7 @@ class _Hero extends StatelessWidget {
                         item.description!,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 16, height: 1.35),
+                        style: const TextStyle(fontSize: 16, height: 1.5),
                       ),
                     ),
                   ],
@@ -203,25 +204,29 @@ class _ContinueRow extends StatelessWidget {
     final entries = library.continueWatching;
     if (entries.isEmpty) return const SizedBox.shrink();
     final w = MediaQuery.sizeOf(context).width >= 900 ? 300.0 : 220.0;
+    final text = Theme.of(context).textTheme;
     return MediaRow(
       title: 'Reprendre',
-      height: w * 9 / 16 + 64,
+      height: w * 9 / 16 + 84,
       itemCount: entries.length,
       itemBuilder: (context, i) {
         final e = entries[i];
         final item = MetaItem(id: e.metaId, type: e.type, name: e.name, poster: e.poster, background: e.background);
         final remaining = Duration(seconds: (e.duration - e.position).round());
+        final subtitle = e.finished
+            ? 'Épisode suivant'
+            : [if (e.episodeLabel != null) e.episodeLabel!, 'Reste ${formatRemaining(remaining)}'].join(' · ');
         return SizedBox(
           width: w,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(6),
-            onTap: () => onOpen(item, autoPlay: true),
-            onLongPress: () => _menu(context, e, item),
-            onSecondaryTap: () => _menu(context, e, item),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Pressable(
+                radius: 6,
+                semanticLabel: 'Reprendre ${e.name}, $subtitle',
+                onTap: () => onOpen(item, autoPlay: true),
+                onLongPress: () => _menu(context, e, item),
+                child: ClipRRect(
                   borderRadius: BorderRadius.circular(6),
                   child: SizedBox(
                     width: w,
@@ -247,26 +252,31 @@ class _ContinueRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  e.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  e.finished
-                      ? 'Épisode suivant'
-                      : [
-                          if (e.episodeLabel != null) e.episodeLabel!,
-                          'Reste ${formatRemaining(remaining)}',
-                        ].join(' • '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppColors.textDim, fontSize: 12),
-                ),
-              ],
-            ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: Space.sm),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+                          Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Options visibles (avant : appui long ou clic droit seulement).
+                  IconButton(
+                    tooltip: 'Options pour ${e.name}',
+                    icon: const Icon(Icons.more_vert, color: AppColors.textDim),
+                    onPressed: () => _menu(context, e, item),
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },
@@ -280,9 +290,7 @@ class _ContinueRow extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-            ),
+            ListTile(title: Text(e.name, style: Theme.of(context).textTheme.titleMedium)),
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: const Text('Plus d\'infos'),
@@ -296,7 +304,10 @@ class _ContinueRow extends StatelessWidget {
               title: const Text('Retirer de « Reprendre »'),
               onTap: () {
                 Navigator.pop(context);
-                library.remove(e.metaId);
+                final removed = library.remove(e.metaId);
+                if (removed != null) {
+                  notify('« ${e.name} » retiré de « Reprendre ».', undo: () => library.restore(removed));
+                }
               },
             ),
           ],

@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../game/engine.dart' show GameError;
 import '../room_controller.dart';
 import 'bets_widgets.dart';
+import 'components.dart';
 import 'frise_tab.dart';
+import 'room_page.dart';
 import 'shop_tab.dart';
 import 'stats_tabs.dart';
 import 'theme.dart';
@@ -19,7 +21,9 @@ class TogetherPage extends StatelessWidget {
   /// Affiché dans un onglet de l'accueil (pas de bouton retour).
   final bool embedded;
 
-  static const tabs = ['Frise', 'Paris', 'Boutique', 'Stats', 'Souvenirs', 'Points'];
+  /// Cinq onglets au plus (loi de Hick) : l'historique des points s'ouvre
+  /// depuis le solde, en haut de l'écran.
+  static const tabs = ['Frise', 'Paris', 'Boutique', 'Stats', 'Souvenirs'];
 
   @override
   Widget build(BuildContext context) {
@@ -34,17 +38,24 @@ class TogetherPage extends StatelessWidget {
           bottom: TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
-            indicatorColor: AppColors.red,
-            tabs: [for (final t in tabs) Tab(text: t)],
+            tabs: [for (final t in tabs) Tab(text: t, height: 48)],
           ),
         ),
         body: ValueListenableBuilder<Map<String, dynamic>?>(
           valueListenable: room.gameView,
           builder: (context, view, _) {
             if (view == null) {
-              return const _Empty(
-                'Connecte-toi au salon pour voir vos points, notes et paris.\n'
-                'Tout est gardé sur le PC de l\'hôte.',
+              return EmptyState(
+                icon: Icons.favorite_border,
+                title: 'Pas encore connecté·e',
+                message:
+                    'Vos points, notes, paris et souvenirs sont gardés sur le PC de l\'hôte. '
+                    'Rejoins le salon pour les retrouver.',
+                action: FilledButton.icon(
+                  icon: const Icon(Icons.group_add_outlined),
+                  label: const Text('Regarder ensemble'),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
+                ),
               );
             }
             final tabs = TabBarView(
@@ -54,7 +65,6 @@ class TogetherPage extends StatelessWidget {
                 ShopTab(room: room, view: view),
                 StatsTab(view: view),
                 MemoriesTab(room: room, view: view),
-                PointsTab(view: view),
               ],
             );
             if ((view['players'] as List).length <= 2) return tabs;
@@ -152,41 +162,31 @@ class _ExtraProfileBanner extends StatelessWidget {
   );
 }
 
-class _Empty extends StatelessWidget {
-  const _Empty(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: AppColors.textDim, fontSize: 16),
-      ),
-    ),
-  );
-}
-
 String formatDate(int ms, {bool time = true}) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
   String two(int v) => v.toString().padLeft(2, '0');
   return '${two(d.day)}/${two(d.month)}/${d.year}${time ? ' ${two(d.hour)}:${two(d.minute)}' : ''}';
 }
 
-/// Soldes et historique des mouvements de points.
+/// Soldes et historique des mouvements de points (feuille ouverte depuis le
+/// solde en haut de l'écran).
 class PointsTab extends StatelessWidget {
-  const PointsTab({super.key, required this.view});
+  const PointsTab({super.key, required this.view, this.controller});
   final Map<String, dynamic> view;
+  final ScrollController? controller;
 
   @override
   Widget build(BuildContext context) {
     final players = (view['players'] as List).cast<Map>();
     final ledger = (view['ledger'] as List).cast<Map>();
     return ListView(
-      padding: const EdgeInsets.all(20),
+      controller: controller,
+      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
       children: [
+        const SectionTitle(
+          'Points',
+          subtitle: 'Chaque gain et chaque dépense. Le solde est la somme de ces mouvements.',
+        ),
         Wrap(
           spacing: 12,
           runSpacing: 12,
@@ -196,7 +196,7 @@ class PointsTab extends StatelessWidget {
                 width: 220,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: p['id'] == view['me'] ? const Color(0xFF3A0D10) : AppColors.surface,
+                  color: p['id'] == view['me'] ? const Color(0xFF3A0D10) : AppColors.surfaceHigh,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
@@ -213,14 +213,9 @@ class PointsTab extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 24),
-        const Text('Historique', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        const Text(
-          'Chaque gain et chaque dépense. Le solde est la somme de ces mouvements.',
-          style: TextStyle(color: AppColors.textDim, fontSize: 13),
-        ),
-        const SizedBox(height: 8),
+        const SizedBox(height: Space.xl),
+        const SectionTitle('Historique'),
+        if (ledger.isEmpty) Text('Aucun mouvement pour l\'instant.', style: Theme.of(context).textTheme.bodySmall),
         for (final e in ledger)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -232,7 +227,7 @@ class PointsTab extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 16,
-                color: (e['amount'] as num) > 0 ? AppColors.green : Colors.redAccent,
+                color: (e['amount'] as num) > 0 ? AppColors.green : AppColors.redText,
               ),
             ),
           ),
@@ -254,29 +249,47 @@ class NoticesButton extends StatelessWidget {
       final unread = notices.where((n) => n['read'] != true).length;
       if (view == null) return const SizedBox.shrink();
       return IconButton(
-        tooltip: 'Notifications',
+        tooltip: unread > 0 ? 'Notifications ($unread non lues)' : 'Notifications',
         icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.notifications_none)),
         onPressed: () {
           if (unread > 0) room.game('noticesRead').catchError((_) => null);
           showModalBottomSheet<void>(
             context: context,
-            showDragHandle: true,
+            isScrollControlled: true,
             builder: (_) => notices.isEmpty
-                ? const SizedBox(height: 160, child: Center(child: Text('Aucune notification.')))
-                : ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final n in notices)
-                        ListTile(
-                          leading: Icon(
-                            Icons.circle,
-                            size: 10,
-                            color: n['read'] == true ? Colors.transparent : AppColors.red,
-                          ),
-                          title: Text(n['text'] as String? ?? ''),
-                          subtitle: Text(formatDate((n['at'] as num).toInt())),
+                ? const SizedBox(
+                    height: 220,
+                    child: EmptyState(icon: Icons.notifications_none, message: 'Aucune notification pour l\'instant.'),
+                  )
+                : ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.only(bottom: Space.lg),
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: Space.xl),
+                          child: SectionTitle('Notifications'),
                         ),
-                    ],
+                        for (final n in notices)
+                          ListTile(
+                            contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
+                            // Non lue : point rouge ET texte en gras ET mot « Nouveau ».
+                            leading: Icon(
+                              n['read'] == true ? Icons.notifications_none : Icons.circle,
+                              size: n['read'] == true ? 20 : 12,
+                              color: n['read'] == true ? AppColors.textDim : AppColors.redText,
+                            ),
+                            title: Text(
+                              n['text'] as String? ?? '',
+                              style: TextStyle(fontWeight: n['read'] == true ? FontWeight.w400 : FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              '${n['read'] == true ? '' : 'Nouveau · '}${formatDate((n['at'] as num).toInt())}',
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
           );
         },
@@ -285,21 +298,47 @@ class NoticesButton extends StatelessWidget {
   );
 }
 
-/// Solde de points (en haut de l'écran).
+/// Solde de points (en haut de l'écran) : un appui montre l'historique.
 class PointsChip extends StatelessWidget {
-  const PointsChip({super.key, required this.room, required this.onTap});
+  const PointsChip({super.key, required this.room});
   final RoomController room;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
     valueListenable: room.gameView,
     builder: (context, view, _) => view == null
         ? const SizedBox.shrink()
-        : TextButton(
-            onPressed: onTap,
-            style: TextButton.styleFrom(foregroundColor: Colors.white),
-            child: Text('🪙 ${view['balance']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        : Tooltip(
+            message: 'Tes points : voir l\'historique',
+            child: TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => DraggableScrollableSheet(
+                  expand: false,
+                  initialChildSize: 0.6,
+                  maxChildSize: 0.92,
+                  builder: (_, controller) => ValueListenableBuilder<Map<String, dynamic>?>(
+                    valueListenable: room.gameView,
+                    builder: (_, v, _) => v == null
+                        ? const EmptyState(message: 'Connexion au salon perdue.')
+                        : PointsTab(view: v, controller: controller),
+                  ),
+                ),
+              ),
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              // Le solde s'anime quand il change (gain ou dépense).
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: (view['balance'] as num).toDouble()),
+                duration: const Duration(milliseconds: 600),
+                curve: Motion.curve,
+                builder: (_, v, _) =>
+                    Text('🪙 ${v.round()}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              ),
+            ),
           ),
   );
 }

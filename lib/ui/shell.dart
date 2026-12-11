@@ -73,11 +73,16 @@ class _ShellState extends State<Shell> {
       if (Diag.crashedLastTime) {
         Diag.crashedLastTime = false;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            duration: Duration(seconds: 10),
-            content: Text(
-              'L\'app s\'est fermée pendant la lecture. Pour m\'aider à corriger : '
+          SnackBar(
+            duration: const Duration(seconds: 12),
+            content: const Text(
+              'L\'app s\'est fermée pendant la lecture. Pour aider à corriger : '
               'Réglages → Diagnostic → Copier le journal, et envoie-le.',
+            ),
+            action: SnackBarAction(
+              label: 'Réglages',
+              onPressed: () =>
+                  navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage(room: widget.room))),
             ),
           ),
         );
@@ -247,19 +252,46 @@ class _TopBar extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(pad, MediaQuery.paddingOf(context).top + 10, pad, 24),
       child: Row(
         children: [
-          const Text(
-            'CHOUPIFLIX',
-            style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w900, fontSize: 22, letterSpacing: 1),
+          Semantics(
+            header: true,
+            label: 'Choupiflix',
+            child: ExcludeSemantics(
+              child: Text(
+                compact ? 'C' : 'CHOUPIFLIX',
+                style: const TextStyle(
+                  color: AppColors.red,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 24,
+                  letterSpacing: 1,
+                ),
+              ),
+            ),
           ),
           if (!compact) ...[
             const SizedBox(width: 36),
             for (final i in _ShellState._wideTabs)
-              TextButton(
-                onPressed: () => onTab(i),
-                style: TextButton.styleFrom(foregroundColor: tab == i ? Colors.white : AppColors.textDim),
-                child: Text(
-                  _ShellState._tabs[i].$3,
-                  style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, fontSize: 15),
+              Semantics(
+                selected: tab == i,
+                child: TextButton(
+                  onPressed: () => onTab(i),
+                  style: TextButton.styleFrom(
+                    foregroundColor: tab == i ? Colors.white : AppColors.textDim,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  // Onglet actif : gras ET souligné (pas seulement plus clair).
+                  child: AnimatedContainer(
+                    duration: Motion.fast,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(color: tab == i ? AppColors.red : Colors.transparent, width: 2),
+                      ),
+                    ),
+                    child: Text(
+                      _ShellState._tabs[i].$3,
+                      style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, fontSize: 15),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -270,7 +302,7 @@ class _TopBar extends StatelessWidget {
               onPressed: () => onTab(4),
               icon: Icon(Icons.search, color: tab == 4 ? Colors.white : AppColors.textDim),
             ),
-          if (!compact) PointsChip(room: room, onTap: () => onTab(5)),
+          PointsChip(room: room),
           NoticesButton(room: room),
           RoomPill(room: room),
           IconButton(
@@ -296,29 +328,32 @@ class RoomPill extends StatelessWidget {
       listenable: room,
       builder: (context, _) {
         final others = room.members.where((m) => m.name != room.myName).map((m) => m.name).toList();
-        final (Color dot, String label) = switch (room.status) {
-          RoomStatus.connected when room.testMode => (AppColors.amber, 'Mode test'),
-          RoomStatus.connected when others.isNotEmpty => (AppColors.green, 'Avec ${others.join(', ')}'),
-          RoomStatus.connected => (AppColors.green, room.isHost ? 'Salon ouvert' : 'Connecté'),
-          RoomStatus.searching => (Colors.orange, 'Recherche de l\'hôte…'),
-          RoomStatus.connecting => (Colors.orange, 'Connexion…'),
-          _ when room.badCode => (Colors.redAccent, 'Nouvelle invitation requise'),
-          _ when room.error != null => (Colors.redAccent, 'Connexion impossible'),
-          _ => (Colors.transparent, 'Regarder ensemble'),
+        // Chaque état a sa propre icône en plus de sa couleur.
+        final (IconData icon, Color dot, String label) = switch (room.status) {
+          RoomStatus.connected when room.testMode => (Icons.science_outlined, AppColors.amber, 'Mode test'),
+          RoomStatus.connected when others.isNotEmpty => (Icons.people, AppColors.green, 'Avec ${others.join(', ')}'),
+          RoomStatus.connected => (
+            Icons.check_circle_outline,
+            AppColors.green,
+            room.isHost ? 'Salon ouvert' : 'Connecté',
+          ),
+          RoomStatus.searching => (Icons.sync, AppColors.warning, 'Recherche de l\'hôte…'),
+          RoomStatus.connecting => (Icons.sync, AppColors.warning, 'Connexion…'),
+          _ when room.badCode => (Icons.link_off, AppColors.redText, 'Nouvelle invitation requise'),
+          _ when room.error != null => (Icons.error_outline, AppColors.redText, 'Connexion impossible'),
+          _ => (Icons.group_add_outlined, Colors.white, 'Regarder ensemble'),
         };
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: Colors.white,
-              side: const BorderSide(color: Colors.white38),
+              side: const BorderSide(color: AppColors.outline),
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             ),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
-            icon: dot == Colors.transparent
-                ? const Icon(Icons.group_add_outlined, size: 18)
-                : Icon(Icons.circle, size: 10, color: dot),
+            icon: Icon(icon, size: 18, color: dot),
             label: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width < 500 ? 110 : 220),
               child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
