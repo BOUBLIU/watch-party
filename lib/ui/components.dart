@@ -29,6 +29,9 @@ abstract final class Undo {
 
   static bool get canUndo => _last != null;
 
+  /// Rend une action annulable par Ctrl+Z sans afficher de message.
+  static void register(VoidCallback? undo) => _last = undo;
+
   static void run() {
     final undo = _last;
     _last = null;

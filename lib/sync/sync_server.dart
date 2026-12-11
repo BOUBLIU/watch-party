@@ -7,6 +7,8 @@ import '../game/api.dart';
 import '../game/config.dart';
 import '../game/engine.dart';
 import '../models.dart';
+import '../services/addons.dart';
+import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
 import 'protocol.dart';
 
@@ -21,7 +23,13 @@ class SyncServer {
     : code = code ?? generateCode() {
     final g = game;
     if (g != null) {
-      _api = GameApi(g);
+      _api = GameApi(
+        g,
+        swipeSources: StremioTmdbSources(
+          addons: AddonService(),
+          tmdb: Tmdb(key: tmdbKey ?? () => '', relay: () => null, apiBase: tmdbApi),
+        ),
+      );
       g.onChange = _scheduleGameViews;
       g.onEvent = (userId, event) {
         for (final c in _clients.where((c) => c.userId == userId)) {

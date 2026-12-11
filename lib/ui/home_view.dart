@@ -4,6 +4,7 @@ import '../models.dart';
 import '../room_controller.dart';
 import '../services/library.dart';
 import 'components.dart';
+import 'swipe_page.dart' show cardItem;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -63,6 +64,7 @@ class _HomeViewState extends State<HomeView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ContinueRow(library: library, onOpen: widget.onOpen),
+              _MatchesRow(room: widget.room, onOpen: widget.onOpen),
               if (library.myList.isNotEmpty)
                 MediaRow(
                   title: 'Ma liste',
@@ -315,4 +317,35 @@ class _ContinueRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Titres matchés dans le swipe, pas encore regardés ensemble.
+class _MatchesRow extends StatelessWidget {
+  const _MatchesRow({required this.room, required this.onOpen});
+  final RoomController room;
+  final OpenItem onOpen;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
+    valueListenable: room.gameView,
+    builder: (context, view, _) {
+      final swipe = view?['swipe'];
+      final matches = swipe is Map ? ((swipe['matches'] as List?) ?? const []).cast<Map>() : const <Map>[];
+      if (matches.isEmpty) return const SizedBox.shrink();
+      return MediaRow(
+        title: 'Vos matchs 💞',
+        height: posterWidth(context) * 1.5 + 28,
+        itemCount: matches.length,
+        itemBuilder: (_, i) {
+          final m = matches[i];
+          return PosterCard(
+            title: '${m['name']}',
+            poster: m['poster'] as String?,
+            width: posterWidth(context),
+            onTap: () => onOpen(cardItem(m)),
+          );
+        },
+      );
+    },
+  );
 }

@@ -15,6 +15,7 @@ import 'pact_ui.dart' show PactInviteDialog;
 import 'player_page.dart';
 import 'room_page.dart';
 import 'settings_page.dart';
+import 'swipe_page.dart';
 import 'theme.dart';
 
 /// Écran principal : Accueil, Films, Séries, Ma liste, Recherche.
@@ -40,7 +41,52 @@ class _ShellState extends State<Shell> {
         messengerKey.currentState?.showSnackBar(
           SnackBar(content: Text(e['text'] as String? ?? ''), duration: const Duration(seconds: 6)),
         );
+      case 'swipeMatch':
+        final m = e['match'];
+        if (m is Map) _showMatch(m);
     }
+  }
+
+  /// Matchs déjà annoncés pendant cette session.
+  final _shownMatches = <String>{};
+
+  /// « C'est un match 💞 », en direct chez vous deux.
+  void _showMatch(Map match) {
+    final id = '${match['id']}';
+    if (!_shownMatches.add(id)) return;
+    unawaited(widget.room.game('swipeSeen').catchError((_) => null));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = navigatorKey.currentContext;
+      if (ctx != null) {
+        unawaited(
+          showDialog<void>(
+            context: ctx,
+            builder: (_) => MatchDialog(room: widget.room, match: match),
+          ),
+        );
+      }
+    });
+  }
+
+  /// À l'ouverture : les matchs arrivés pendant que l'app était fermée.
+  void _announceNewMatches(Map<String, dynamic> view) {
+    final swipe = view['swipe'];
+    if (swipe is! Map) return;
+    final fresh = [
+      for (final m in ((swipe['matches'] as List?) ?? const []).cast<Map>())
+        if (m['new'] == true && !_shownMatches.contains('${m['id']}')) m,
+    ];
+    if (fresh.isEmpty) return;
+    if (fresh.length == 1) return _showMatch(fresh.single);
+    _shownMatches.addAll(fresh.map((m) => '${m['id']}'));
+    unawaited(widget.room.game('swipeSeen').catchError((_) => null));
+    messengerKey.currentState?.showSnackBar(
+      SnackBar(
+        content: Text('${fresh.length} nouveaux matchs 💞'),
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(label: 'Voir', onPressed: () => setState(() => _tab = 0)),
+      ),
+    );
   }
 
   static const _tabs = [
@@ -50,11 +96,12 @@ class _ShellState extends State<Shell> {
     (Icons.bookmark_border, Icons.bookmark, 'Ma liste'),
     (Icons.search, Icons.search, 'Recherche'),
     (Icons.favorite_border, Icons.favorite, 'Nous'),
+    (Icons.style_outlined, Icons.style, 'Swipe'),
   ];
 
   /// Onglets du haut (PC) et du bas (téléphone, où « Ma liste » est sur l'accueil).
-  static const _wideTabs = [0, 1, 2, 3, 5];
-  static const _phoneTabs = [0, 1, 2, 5, 4];
+  static const _wideTabs = [0, 1, 2, 3, 6, 5];
+  static const _phoneTabs = [0, 1, 2, 6, 5, 4];
 
   @override
   void initState() {
@@ -107,6 +154,7 @@ class _ShellState extends State<Shell> {
 
   void _onGameView() {
     final view = widget.room.gameView.value;
+    if (view != null) _announceNewMatches(view);
     if (view == null || _showingPact) return;
     final me = view['me'];
     for (final p in (view['pacts'] as List? ?? const []).cast<Map<String, dynamic>>()) {
@@ -181,6 +229,7 @@ class _ShellState extends State<Shell> {
     2 => BrowseView(key: const ValueKey('series'), room: widget.room, type: 'series', onOpen: _open),
     3 => MyListView(room: widget.room, onOpen: _open),
     5 => TogetherPage(room: widget.room, embedded: true),
+    6 => SwipePage(room: widget.room),
     _ => SearchView(room: widget.room, onOpen: _open),
   };
 

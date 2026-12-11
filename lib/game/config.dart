@@ -89,4 +89,24 @@ abstract final class GameConfig {
 
   /// Série la plus imprévisible : au moins 5 paris tranchés.
   static const unpredictableMinBets = 5;
+
+  // ----------------------------------------------------------- Swipe
+  /// Cartes envoyées à un appareil à chaque demande.
+  static const swipeDeckSize = 50;
+
+  /// Le paquet commun est reconstruit au plus souvent toutes les 12 h,
+  /// ou plus tôt quand il ne reste presque plus de cartes à voter.
+  static const swipePoolTtl = Duration(hours: 12);
+  static const swipePoolLow = 15;
+
+  /// Un titre refusé ne revient pas avant 60 jours.
+  static const swipeRefuseDays = 60;
+
+  /// Titres likés par l'autre : glissés environ 1 carte sur 3 dans les 10 premières.
+  static const swipePendingWindow = 10;
+  static const swipePendingEvery = 3;
+
+  /// Recommandations TMDB : à partir des 5 derniers titres vus ensemble, 8 chacun.
+  static const swipeRecoSeeds = 5;
+  static const swipeRecosPerSeed = 8;
 }

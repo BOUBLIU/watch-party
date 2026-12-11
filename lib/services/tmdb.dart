@@ -244,4 +244,76 @@ class Tmdb {
     final ids = await _get('${k.mediaType}/${k.tmdbId}/external_ids');
     return _text(ids, 'imdb_id');
   }
+
+  /// Genres TMDB → genres du catalogue Stremio (le format des filtres du swipe).
+  static const _genres = {
+    28: ['Action'],
+    12: ['Adventure'],
+    16: ['Animation'],
+    35: ['Comedy'],
+    80: ['Crime'],
+    99: ['Documentary'],
+    18: ['Drama'],
+    10751: ['Family'],
+    14: ['Fantasy'],
+    36: ['History'],
+    27: ['Horror'],
+    10402: ['Music'],
+    9648: ['Mystery'],
+    10749: ['Romance'],
+    878: ['Sci-Fi'],
+    53: ['Thriller'],
+    10752: ['War'],
+    37: ['Western'],
+    10759: ['Action', 'Adventure'],
+    10762: ['Family'],
+    10764: ['Reality-TV'],
+    10765: ['Sci-Fi', 'Fantasy'],
+    10767: ['Talk-Show'],
+    10768: ['War'],
+  };
+
+  /// Titres recommandés par TMDB à partir d'un titre IMDb, au format des cartes
+  /// du swipe (avec leur identifiant IMDb, indispensable pour les lire).
+  Future<List<Map<String, dynamic>>> recommendations(String imdbId, String type, {int limit = 8}) async {
+    final kind = type == 'series' ? 'tv' : 'movie';
+    final found = await _get('find/$imdbId', {'external_source': 'imdb_id'});
+    final hits = _list(found, '${kind}_results');
+    if (hits.isEmpty) return const [];
+    final recos = _list(await _get('$kind/${hits.first['id']}/recommendations'), 'results');
+    final details = await Future.wait(
+      recos.take(limit * 2).map((r) async {
+        try {
+          return await _get('$kind/${r['id']}', {'append_to_response': 'external_ids'});
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+    final out = <Map<String, dynamic>>[];
+    for (final d in details) {
+      if (d is! Map) continue;
+      final imdb = _text(d['external_ids'], 'imdb_id') ?? _text(d, 'imdb_id');
+      final name = _text(d, kind == 'tv' ? 'name' : 'title');
+      if (imdb == null || name == null) continue;
+      final runtimes = d['episode_run_time'];
+      final runtime = d['runtime'] ?? (runtimes is List && runtimes.isNotEmpty ? runtimes.first : null);
+      final date = _text(d, kind == 'tv' ? 'first_air_date' : 'release_date');
+      final vote = d['vote_average'];
+      out.add({
+        'id': imdb,
+        'type': type,
+        'name': name,
+        'poster': ?photo(d['poster_path'] as String?, size: 'w500'),
+        'background': ?photo(d['backdrop_path'] as String?, size: 'w1280'),
+        'year': ?(date != null && date.length >= 4 ? date.substring(0, 4) : null),
+        'genres': {for (final g in _list(d, 'genres')) ...?_genres[(g['id'] as num?)?.toInt()]}.toList(),
+        if (runtime is num && runtime > 0) 'runtime': runtime.toInt(),
+        if (vote is num && vote > 0) 'rating': (vote * 10).round() / 10,
+        'description': ?_text(d, 'overview'),
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
 }

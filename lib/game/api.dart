@@ -1,11 +1,15 @@
 import 'engine.dart';
 import 'model.dart';
+import 'swipe.dart';
 
 /// Traduit les demandes des apps (`{action, data}`) en appels au moteur.
 /// Toute vérification (solde, mise, stock, délais…) est faite ici, côté serveur.
 class GameApi {
-  GameApi(this.engine);
+  GameApi(this.engine, {this.swipeSources});
   final GameEngine engine;
+
+  /// Catalogue et recommandations pour le paquet de cartes (réseau de l'hôte).
+  final SwipeSources? swipeSources;
 
   static String _str(Map d, String k) {
     final v = d[k];
@@ -121,6 +125,29 @@ class GameApi {
         return null;
       case 'mergePlayer':
         e.mergePlayer(userId, _str(data, 'from'), _str(data, 'into'));
+        return null;
+      case 'swipeDeck':
+        final filters = SwipeFilters.fromJson(data['filters']);
+        final src = swipeSources;
+        if (src != null && e.swipe.needsRefill(userId, filters)) {
+          await e.swipe.refill(src, genre: filters.genre);
+        }
+        return {'cards': e.swipe.deckFor(userId, filters)};
+      case 'swipeVote':
+        final choice = SwipeChoice.parse(data['choice']);
+        if (choice == null) throw GameError('Paramètre manquant : choice');
+        return e.swipe.vote(userId, _str(data, 'metaId'), choice);
+      case 'swipeUndo':
+        e.swipe.undo(userId, _str(data, 'metaId'));
+        return null;
+      case 'swipeList':
+        e.swipe.setList(userId, (data['items'] as List?) ?? const []);
+        return null;
+      case 'swipeSeen':
+        e.swipe.markSeen(userId);
+        return null;
+      case 'swipeDismiss':
+        e.swipe.dismiss(userId, _str(data, 'metaId'));
         return null;
       case 'noticesRead':
         e.markNoticesRead(userId);

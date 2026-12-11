@@ -41,6 +41,16 @@ class Settings {
     return Settings._(prefs);
   }
 
+  /// Filtres du swipe (propres à cet appareil) : `movie`, `series` ou vide.
+  String get swipeType => _prefs.getString('swipeType') ?? '';
+  set swipeType(String v) => _prefs.setString('swipeType', v);
+  String get swipeGenre => _prefs.getString('swipeGenre') ?? '';
+  set swipeGenre(String v) => _prefs.setString('swipeGenre', v);
+
+  /// Durée maximale en minutes (0 = toutes).
+  int get swipeMaxMinutes => _prefs.getInt('swipeMaxMinutes') ?? 0;
+  set swipeMaxMinutes(int v) => _prefs.setInt('swipeMaxMinutes', v);
+
   /// Version écartée avec « Plus tard » : la fenêtre ne la repropose pas.
   int get skippedUpdate => _prefs.getInt('skippedUpdate') ?? 0;
   set skippedUpdate(int v) => _prefs.setInt('skippedUpdate', v);

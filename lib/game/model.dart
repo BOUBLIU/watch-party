@@ -542,6 +542,102 @@ class Segment {
   );
 }
 
+// --------------------------------------------------------------- Swipe
+
+enum SwipeChoice {
+  no,
+  yes,
+  love,
+
+  /// Déjà vu : ne revient jamais pour ce joueur.
+  seen;
+
+  bool get positive => this == yes || this == love;
+  static SwipeChoice? parse(Object? v) => SwipeChoice.values.where((c) => c.name == v).firstOrNull;
+}
+
+class SwipeVote {
+  SwipeVote(this.choice, this.at);
+  final SwipeChoice choice;
+  final int at;
+
+  Map<String, dynamic> toJson() => {'choice': choice.name, 'at': at};
+  static SwipeVote? fromJson(Map<String, dynamic> j) {
+    final c = SwipeChoice.parse(j['choice']);
+    return c == null ? null : SwipeVote(c, _i(j['at']));
+  }
+}
+
+/// Vous avez dit Oui (ou Coup de cœur) tous les deux.
+class SwipeMatch {
+  SwipeMatch({required this.metaId, required this.at, this.dismissed = false, Set<String>? seenBy})
+    : seenBy = seenBy ?? {};
+  final String metaId;
+  final int at;
+
+  /// Retiré de la rangée « Vos matchs ».
+  bool dismissed;
+
+  /// Joueurs qui ont déjà vu l'annonce du match.
+  final Set<String> seenBy;
+
+  Map<String, dynamic> toJson() => {'metaId': metaId, 'at': at, 'dismissed': dismissed, 'seenBy': seenBy.toList()};
+  static SwipeMatch fromJson(Map<String, dynamic> j) => SwipeMatch(
+    metaId: j['metaId'] as String,
+    at: _i(j['at']),
+    dismissed: j['dismissed'] == true,
+    seenBy: {for (final u in (j['seenBy'] as List? ?? const [])) '$u'},
+  );
+}
+
+/// Tout le mode swipe. Les votes sont gardés pour toujours : ils nourriront
+/// les recommandations.
+class SwipeData {
+  /// Fiche de chaque titre proposé (id, type, nom, affiche, genres, durée…).
+  final cards = <String, Map<String, dynamic>>{};
+
+  /// Ordre commun des cartes, le même pour vous deux.
+  final deck = <String>[];
+  int deckBuiltAt = 0;
+
+  /// metaId → joueur → vote. Jamais envoyé à l'autre joueur.
+  final votes = <String, Map<String, SwipeVote>>{};
+  final matches = <SwipeMatch>[];
+
+  /// « Ma liste » de chaque joueur, envoyée par ses appareils.
+  final lists = <String, List<Map<String, dynamic>>>{};
+
+  Map<String, dynamic> toJson() => {
+    'cards': cards,
+    'deck': deck,
+    'deckBuiltAt': deckBuiltAt,
+    'votes': {
+      for (final e in votes.entries) e.key: {for (final v in e.value.entries) v.key: v.value.toJson()},
+    },
+    'matches': matches.map((m) => m.toJson()).toList(),
+    'lists': lists,
+  };
+
+  static SwipeData fromJson(Map<String, dynamic> j) {
+    final d = SwipeData()..deckBuiltAt = _i(j['deckBuiltAt']);
+    _m(j['cards']).forEach((k, v) {
+      if (v is Map) d.cards[k] = v.cast<String, dynamic>();
+    });
+    d.deck.addAll([for (final id in (j['deck'] as List? ?? const [])) '$id']);
+    _m(j['votes']).forEach((meta, byUser) {
+      final m = <String, SwipeVote>{};
+      _m(byUser).forEach((u, v) {
+        final vote = SwipeVote.fromJson(_m(v));
+        if (vote != null) m[u] = vote;
+      });
+      if (m.isNotEmpty) d.votes[meta] = m;
+    });
+    d.matches.addAll(_l(j['matches']).map(SwipeMatch.fromJson));
+    _m(j['lists']).forEach((u, l) => d.lists[u] = _l(l));
+    return d;
+  }
+}
+
 /// « Moment préféré » marqué pendant la lecture.
 class Moment {
   Moment({
@@ -611,6 +707,7 @@ class GameData {
   final notices = <Notice>[];
   final segments = <Segment>[];
   final moments = <Moment>[];
+  SwipeData swipe = SwipeData();
   int seq = 0;
 
   Map<String, dynamic> toJson() => {
@@ -629,6 +726,7 @@ class GameData {
     'notices': notices.map((n) => n.toJson()).toList(),
     'segments': segments.map((s) => s.toJson()).toList(),
     'moments': moments.map((m) => m.toJson()).toList(),
+    'swipe': swipe.toJson(),
   };
 
   static GameData fromJson(Map<String, dynamic> j) {
@@ -655,6 +753,7 @@ class GameData {
     d.notices.addAll(_l(j['notices']).map(Notice.fromJson));
     d.segments.addAll(_l(j['segments']).map(Segment.fromJson));
     d.moments.addAll(_l(j['moments']).map(Moment.fromJson));
+    d.swipe = SwipeData.fromJson(_m(j['swipe']));
     return d;
   }
 }

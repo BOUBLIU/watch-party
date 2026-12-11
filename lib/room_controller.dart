@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,7 @@ enum VersionGap { updateMine, updateOther }
 class RoomController extends ChangeNotifier {
   RoomController(this.settings, this.library) {
     updates = UpdateService(settings)..beforeExit = prepareForUpdate;
+    library.addListener(_syncMyList);
     _subs.addAll([
       player.stream.buffering.listen(_onBuffering),
       player.stream.error.listen(_onPlayerError),
@@ -583,6 +585,7 @@ class RoomController extends ChangeNotifier {
     error = null;
     _loadedVersion = -1;
     _reportedBuffering = false;
+    _sentList = null;
     _msgSub = client.messages.listen(_onMessage);
     unawaited(
       client.done.then((_) {
@@ -676,7 +679,10 @@ class RoomController extends ChangeNotifier {
         }
       case 'gameView':
         final v = msg['view'];
-        if (v is Map<String, dynamic>) gameView.value = v;
+        if (v is Map<String, dynamic>) {
+          gameView.value = v;
+          _syncMyList();
+        }
         return;
       case 'gameEvent':
         final ev = msg['event'];
@@ -1050,6 +1056,25 @@ class RoomController extends ChangeNotifier {
     return out;
   }
 
+  String? _sentList;
+
+  /// « Ma liste » de cet appareil, envoyée à l'hôte : elle alimente le swipe.
+  void _syncMyList() {
+    if (!inRoom || gameView.value == null) return;
+    final items = [
+      for (final m in library.myList) {'id': m.id, 'type': m.type, 'name': m.name, 'poster': ?m.poster},
+    ];
+    final signature = jsonEncode(items);
+    if (signature == _sentList) return;
+    _sentList = signature;
+    unawaited(
+      game('swipeList', {'items': items}).catchError((_) {
+        _sentList = null;
+        return null;
+      }),
+    );
+  }
+
   /// Lecteur ouvert ou vidéo en cours (ici ou dans le salon) : jamais de mise à jour à ce moment-là.
   bool get busyWatching => watching || (remote.media != null && remote.playing) || player.state.playing;
 
@@ -1065,6 +1090,7 @@ class RoomController extends ChangeNotifier {
 
   @override
   void dispose() {
+    library.removeListener(_syncMyList);
     updates.dispose();
     _saveProgress();
     library.flush();

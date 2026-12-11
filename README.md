@@ -104,6 +104,17 @@ Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui
 
 Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
 
+### Swipe : choisir quoi regarder (onglet « Swipe »)
+
+Chacun de son côté, on fait défiler des cartes de films et de séries : **← Non**, **→ Oui**, **↑ Coup de cœur**, **↓ Déjà vu** (au clavier, en glissant la carte ou avec les boutons ; Ctrl+Z annule). Un clic sur la carte ouvre le X-Ray (résumé, distribution).
+
+- **Les votes sont secrets** : ils restent sur le PC de l'hôte, l'autre ne les voit jamais.
+- **Match 💞** quand vous dites oui (ou coup de cœur) tous les deux : une pop-up chez vous deux, avec « Regarder maintenant » ou « Plus tard » (le titre va dans la rangée « Vos matchs » de l'Accueil). Les matchs arrivés pendant votre absence s'annoncent à l'ouverture.
+- **Les cartes** : d'abord vos deux « Ma liste », puis des recommandations TMDB à partir de ce que vous avez regardé ensemble récemment, puis les titres populaires. Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
+- **Filtres** (à chacun les siens) : films ou séries, genre, moins de 2 h.
+
+Les recommandations utilisent la clé TMDB du PC de l'hôte (sans clé, seulement vos listes et les titres populaires). Taille du paquet, délai après un « non »… : `lib/game/config.dart`.
+
 ### X-Ray (à la pause et sur la fiche)
 
 Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
@@ -148,7 +159,8 @@ Architecture :
 | `lib/services/update.dart` | Mises à jour : `version.json`, téléchargement vérifié, installation Android et Windows |
 | `lib/services/library.dart` | Progression (« Reprendre ») et « Ma liste », stockées sur l'appareil |
 | `lib/services/source_picker.dart` | Choix automatique de la meilleure source |
-| `lib/game/` | Jeu : règles (`engine.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
-| `lib/ui/` | Écrans : Accueil, Films/Séries, Recherche, fiche, Regarder ensemble, Réglages, Lecteur |
+| `lib/game/` | Jeu : règles (`engine.dart`), swipe (`swipe.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
+| `lib/services/swipe_sources.dart` | Cartes du swipe : titres populaires (addons) et recommandations TMDB |
+| `lib/ui/` | Écrans : Accueil, Films/Séries, Swipe, Recherche, fiche, Regarder ensemble, Réglages, Lecteur |
 
 Protocole (JSON sur WebSocket) : `hello` → `welcome{state, chat}`, puis `load` / `play` / `pause` / `seek` → `state` diffusé à tous. Il y a aussi `chat`, `reaction`, `status{buffering}` et `ping`/`pong` pour l'horloge. La position partagée vaut `position + (maintenant_serveur − updatedAt)` pendant la lecture.

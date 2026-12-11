@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'config.dart';
 import 'model.dart';
+import 'swipe.dart';
 
 /// Action refusée par le serveur (message montré tel quel à l'utilisateur).
 class GameError implements Exception {
@@ -33,6 +34,9 @@ class GameEngine {
 
   /// Événement ponctuel pour un joueur (ouvrir l'écran de fin d'épisode, toast…).
   void Function(String userId, Map<String, dynamic> event) onEvent = (_, _) {};
+
+  /// Mode swipe (votes, matchs, paquet de cartes).
+  late final swipe = SwipeRules(this);
 
   String _id(String prefix) => '$prefix${++data.seq}';
 
@@ -1382,6 +1386,7 @@ class GameEngine {
           _betView(bet, me),
       ],
       'notices': [for (final n in data.notices.where((n) => n.toUserId == me).toList().reversed.take(50)) n.toJson()],
+      'swipe': swipe.view(me),
     };
   }
 }

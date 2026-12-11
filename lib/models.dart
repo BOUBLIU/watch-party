@@ -213,6 +213,7 @@ class MetaItem {
     this.description,
     this.releaseInfo,
     this.imdbRating,
+    this.runtime,
     this.genres = const [],
     this.videos = const [],
   });
@@ -226,6 +227,9 @@ class MetaItem {
   final String? description;
   final String? releaseInfo;
   final String? imdbRating;
+
+  /// Durée telle que donnée par le catalogue (« 148 min »).
+  final String? runtime;
   final List<String> genres;
   final List<MetaVideo> videos;
 
@@ -245,6 +249,7 @@ class MetaItem {
       description: json['description'] as String?,
       releaseInfo: json['releaseInfo']?.toString(),
       imdbRating: json['imdbRating']?.toString(),
+      runtime: json['runtime']?.toString(),
       genres: (json['genres'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       videos: videos is List ? videos.map(MetaVideo.fromJson).whereType<MetaVideo>().toList() : const [],
     );
