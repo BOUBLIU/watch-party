@@ -607,7 +607,12 @@ class SwipeData {
   /// « Ma liste » de chaque joueur, envoyée par ses appareils.
   final lists = <String, List<Map<String, dynamic>>>{};
 
+  /// Ce que vous aimez tous les deux (genres, réalisateurs, acteurs), calculé
+  /// par l'algo à chaque nouveau paquet. Affiché dans les stats.
+  Map<String, List<String>> taste = {};
+
   Map<String, dynamic> toJson() => {
+    'taste': taste,
     'cards': cards,
     'deck': deck,
     'deckBuiltAt': deckBuiltAt,
@@ -634,6 +639,9 @@ class SwipeData {
     });
     d.matches.addAll(_l(j['matches']).map(SwipeMatch.fromJson));
     _m(j['lists']).forEach((u, l) => d.lists[u] = _l(l));
+    _m(j['taste']).forEach((k, v) {
+      if (v is List) d.taste[k] = [for (final s in v) '$s'];
+    });
     return d;
   }
 }

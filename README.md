@@ -99,7 +99,7 @@ Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui
 - **Paris** : à la fin d'un épisode, chacun **écrit ses paris** sur l'épisode suivant (3 max) et choisit à quel point c'est probable (de « Peu probable » ×6,7 à « Très probable » ×1,2). Mise 5-50 ; les choix restent secrets jusqu'au lancement de l'épisode suivant. L'auteur peut retirer son pari tant qu'il est ouvert. À la fin de l'épisode visé : « Réalisé » ou « Pas réalisé » ; en cas de désaccord, on en discute, on peut changer sa réponse, ou annuler le pari (mises rendues). Aucune IA, aucun coût.
 - **Boutique** : chacun vend des faveurs à l'autre (massage, choisir la prochaine série…). Un achat crée un bon à honorer ; les points vont au vendeur une fois le bon honoré et confirmé. Joker solo : 100 points.
 - **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : strict (impossible de regarder seul sans joker) ou souple (possible, mais l'autre est prévenu et ça coûte 30 points). L'autre reçoit une pop-up avec l'affiche de la série pour accepter ou refuser.
-- **Stats** : 24 chiffres rangés en 5 sections (Visionnage, Notes, Paris, Boutique, Pacte), « depuis le début » ou « cette année » (ouvert sur l'année en décembre). Une séance regroupe les lectures à moins de 30 min d'écart ; une soirée, les séances à moins de 2 h. Les seuils sont dans `lib/game/config.dart`.
+- **Stats** : 28 chiffres rangés en 6 sections (Visionnage, Notes, Paris, Boutique, Pacte, Swipe), « depuis le début » ou « cette année » (ouvert sur l'année en décembre). Une séance regroupe les lectures à moins de 30 min d'écart ; une soirée, les séances à moins de 2 h. Les seuils sont dans `lib/game/config.dart`.
 - **Souvenirs** : cartes des séries terminées, moments préférés (bouton ♡ pendant la lecture) et fil de votre histoire.
 
 Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
@@ -110,10 +110,21 @@ Chacun de son côté, on fait défiler des cartes de films et de séries : **←
 
 - **Les votes sont secrets** : ils restent sur le PC de l'hôte, l'autre ne les voit jamais.
 - **Match 💞** quand vous dites oui (ou coup de cœur) tous les deux : une pop-up chez vous deux, avec « Regarder maintenant » ou « Plus tard » (le titre va dans la rangée « Vos matchs » de l'Accueil). Les matchs arrivés pendant votre absence s'annoncent à l'ouverture.
-- **Les cartes** : d'abord vos deux « Ma liste », puis des recommandations TMDB à partir de ce que vous avez regardé ensemble récemment, puis les titres populaires. Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
+- **Les cartes sont classées selon vos goûts à deux** (voir plus bas). Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
 - **Filtres** (à chacun les siens) : films ou séries, genre, moins de 2 h.
+- **Stats → Swipe** : taux de match, matchs regardés, votes de chacun, et « Vos goûts à deux ».
 
-Les recommandations utilisent la clé TMDB du PC de l'hôte (sans clé, seulement vos listes et les titres populaires). Taille du paquet, délai après un « non »… : `lib/game/config.dart`.
+#### L'algo : comment les cartes sont choisies
+
+Tout est calculé sur le PC de l'hôte, à chaque nouveau paquet (toutes les 12 h, après 30 nouveaux votes, ou quand il ne reste presque plus de cartes).
+
+1. **Ce que chacun aime**, titre par titre, de −2 à +2 : note − 3 (5★ = +2), Oui +1, Non −1, Coup de cœur +2, moment préféré +0,5, abandon −0,5 (commencé ensemble, plus rien depuis 3 semaines).
+2. **Fiches TMDB** de ces titres : genres, réalisateurs (créateurs pour une série), 5 acteurs principaux, 10 mots-clés, recommandations. Gardées 30 jours dans `choupiflix-meta.json`, à côté des données du jeu (ce n'est qu'un cache, on peut le supprimer).
+3. **Profil de chacun** : un poids par genre, réalisateur, acteur, mot-clé = somme des signaux des titres où il apparaît ÷ (nombre de titres + 2). Un acteur croisé une fois compte moins qu'un réalisateur adoré cinq fois.
+4. **Score d'un titre pour vous deux** = le score du **moins enthousiaste** des deux (pas de film qui plaît à l'un et fait fuir l'autre), plus un bonus de qualité (note TMDB), un bonus s'il est recommandé par plusieurs titres que vous avez aimés, et un bonus s'il est dans « Ma liste » de l'un de vous.
+5. **Le paquet** : les 40 meilleurs, plus 10 cartes au hasard (1 sur 5) pour découvrir autre chose. Chaque carte dit pourquoi elle est là : « Parce que vous avez aimé X », « De Christopher Nolan », « Avec … », « Dans vos listes », « Pour changer un peu ».
+
+Sans clé TMDB, l'algo apprend seulement vos genres préférés à partir des cartes. Tous les réglages (poids, bonus, seuils) sont dans `lib/game/config.dart`.
 
 ### X-Ray (à la pause et sur la fiche)
 
@@ -159,8 +170,8 @@ Architecture :
 | `lib/services/update.dart` | Mises à jour : `version.json`, téléchargement vérifié, installation Android et Windows |
 | `lib/services/library.dart` | Progression (« Reprendre ») et « Ma liste », stockées sur l'appareil |
 | `lib/services/source_picker.dart` | Choix automatique de la meilleure source |
-| `lib/game/` | Jeu : règles (`engine.dart`), swipe (`swipe.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
-| `lib/services/swipe_sources.dart` | Cartes du swipe : titres populaires (addons) et recommandations TMDB |
+| `lib/game/` | Jeu : règles (`engine.dart`), swipe (`swipe.dart`), algo de goût (`taste.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
+| `lib/services/swipe_sources.dart` | Cartes du swipe : titres populaires (addons), fiches et recommandations TMDB (cache `meta_cache.dart`) |
 | `lib/ui/` | Écrans : Accueil, Films/Séries, Swipe, Recherche, fiche, Regarder ensemble, Réglages, Lecteur |
 
 Protocole (JSON sur WebSocket) : `hello` → `welcome{state, chat}`, puis `load` / `play` / `pause` / `seek` → `state` diffusé à tous. Il y a aussi `chat`, `reaction`, `status{buffering}` et `ping`/`pong` pour l'horloge. La position partagée vaut `position + (maintenant_serveur − updatedAt)` pendant la lecture.

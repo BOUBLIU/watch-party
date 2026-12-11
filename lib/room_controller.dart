@@ -15,6 +15,7 @@ import 'game/store.dart';
 import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/library.dart';
+import 'services/meta_cache.dart';
 import 'services/settings.dart';
 import 'services/tmdb.dart';
 import 'services/update.dart';
@@ -150,7 +151,13 @@ class RoomController extends ChangeNotifier {
       // Le jeu se joue à deux : les deux joueurs de test existent toujours.
       engine.ensurePlayer(testMeId, _testMeName);
       engine.ensurePlayer(testPartnerId, testPartnerName);
-      final server = SyncServer(code: 'TEST00', tmdbKey: () => settings.tmdbKey, game: engine, simulatePartner: true);
+      final server = SyncServer(
+        code: 'TEST00',
+        tmdbKey: () => settings.tmdbKey,
+        game: engine,
+        simulatePartner: true,
+        metaCache: await _metaCacheFile(),
+      );
       _wireSaves(engine, _testStore!);
       await server.start(port: 0, loopbackOnly: true);
       _server = server;
@@ -438,6 +445,14 @@ class RoomController extends ChangeNotifier {
 
   // ------------------------------------------------------------- Salon
 
+  /// Fiches TMDB du swipe (un seul cache, partagé avec le mode test : ce ne
+  /// sont que des infos publiques sur les films).
+  MetaCache? _metaCache;
+  Future<MetaCache> _metaCacheFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return _metaCache ??= MetaCache(File('${dir.path}/choupiflix-meta.json'));
+  }
+
   /// Crée un salon sur cet appareil (le serveur tourne dans l'app).
   Future<void> host() async {
     if (testMode) return _startTest();
@@ -448,8 +463,12 @@ class RoomController extends ChangeNotifier {
       final engine = _engine!;
       final store = _store!;
       engine.onChange = () {};
-      final server = SyncServer(code: settings.roomCode, tmdbKey: () => settings.tmdbKey, game: engine)
-        ..onVersionMismatch = (name, protocol) => _versionMismatch(protocol, peer: name);
+      final server = SyncServer(
+        code: settings.roomCode,
+        tmdbKey: () => settings.tmdbKey,
+        game: engine,
+        metaCache: await _metaCacheFile(),
+      )..onVersionMismatch = (name, protocol) => _versionMismatch(protocol, peer: name);
       // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
       _wireSaves(engine, store);
       await server.start(port: settings.port);
@@ -625,6 +644,7 @@ class RoomController extends ChangeNotifier {
     await _disconnectClient();
     await _server?.stop();
     _server = null;
+    await _metaCache?.flush();
     members = [];
     chat = [];
     unread = 0;

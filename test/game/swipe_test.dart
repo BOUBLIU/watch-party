@@ -1,9 +1,12 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/game/api.dart';
 import 'package:watch_party/game/config.dart';
 import 'package:watch_party/game/engine.dart';
 import 'package:watch_party/game/model.dart';
 import 'package:watch_party/game/swipe.dart';
+import 'package:watch_party/game/taste.dart';
 
 import 'helpers.dart';
 
@@ -15,10 +18,17 @@ Map<String, dynamic> card(String id, {String type = 'movie', List<String> genres
   'runtime': ?runtime,
 };
 
-/// Fausse source : 30 films et 30 séries populaires, et des recos par titre.
+/// Fausse source : 30 films et 30 séries populaires, des fiches et des recos
+/// par titre.
 class FakeSources implements SwipeSources {
   int popularCalls = 0;
   final recoCalls = <String>[];
+
+  /// Fiches connues ; celles de [cached] ne coûtent rien.
+  final known = <String, TitleMeta>{};
+  final cached = <String>{};
+  final recos = <String, List<TitleMeta>>{};
+  int fetched = 0;
 
   @override
   Future<List<Map<String, dynamic>>> popular(String type, {String? genre}) async {
@@ -35,9 +45,24 @@ class FakeSources implements SwipeSources {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> recommendations(String metaId, String type) async {
-    recoCalls.add(metaId);
-    return [card('tt9${metaId.hashCode % 100}'), card('tt8${metaId.hashCode % 100}')];
+  Future<Map<String, TitleMeta>> metas(List<SignalTitle> titles, FetchBudget budget) async {
+    final out = <String, TitleMeta>{};
+    for (final t in titles) {
+      final m = known[t.id];
+      if (m == null) continue;
+      if (!cached.contains(t.id)) {
+        if (!budget.take()) continue;
+        fetched++;
+      }
+      out[t.id] = m;
+    }
+    return out;
+  }
+
+  @override
+  Future<List<TitleMeta>> recommendations(TitleMeta seed, FetchBudget budget, {int limit = 8}) async {
+    recoCalls.add(seed.id);
+    return (recos[seed.id] ?? const []).take(limit).toList();
   }
 }
 
@@ -180,25 +205,81 @@ void main() {
       expect(deck(a, const SwipeFilters(maxMinutes: 120)), ['tt1', 'tt2', 'tt4'], reason: 'durée inconnue gardée');
     });
 
-    test('reconstruction : vos listes, puis les recos, puis le populaire', () async {
-      final src = FakeSources();
+    test('reconstruction classée par vos goûts, avec la raison de chaque carte', () async {
+      final src = FakeSources()
+        ..known['tt1'] = TitleMeta(
+          id: 'tt1',
+          type: 'series',
+          name: 'Pride',
+          tmdbId: 1,
+          genres: ['Romance'],
+          directors: ['Joe Wright'],
+        )
+        ..recos['tt1'] = [
+          TitleMeta(
+            id: 'tt900',
+            type: 'series',
+            name: 'Orgueil 2',
+            tmdbId: 9,
+            genres: ['Romance'],
+            directors: ['Joe Wright'],
+          ),
+        ];
       g.swipe.setList(b, [
         {'id': 'tt777', 'type': 'movie', 'name': 'De sa liste'},
         {'id': 'pas-imdb', 'type': 'movie', 'name': 'Ignoré'},
       ]);
       g.episodeEnded(a, ep(1), together: true);
-      expect(g.swipe.needsRefill(a, const SwipeFilters()), isTrue);
-      await g.swipe.refill(src);
+      g.rate(a, 'tt1:1:1', 5, null);
+      g.rate(b, 'tt1:1:1', 5, null);
+      expect(g.swipe.needsRefill(), isTrue);
+      await g.swipe.refill(src, random: Random(1));
       final cards = g.swipe.deckFor(a, const SwipeFilters());
-      expect(cards.first['id'], 'tt777');
-      expect(cards.first['reason'], 'Dans vos listes');
-      expect(src.recoCalls, ['tt1'], reason: 'un appel par titre vu');
-      expect(cards[1]['reason'], 'Parce que vous avez regardé Pride');
-      expect(cards.last['reason'], 'Populaire en ce moment');
-      expect(g.swipe.needsRefill(a, const SwipeFilters()), isFalse);
+      expect(src.recoCalls, ['tt1'], reason: 'Pride, aimée par vous deux, sert de départ');
+      expect(cards.first['id'], 'tt900');
+      expect(cards.first['reason'], 'Parce que vous avez aimé Pride');
+      expect(cards.firstWhere((c) => c['id'] == 'tt777')['reason'], 'Dans vos listes');
+      expect(cards.any((c) => c['id'] == 'pas-imdb'), isFalse);
+      expect(cards.any((c) => c['id'] == 'tt1'), isFalse, reason: 'déjà vue ensemble');
+      expect(
+        cards.where((c) => c['reason'] == 'Populaire en ce moment' || c['reason'] == 'Pour changer un peu'),
+        isNotEmpty,
+      );
+      expect(g.swipe.needsRefill(), isFalse);
       // Après 12 h, on rafraîchit.
       clock.advance(GameConfig.swipePoolTtl + const Duration(minutes: 1));
-      expect(g.swipe.needsRefill(a, const SwipeFilters()), isTrue);
+      expect(g.swipe.needsRefill(), isTrue);
+    });
+
+    test('beaucoup de nouveaux votes : le paquet est reclassé', () async {
+      await g.swipe.refill(FakeSources());
+      expect(g.swipe.needsRefill(), isFalse);
+      clock.advance(const Duration(seconds: 1));
+      for (final c in g.swipe.deckFor(a, const SwipeFilters()).take(GameConfig.swipeRebuildVotes)) {
+        g.swipe.vote(a, c['id'] as String, SwipeChoice.no);
+      }
+      expect(g.swipe.needsRefill(), isTrue);
+    });
+
+    test('ce que vous avez voté tous les deux ne revient pas dans le paquet', () async {
+      pool(['tt5']);
+      g.swipe.vote(a, 'tt5', SwipeChoice.no);
+      g.swipe.vote(b, 'tt5', SwipeChoice.no);
+      await g.swipe.refill(FakeSources());
+      expect(g.data.swipe.deck, isNot(contains('tt5')));
+      expect(g.data.swipe.cards, contains('tt5'), reason: 'carte gardée pour les votes');
+    });
+
+    test('version rapide : peu de téléchargements', () async {
+      final src = FakeSources();
+      for (var i = 0; i < 30; i++) {
+        src.known['tt1$i'] = TitleMeta(id: 'tt1$i', type: 'movie', name: 'F$i', tmdbId: 100 + i, directors: ['R$i']);
+      }
+      src.known['tt10'] = TitleMeta(id: 'tt10', type: 'movie', name: 'F0', tmdbId: 100, rating: 8, votes: 500);
+      src.cached.add('tt10');
+      await g.swipe.refill(src, quick: true);
+      expect(src.fetched, GameConfig.swipeMetaBudgetQuick);
+      expect(g.data.swipe.cards['tt10']!['name'], 'F0', reason: 'fiche du cache utilisée');
     });
 
     test('deux demandes en même temps : une seule reconstruction', () async {
@@ -221,6 +302,31 @@ void main() {
     });
   });
 
+  test('stats : taux de match, matchs regardés, votes par joueur', () {
+    pool(['tt1', 'tt2', 'tt3', 'tt4']);
+    for (final id in ['tt1', 'tt2', 'tt3', 'tt4']) {
+      g.swipe.vote(a, id, id == 'tt1' ? SwipeChoice.love : SwipeChoice.yes);
+    }
+    g.swipe.vote(b, 'tt1', SwipeChoice.yes);
+    g.swipe.vote(b, 'tt2', SwipeChoice.no);
+    g.swipe.vote(b, 'tt3', SwipeChoice.no);
+    g.swipe.vote(b, 'tt4', SwipeChoice.love);
+    clock.advance(const Duration(days: 1));
+    g.episodeEnded(
+      a,
+      EpisodeInfo(key: 'tt1', metaId: 'tt1', seriesName: 'Film', title: 'Film', isSeries: false),
+      together: true,
+    );
+    final st = g.stats()['swipe'] as Map;
+    expect(st['bothVoted'], 4);
+    expect(st['matches'], 2);
+    expect(st['matchRate'], 0.5);
+    expect(st['watched'], 1);
+    final pa = (g.stats()['players'] as Map)[a] as Map;
+    expect(pa['swipeVotes'], 4);
+    expect(pa['swipeLoves'], 1);
+  });
+
   test('sauvegarde et rechargement', () {
     pool(['tt1']);
     g.swipe.vote(a, 'tt1', SwipeChoice.love);
@@ -233,5 +339,11 @@ void main() {
     expect(copy.swipe.matches.single.metaId, 'tt1');
     expect(copy.swipe.lists[a]!.single['type'], 'series');
     expect(copy.swipe.deck, ['tt1']);
+    g.data.swipe.taste = {
+      'genres': ['Drama'],
+    };
+    expect(GameData.fromJson(g.data.toJson()).swipe.taste, {
+      'genres': ['Drama'],
+    });
   });
 }

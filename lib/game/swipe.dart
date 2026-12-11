@@ -1,15 +1,35 @@
+import 'dart:math';
+
 import 'config.dart';
 import 'engine.dart';
 import 'model.dart';
+import 'taste.dart';
 
-/// D'où viennent les cartes. Réseau, donc uniquement sur l'hôte ; remplacé
-/// par une fausse source dans les tests.
+/// Nombre de fiches qu'on peut encore télécharger pendant une reconstruction.
+class FetchBudget {
+  FetchBudget(this.left);
+  int left;
+
+  bool take() {
+    if (left <= 0) return false;
+    left--;
+    return true;
+  }
+}
+
+/// D'où viennent les cartes et les fiches. Réseau, donc uniquement sur
+/// l'hôte ; remplacé par une fausse source dans les tests.
 abstract class SwipeSources {
   /// Titres populaires (catalogue Stremio), éventuellement d'un genre.
   Future<List<Map<String, dynamic>>> popular(String type, {String? genre});
 
-  /// Titres recommandés à partir d'un titre que vous avez regardé.
-  Future<List<Map<String, dynamic>>> recommendations(String metaId, String type);
+  /// Fiches détaillées (TMDB) des titres demandés, dans l'ordre de priorité :
+  /// depuis le cache, sinon téléchargées tant que [budget] le permet. Les
+  /// titres sans fiche sont absents du résultat.
+  Future<Map<String, TitleMeta>> metas(List<SignalTitle> titles, FetchBudget budget);
+
+  /// Titres recommandés par TMDB à partir d'une fiche.
+  Future<List<TitleMeta>> recommendations(TitleMeta seed, FetchBudget budget, {int limit});
 }
 
 /// Filtres d'un joueur. Chacun a les siens : un match ne dépend que des votes,
@@ -118,79 +138,166 @@ class SwipeRules {
     ];
   }
 
-  /// Faut-il aller chercher de nouvelles cartes avant de répondre ?
-  bool needsRefill(String me, SwipeFilters filters) =>
+  /// Faut-il reclasser le paquet ? (vide, vieux de plus de 12 h, ou beaucoup
+  /// de nouveaux votes depuis).
+  bool needsRefill() =>
       _s.deck.isEmpty ||
       _now - _s.deckBuiltAt > GameConfig.swipePoolTtl.inMilliseconds ||
+      _s.votes.values.expand((v) => v.values).where((v) => v.at > _s.deckBuiltAt).length >=
+          GameConfig.swipeRebuildVotes;
+
+  /// Presque plus de cartes à voter pour [me] avec ses filtres.
+  bool runningLow(String me, SwipeFilters filters) =>
       deckFor(me, filters, limit: GameConfig.swipePoolLow).length < GameConfig.swipePoolLow;
 
-  /// Reconstruit l'ordre commun : vos listes, puis les recommandations de vos
-  /// derniers titres vus ensemble, puis les titres populaires.
-  Future<void> refill(SwipeSources sources, {String? genre}) =>
-      _refilling ??= _refill(sources, genre).whenComplete(() => _refilling = null);
+  /// Reconstruit et classe le paquet commun avec l'algo de goût.
+  /// [quick] : peu de téléchargements (quelqu'un attend devant un paquet vide).
+  Future<void> refill(SwipeSources sources, {String? genre, bool quick = false, Random? random}) =>
+      _refilling ??= _refill(sources, genre, quick, random).whenComplete(() => _refilling = null);
 
-  Future<void> _refill(SwipeSources sources, String? genre) async {
-    final order = <String>[];
-    final fresh = <String, Map<String, dynamic>>{};
-    void add(Map<String, dynamic> card, String reason) {
-      final id = card['id'];
-      if (id is! String || !id.startsWith('tt') || fresh.containsKey(id)) return;
-      fresh[id] = {...card, 'reason': reason}..remove('id');
-      order.add(id);
+  /// Garde l'affiche et le fond de [fallback] quand [m] n'en a pas.
+  static TitleMeta _withArt(TitleMeta m, TitleMeta fallback) {
+    if ((m.poster != null || fallback.poster == null) && (m.background != null || fallback.background == null)) {
+      return m;
     }
+    return TitleMeta.fromJson({
+      ...m.toJson(),
+      'poster': ?(m.poster ?? fallback.poster),
+      'background': ?(m.background ?? fallback.background),
+    });
+  }
 
-    for (final list in _s.lists.values) {
-      for (final item in list) {
-        add(item, 'Dans vos listes');
+  static Future<T> _safe<T>(Future<T> Function() f, T fallback) async {
+    try {
+      return await f();
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  Future<void> _refill(SwipeSources sources, String? genre, bool quick, Random? random) async {
+    final data = engine.data;
+    final budget = FetchBudget(quick ? GameConfig.swipeMetaBudgetQuick : GameConfig.swipeMetaBudget);
+    final players = data.players.keys.toList();
+    final sig = Signals(data, _now);
+    final signals = {for (final p in players) p: sig.of(p)};
+
+    // 1. Fiches des titres qui en disent le plus sur vos goûts (signal fort d'abord).
+    final strength = <String, double>{};
+    for (final s in signals.values) {
+      for (final e in s.entries) {
+        strength[e.key] = max(strength[e.key] ?? 0, e.value.abs());
       }
     }
-
-    // Derniers titres vus ensemble (un par série).
-    final seeds = <String, ({String type, String name})>{};
-    final recent = engine.data.episodes.values.where((e) => e.watchedTogetherAt != null).toList()
-      ..sort((a, b) => b.watchedTogetherAt!.compareTo(a.watchedTogetherAt!));
-    for (final e in recent) {
-      if (seeds.length >= GameConfig.swipeRecoSeeds) break;
-      seeds.putIfAbsent(e.info.metaId, () => (type: e.info.isSeries ? 'series' : 'movie', name: e.info.seriesName));
-    }
-    final recos = await Future.wait(
-      seeds.entries.map((s) async {
-        try {
-          return (await sources.recommendations(s.key, s.value.type)).take(GameConfig.swipeRecosPerSeed).toList();
-        } catch (_) {
-          return const <Map<String, dynamic>>[];
-        }
-      }),
+    final known = strength.keys.where(sig.types.containsKey).toList()
+      ..sort((a, b) => strength[b]!.compareTo(strength[a]!));
+    final metas = await _safe(
+      () => sources.metas([for (final id in known) (id: id, type: sig.types[id]!)], budget),
+      <String, TitleMeta>{},
     );
-    // Une reco de chaque titre à tour de rôle, pour varier.
-    final names = seeds.values.map((s) => s.name).toList();
-    for (var round = 0; round < GameConfig.swipeRecosPerSeed; round++) {
-      for (var i = 0; i < recos.length; i++) {
-        if (round < recos[i].length) add(recos[i][round], 'Parce que vous avez regardé ${names[i]}');
+    // Sans fiche TMDB, la carte du swipe donne au moins les genres.
+    for (final id in known) {
+      final c = _s.cards[id];
+      if (!metas.containsKey(id) && c != null) metas[id] = TitleMeta.fromCard(id, c);
+    }
+    final names = {
+      for (final e in data.episodes.values) e.info.metaId: e.info.seriesName,
+      for (final m in metas.values) m.id: m.name,
+    };
+
+    // 2. Candidats : recommandations de vos titres préférés, vos listes,
+    // les titres populaires et ce qui restait du paquet.
+    final watched = _watchedTogether();
+    final matched = _matched();
+    bool eligible(String id) =>
+        id.startsWith('tt') &&
+        !watched.contains(id) &&
+        !matched.contains(id) &&
+        !players.every((p) => _s.votes[id]?.containsKey(p) ?? false);
+    final cands = <String, Candidate>{};
+    Candidate? add(TitleMeta m) => eligible(m.id) ? cands.putIfAbsent(m.id, () => Candidate(m)) : null;
+
+    final seeds = likedSeeds(signals);
+    final recos = await Future.wait([
+      for (final id in seeds)
+        if (metas[id]?.detailed ?? false)
+          _safe(
+            () => sources.recommendations(metas[id]!, budget, limit: GameConfig.swipeRecosPerSeed),
+            const <TitleMeta>[],
+          ),
+    ]);
+    final detailedSeeds = seeds.where((id) => metas[id]?.detailed ?? false).toList();
+    for (var i = 0; i < recos.length; i++) {
+      for (final m in recos[i]) {
+        add(m)?.recommendedBy.add(detailedSeeds[i]);
       }
     }
 
-    Future<List<Map<String, dynamic>>> safe(String type) async {
-      try {
-        return await sources.popular(type, genre: genre);
-      } catch (_) {
-        return const [];
+    for (final l in _s.lists.entries) {
+      for (final item in l.value) {
+        final id = item['id'] as String;
+        final c = add(TitleMeta.fromCard(id, item));
+        if (c == null) continue;
+        c.meta = _withArt(c.meta, TitleMeta.fromCard(id, item));
+        c.inListOf.add(l.key);
       }
     }
-
-    final (movies, series) = await (safe('movie'), safe('series')).wait;
+    final (movies, series) = await (
+      _safe(() => sources.popular('movie', genre: genre), const <Map<String, dynamic>>[]),
+      _safe(() => sources.popular('series', genre: genre), const <Map<String, dynamic>>[]),
+    ).wait;
     for (var i = 0; i < movies.length || i < series.length; i++) {
-      if (i < movies.length) add(movies[i], 'Populaire en ce moment');
-      if (i < series.length) add(series[i], 'Populaire en ce moment');
+      for (final c in [if (i < movies.length) movies[i], if (i < series.length) series[i]]) {
+        final id = c['id'];
+        if (id is! String) continue;
+        final cand = add(TitleMeta.fromCard(id, c));
+        if (cand == null) continue;
+        cand.meta = _withArt(cand.meta, TitleMeta.fromCard(id, c));
+        cand.popular = true;
+      }
+    }
+    for (final id in _s.deck) {
+      final c = _s.cards[id];
+      if (c != null && !cands.containsKey(id)) add(TitleMeta.fromCard(id, c));
     }
 
-    if (order.isEmpty) return;
-    _s.cards.addAll(fresh);
-    final rest = _s.deck.where((id) => !fresh.containsKey(id));
-    final deck = [...order, ...rest].take(GameConfig.swipeDeckSize * 8).toList();
+    // Fiches TMDB pour les candidats qui n'ont que leur carte (cache d'abord).
+    final bare = [
+      for (final c in cands.values)
+        if (!c.meta.detailed) (id: c.meta.id, type: c.meta.type),
+    ];
+    final upgraded = await _safe(() => sources.metas(bare, budget), <String, TitleMeta>{});
+    for (final m in upgraded.values) {
+      final c = cands[m.id];
+      // Garde l'affiche du catalogue si TMDB n'en a pas.
+      if (c != null) c.meta = _withArt(m, c.meta);
+    }
+    if (cands.isEmpty) return;
+
+    // 3. Classement pour le couple.
+    final taste = CoupleTaste(
+      profiles: {for (final p in signals.entries) p.key: TasteProfile.build(p.value, metas)},
+      signals: signals,
+      names: names,
+      known: [...metas.values, for (final c in cands.values) c.meta],
+    );
+    final ranked = taste.rank(cands.values, random: random).take(GameConfig.swipeDeckSize * 8).toList();
+    _s.taste = taste.summary();
+
+    final keep = {
+      for (final r in ranked) r.meta.id,
+      ..._s.votes.keys,
+      ...matched,
+      for (final l in _s.lists.values)
+        for (final i in l) i['id'] as String,
+    };
+    _s.cards.removeWhere((id, _) => !keep.contains(id));
+    for (final r in ranked) {
+      _s.cards[r.meta.id] = {...r.meta.card(), 'reason': r.reason};
+    }
     _s.deck
       ..clear()
-      ..addAll(deck);
+      ..addAll(ranked.map((r) => r.meta.id));
     if (genre == null) _s.deckBuiltAt = _now;
     engine.onQuietChange();
   }

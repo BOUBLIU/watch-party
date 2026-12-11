@@ -8,6 +8,7 @@ import '../game/config.dart';
 import '../game/engine.dart';
 import '../models.dart';
 import '../services/addons.dart';
+import '../services/meta_cache.dart';
 import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
 import 'protocol.dart';
@@ -19,8 +20,14 @@ import 'protocol.dart';
 ///   quand le lien TorBox ne peut pas être lu depuis une autre IP).
 /// - `GET /` : page de test (« le serveur répond »).
 class SyncServer {
-  SyncServer({String? code, this.tmdbKey, this.tmdbApi = Tmdb.api, this.game, this.simulatePartner = false})
-    : code = code ?? generateCode() {
+  SyncServer({
+    String? code,
+    this.tmdbKey,
+    this.tmdbApi = Tmdb.api,
+    this.game,
+    this.simulatePartner = false,
+    this.metaCache,
+  }) : code = code ?? generateCode() {
     final g = game;
     if (g != null) {
       _api = GameApi(
@@ -28,6 +35,7 @@ class SyncServer {
         swipeSources: StremioTmdbSources(
           addons: AddonService(),
           tmdb: Tmdb(key: tmdbKey ?? () => '', relay: () => null, apiBase: tmdbApi),
+          cache: metaCache,
         ),
       );
       g.onChange = _scheduleGameViews;
@@ -41,6 +49,9 @@ class SyncServer {
 
   /// Un appareil d'une autre version a été refusé : (son prénom, son protocole).
   void Function(String name, int protocol)? onVersionMismatch;
+
+  /// Fiches TMDB du swipe gardées sur disque (`choupiflix-meta.json`).
+  final MetaCache? metaCache;
 
   /// Jeu (notes, points, paris…). Les données vivent ici, sur le PC de l'hôte.
   final GameEngine? game;

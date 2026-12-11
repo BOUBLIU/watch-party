@@ -5,6 +5,7 @@ import '../room_controller.dart';
 import 'detail_page.dart';
 import 'components.dart';
 import '../game/config.dart';
+import 'swipe_page.dart' show swipeGenres;
 import 'theme.dart';
 import 'together_page.dart' show formatDate;
 
@@ -19,6 +20,11 @@ String _num(num v) {
 }
 
 String _stars(Object? v) => v == null ? '–' : '${_num(v as num)} ★';
+
+extension on String {
+  String ifEmpty(String other) => isEmpty ? other : this;
+}
+
 String _pct(Object? v) => v == null ? '–' : '${((v as num) * 100).round()} %';
 String _plural(num n, String one, [String? many]) => '${_num(n)} ${n > 1 ? (many ?? '${one}s') : one}';
 
@@ -303,7 +309,7 @@ class _Ranking extends StatelessWidget {
   );
 }
 
-/// Les statistiques du couple, en cinq sections. Tout est recalculé par le serveur.
+/// Les statistiques du couple, en six sections. Tout est recalculé par le serveur.
 class StatsBlock extends StatelessWidget {
   const StatsBlock({super.key, required this.stats});
   final Map<String, dynamic> stats;
@@ -327,6 +333,10 @@ class StatsBlock extends StatelessWidget {
     final unpredictable = s['unpredictable'] as Map?;
     final bought = s['mostBought'] as Map?;
     final fidelity = s['fidelity'] as Map?;
+    final swipe = s['swipe'] as Map?;
+    final taste = ((swipe?['taste'] as Map?) ?? const {}).map(
+      (k, v) => MapEntry('$k', (v as List).map((x) => k == 'genres' ? swipeGenres[x] ?? '$x' : '$x').join(', ')),
+    );
 
     final severe = _leader(players, 'averageRating', lowest: true);
     final generous = _leader(players, 'averageRating');
@@ -575,6 +585,56 @@ class StatsBlock extends StatelessWidget {
             ),
           ]),
         ]),
+
+        if (swipe != null)
+          _Section('Swipe', 'Vos votes restent secrets : seuls les matchs comptent ici.', [
+            _Grid([
+              _StatTile(
+                _Stat(
+                  Icons.favorite_outline,
+                  'Taux de match',
+                  _pct(swipe['matchRate']),
+                  (swipe['bothVoted'] as num) == 0
+                      ? 'Votez tous les deux sur les mêmes titres.'
+                      : '${_plural(swipe['matches'] as num, 'match', 'matchs')} sur '
+                            '${_plural(swipe['bothVoted'] as num, 'titre')} votés par vous deux',
+                ),
+              ),
+              _StatTile(
+                _Stat(
+                  Icons.play_circle_outline,
+                  'Matchs regardés',
+                  '${swipe['watched']} / ${swipe['matches']}',
+                  'regardés ensemble après le match',
+                ),
+              ),
+              _DuelTile(
+                _Duel(
+                  Icons.style_outlined,
+                  'Votes · coups de cœur',
+                  per(
+                    (p) =>
+                        '${_plural((p['swipeVotes'] as num?) ?? 0, 'vote')} · '
+                        '${_plural((p['swipeLoves'] as num?) ?? 0, 'coup de cœur', 'coups de cœur')}',
+                  ),
+                  small: true,
+                ),
+              ),
+              _StatTile(
+                _Stat(
+                  Icons.auto_awesome_outlined,
+                  'Vos goûts à deux',
+                  taste['genres'] ?? '–',
+                  taste.isEmpty
+                      ? 'Notez et votez : Choupiflix apprend ce que vous aimez tous les deux.'
+                      : [
+                          if (taste['directors'] != null) 'De ${taste['directors']}',
+                          if (taste['cast'] != null) 'avec ${taste['cast']}',
+                        ].join(' · ').ifEmpty('les genres que vous aimez tous les deux'),
+                ),
+              ),
+            ]),
+          ]),
       ],
     );
   }
@@ -596,7 +656,8 @@ class _StatsTabState extends State<StatsTab> {
   Widget build(BuildContext context) {
     final all = widget.view['stats'] as Map<String, dynamic>;
     final year = widget.view['yearStats'] as Map<String, dynamic>;
-    if ((all['sessions'] as num) == 0) {
+    final swiped = ((all['swipe'] as Map?)?['bothVoted'] as num? ?? 0) > 0;
+    if ((all['sessions'] as num) == 0 && !swiped) {
       return const EmptyState(
         icon: Icons.insights_outlined,
         title: 'Pas encore de statistiques',

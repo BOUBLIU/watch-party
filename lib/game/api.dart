@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'engine.dart';
 import 'model.dart';
 import 'swipe.dart';
@@ -129,8 +131,13 @@ class GameApi {
       case 'swipeDeck':
         final filters = SwipeFilters.fromJson(data['filters']);
         final src = swipeSources;
-        if (src != null && e.swipe.needsRefill(userId, filters)) {
-          await e.swipe.refill(src, genre: filters.genre);
+        if (src != null && e.swipe.runningLow(userId, filters)) {
+          // Quelqu'un attend : version rapide d'abord, le paquet complet se
+          // prépare ensuite en fond.
+          await e.swipe.refill(src, genre: filters.genre, quick: true);
+          unawaited(e.swipe.refill(src, genre: filters.genre));
+        } else if (src != null && e.swipe.needsRefill()) {
+          unawaited(e.swipe.refill(src));
         }
         return {'cards': e.swipe.deckFor(userId, filters)};
       case 'swipeVote':

@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../game/config.dart';
+import '../game/taste.dart';
 import '../models.dart';
 
 /// Un acteur dans le panneau X-Ray.
@@ -85,7 +87,9 @@ class Tmdb {
     return (uri.replace(queryParameters: {...uri.queryParameters, 'api_key': k}), const {});
   }
 
-  Future<Object?> _get(String path, [Map<String, String> query = const {}]) {
+  /// [keep] : garder la réponse en mémoire (X-Ray). Les fiches du swipe ont
+  /// leur propre cache sur disque.
+  Future<Object?> _get(String path, [Map<String, String> query = const {}, bool keep = true]) {
     final q = {'language': 'fr-FR', ...query};
     final k = key().trim();
     late final Uri uri;
@@ -98,18 +102,21 @@ class Tmdb {
       uri = r.replace(path: '${r.path}/$path', queryParameters: {...r.queryParameters, ...q});
     }
     final cacheKey = uri.replace(queryParameters: {...uri.queryParameters}..remove('api_key')).toString();
-    return _cache.putIfAbsent(cacheKey, () async {
-      final res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
-      if (res.statusCode == 401) {
-        _cache.remove(cacheKey);
-        throw Exception('Clé TMDB refusée : vérifie-la dans Réglages → X-Ray.');
-      }
-      if (res.statusCode != 200) {
-        _cache.remove(cacheKey);
-        throw Exception('TMDB : erreur ${res.statusCode}');
-      }
-      return jsonDecode(utf8.decode(res.bodyBytes));
-    });
+    if (!keep) return _fetch(uri, headers, cacheKey);
+    return _cache.putIfAbsent(cacheKey, () => _fetch(uri, headers, cacheKey));
+  }
+
+  Future<Object?> _fetch(Uri uri, Map<String, String> headers, String cacheKey) async {
+    final res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+    if (res.statusCode == 401) {
+      _cache.remove(cacheKey);
+      throw Exception('Clé TMDB refusée : vérifie-la dans Réglages → X-Ray.');
+    }
+    if (res.statusCode != 200) {
+      _cache.remove(cacheKey);
+      throw Exception('TMDB : erreur ${res.statusCode}');
+    }
+    return jsonDecode(utf8.decode(res.bodyBytes));
   }
 
   /// Vérifie une clé (bouton « Vérifier » des réglages).
@@ -273,47 +280,61 @@ class Tmdb {
     10768: ['War'],
   };
 
-  /// Titres recommandés par TMDB à partir d'un titre IMDb, au format des cartes
-  /// du swipe (avec leur identifiant IMDb, indispensable pour les lire).
-  Future<List<Map<String, dynamic>>> recommendations(String imdbId, String type, {int limit = 8}) async {
+  /// Identifiant TMDB d'un titre IMDb (null s'il est inconnu).
+  Future<int?> findId(String imdbId, String type) async {
     final kind = type == 'series' ? 'tv' : 'movie';
-    final found = await _get('find/$imdbId', {'external_source': 'imdb_id'});
+    final found = await _get('find/$imdbId', {'external_source': 'imdb_id'}, false);
     final hits = _list(found, '${kind}_results');
-    if (hits.isEmpty) return const [];
-    final recos = _list(await _get('$kind/${hits.first['id']}/recommendations'), 'results');
-    final details = await Future.wait(
-      recos.take(limit * 2).map((r) async {
-        try {
-          return await _get('$kind/${r['id']}', {'append_to_response': 'external_ids'});
-        } catch (_) {
-          return null;
-        }
-      }),
+    return hits.isEmpty ? null : (hits.first['id'] as num?)?.toInt();
+  }
+
+  /// Fiche d'un titre pour l'algo du swipe : de quoi l'afficher, ses genres,
+  /// réalisateurs, acteurs, mots-clés et titres recommandés. Null sans
+  /// identifiant IMDb (impossible à lire dans Choupiflix).
+  Future<TitleMeta?> titleMeta(String type, int tmdbId, {required int now}) async {
+    final kind = type == 'series' ? 'tv' : 'movie';
+    final d = await _get('$kind/$tmdbId', {
+      'append_to_response': 'credits,keywords,recommendations,external_ids',
+    }, false);
+    if (d is! Map) return null;
+    final imdb = _text(d['external_ids'], 'imdb_id') ?? _text(d, 'imdb_id');
+    final name = _text(d, kind == 'tv' ? 'name' : 'title');
+    if (imdb == null || !imdb.startsWith('tt') || name == null) return null;
+    final runtimes = d['episode_run_time'];
+    final runtime = d['runtime'] ?? (runtimes is List && runtimes.isNotEmpty ? runtimes.first : null);
+    final date = _text(d, kind == 'tv' ? 'first_air_date' : 'release_date');
+    final vote = d['vote_average'];
+    final credits = d['credits'];
+    final cast = _list(credits, 'cast').toList()
+      ..sort((a, b) => ((a['order'] as num?) ?? 999).compareTo((b['order'] as num?) ?? 999));
+    final directors = kind == 'tv'
+        ? [for (final c in _list(d, 'created_by')) ?_text(c, 'name')]
+        : [
+            for (final c in _list(credits, 'crew'))
+              if (c['job'] == 'Director') ?_text(c, 'name'),
+          ];
+    final keywords = _list(d['keywords'], kind == 'tv' ? 'results' : 'keywords');
+    return TitleMeta(
+      id: imdb,
+      type: type == 'series' ? 'series' : 'movie',
+      name: name,
+      tmdbId: tmdbId,
+      poster: photo(d['poster_path'] as String?, size: 'w500'),
+      background: photo(d['backdrop_path'] as String?, size: 'w1280'),
+      year: date != null && date.length >= 4 ? date.substring(0, 4) : null,
+      description: _text(d, 'overview'),
+      genres: {for (final g in _list(d, 'genres')) ...?_genres[(g['id'] as num?)?.toInt()]}.toList(),
+      runtime: runtime is num && runtime > 0 ? runtime.toInt() : null,
+      rating: vote is num && vote > 0 ? (vote * 10).round() / 10 : null,
+      votes: (d['vote_count'] as num?)?.toInt() ?? 0,
+      directors: directors.toSet().take(3).toList(),
+      cast: [for (final c in cast.take(GameConfig.tasteTopCast)) ?_text(c, 'name')],
+      keywords: [for (final k in keywords.take(GameConfig.tasteTopKeywords)) ?_text(k, 'name')],
+      recos: [
+        for (final r in _list(d['recommendations'], 'results').take(12))
+          if (r['id'] is num) (r['id'] as num).toInt(),
+      ],
+      fetchedAt: now,
     );
-    final out = <Map<String, dynamic>>[];
-    for (final d in details) {
-      if (d is! Map) continue;
-      final imdb = _text(d['external_ids'], 'imdb_id') ?? _text(d, 'imdb_id');
-      final name = _text(d, kind == 'tv' ? 'name' : 'title');
-      if (imdb == null || name == null) continue;
-      final runtimes = d['episode_run_time'];
-      final runtime = d['runtime'] ?? (runtimes is List && runtimes.isNotEmpty ? runtimes.first : null);
-      final date = _text(d, kind == 'tv' ? 'first_air_date' : 'release_date');
-      final vote = d['vote_average'];
-      out.add({
-        'id': imdb,
-        'type': type,
-        'name': name,
-        'poster': ?photo(d['poster_path'] as String?, size: 'w500'),
-        'background': ?photo(d['backdrop_path'] as String?, size: 'w1280'),
-        'year': ?(date != null && date.length >= 4 ? date.substring(0, 4) : null),
-        'genres': {for (final g in _list(d, 'genres')) ...?_genres[(g['id'] as num?)?.toInt()]}.toList(),
-        if (runtime is num && runtime > 0) 'runtime': runtime.toInt(),
-        if (vote is num && vote > 0) 'rating': (vote * 10).round() / 10,
-        'description': ?_text(d, 'overview'),
-      });
-      if (out.length >= limit) break;
-    }
-    return out;
   }
 }

@@ -1052,6 +1052,23 @@ class GameEngine {
     final pactTotal = pactKeys.union(soloKeys).length;
     final faithful = pactKeys.difference(soloKeys).length;
 
+    // ---------------------------------------------------------------- Swipe
+    // Taux de match : sur les titres que vous avez votés tous les deux.
+    final sw = data.swipe;
+    final bothVoted = metaId != null
+        ? 0
+        : sw.votes.values
+              .where((v) => players.every(v.containsKey) && _inYear(v.values.map((x) => x.at).reduce(math.max), year))
+              .length;
+    final swMatches = sw.matches.where((m) => _inYear(m.at, year) && (metaId == null || m.metaId == metaId)).toList();
+    final watchedMatches = swMatches
+        .where(
+          (m) => data.episodes.values.any(
+            (e) => e.info.metaId == m.metaId && e.watchedTogetherAt != null && e.watchedTogetherAt! >= m.at,
+          ),
+        )
+        .length;
+
     // ---------------------------------------------------------- Par joueur
     final perPlayer = <String, Map<String, dynamic>>{};
     for (final p in players) {
@@ -1105,6 +1122,8 @@ class GameEngine {
         'jokersUsed': data.pactEvents
             .where((e) => e.type == 'joker' && e.userId == p && inScope(e.at, e.metaId))
             .length,
+        'swipeVotes': sw.votes.values.where((v) => v[p] != null && _inYear(v[p]!.at, year)).length,
+        'swipeLoves': sw.votes.values.where((v) => v[p]?.choice == SwipeChoice.love && _inYear(v[p]!.at, year)).length,
         'betrayals': data.pactEvents
             .where((e) => e.type == 'betrayal' && e.userId == p && inScope(e.at, e.metaId))
             .length,
@@ -1155,6 +1174,14 @@ class GameEngine {
       'mostBought': mostBought,
       // Pacte
       'fidelity': pactTotal == 0 ? null : {'rate': faithful / pactTotal, 'together': faithful, 'total': pactTotal},
+      // Swipe
+      'swipe': {
+        'bothVoted': bothVoted,
+        'matches': swMatches.length,
+        'matchRate': bothVoted == 0 ? null : swMatches.length / bothVoted,
+        'watched': watchedMatches,
+        'taste': sw.taste,
+      },
       'players': perPlayer,
     };
   }

@@ -106,7 +106,73 @@ abstract final class GameConfig {
   static const swipePendingWindow = 10;
   static const swipePendingEvery = 3;
 
-  /// Recommandations TMDB : à partir des 5 derniers titres vus ensemble, 8 chacun.
-  static const swipeRecoSeeds = 5;
+  /// Recommandations TMDB : à partir des 8 titres que vous avez le plus aimés,
+  /// 8 chacun.
+  static const swipeRecoSeeds = 8;
   static const swipeRecosPerSeed = 8;
+
+  /// Le paquet est aussi reclassé après 30 nouveaux votes (vos goûts ont bougé).
+  static const swipeRebuildVotes = 30;
+
+  /// Fiches TMDB téléchargées au plus par reconstruction (les autres viennent du
+  /// cache, gardé 30 jours). « Rapide » : quand le paquet est vide et qu'on attend.
+  static const swipeMetaBudget = 120;
+  static const swipeMetaBudgetQuick = 10;
+  static const metaCacheDays = 30;
+
+  // ------------------------------------------------- Algo de goût
+  /// Signal d'une personne pour un titre, de −2 à +2 :
+  /// note − 3, Oui +1, Non −1, Coup de cœur +2, moment préféré +0,5, abandon −0,5.
+  static const signalYes = 1.0;
+  static const signalNo = -1.0;
+  static const signalLove = 2.0;
+  static const signalMoment = 0.5;
+  static const signalAbandon = -0.5;
+  static const signalMax = 2.0;
+
+  /// Abandon : rien regardé depuis 21 jours après au moins 10 min, sans finir
+  /// le film, ou sans dépasser 3 épisodes d'une série.
+  static const abandonDays = 21;
+  static const abandonMinSeconds = 600;
+  static const abandonMaxEpisodes = 3;
+
+  /// Poids d'un élément = somme des signaux / (nombre de titres + 2) : un acteur
+  /// vu une seule fois ne pèse pas autant qu'un réalisateur adoré cinq fois.
+  static const tasteShrink = 2.0;
+
+  /// Importance de chaque type d'élément dans le score.
+  static const tasteGenre = 1.0;
+  static const tasteDirector = 1.5;
+  static const tasteCast = 1.0;
+  static const tasteKeyword = 1.0;
+
+  /// Éléments gardés par titre.
+  static const tasteTopCast = 5;
+  static const tasteTopKeywords = 10;
+
+  /// Titre aimé par vous deux (signal moyen ≥ 0,5) : sert de point de départ
+  /// aux recommandations.
+  static const tasteSeedMin = 0.5;
+
+  /// Bonus de qualité : (note TMDB − 6,5) × 0,15, borné à ±0,4, dès 50 votes.
+  static const qualityPivot = 6.5;
+  static const qualityFactor = 0.15;
+  static const qualityMax = 0.4;
+  static const qualityMinVotes = 50;
+
+  /// Recommandé par plusieurs titres aimés : +0,15 par titre en plus (max +0,45).
+  static const coRecoBonus = 0.15;
+  static const coRecoMax = 0.45;
+
+  /// Dans « Ma liste » d'un·e de vous (+0,3) ou des deux (+0,6).
+  static const listBonus = 0.3;
+
+  /// Paquet : les 40 meilleurs, plus 10 au hasard (1 carte sur 5) pour découvrir.
+  static const deckTop = 40;
+  static const deckExplore = 10;
+  static const deckExploreEvery = 5;
+
+  /// Raison « Avec tel acteur / De tel réalisateur » dès que vous l'aimez tous
+  /// les deux à ce point.
+  static const reasonPersonMin = 0.3;
 }
