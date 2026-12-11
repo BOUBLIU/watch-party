@@ -67,7 +67,6 @@ void main() {
         targetKey: 'tt1:1:2',
         text: 'Pari $p',
         probability: p,
-        category: 'test',
         createdAt: clock.t,
       );
       g.data.bets.add(b0);
@@ -165,5 +164,47 @@ void main() {
     expect(g.stats(year: 2026)['episodesTogether'], 1);
     expect(g.stats(year: 2027)['episodesTogether'], 1);
     expect(g.stats()['episodesTogether'], 2);
+  });
+
+  test('frise : épisodes et films vus ensemble, affiche, notes et commentaires', () {
+    g.episodeEnded(
+      a,
+      EpisodeInfo(
+        key: 'tt1:1:1',
+        metaId: 'tt1',
+        seriesName: 'Pride',
+        title: 'Pride · S1:É1',
+        season: 1,
+        episode: 1,
+        nextKey: 'tt1:1:2',
+        poster: 'https://img/pride.jpg',
+      ),
+      together: true,
+    );
+    clock.advance(const Duration(hours: 1));
+    g.episodeEnded(a, ep(2), together: true); // ancienne version : sans affiche
+    clock.advance(const Duration(hours: 1));
+    g.episodeEnded(
+      b,
+      EpisodeInfo(key: 'tt9', metaId: 'tt9', seriesName: 'Dune', title: 'Dune', isSeries: false),
+      together: true,
+    );
+    g.episodeEnded(a, ep(3), together: false); // vu seul : pas dans la frise
+    g.rate(a, 'tt1:1:1', 5, 'Le bal !');
+    g.rate(b, 'tt1:1:1', 4, 'Trop mignon');
+    g.rate(a, 'tt9', 3, null);
+    g.addMoment(b, videoId: 'tt1:1:1', metaId: 'tt1', type: 'series', title: 'Pride', position: 754, note: 'La danse');
+
+    final frise = (g.view(a)['episodes'] as List).cast<Map<String, dynamic>>();
+    expect(frise.map((e) => e['key']), ['tt9', 'tt1:1:2', 'tt1:1:1']);
+    expect(frise[0]['isSeries'], isFalse);
+    expect(frise[1]['poster'], 'https://img/pride.jpg', reason: 'affiche de la série reprise');
+    final e1 = frise[2];
+    expect(e1['mine']['comment'], 'Le bal !');
+    expect(e1['others'][b]['comment'], 'Trop mignon');
+    expect((e1['moments'] as List).single['note'], 'La danse');
+    // Chez Léa, ma note du film reste cachée tant qu'elle n'a pas noté.
+    final dune = (g.view(b)['episodes'] as List).first;
+    expect(dune['others'][a], {'voted': true});
   });
 }

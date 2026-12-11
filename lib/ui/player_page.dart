@@ -11,6 +11,7 @@ import '../models.dart';
 import '../room_controller.dart';
 import '../game/engine.dart' show GameError;
 import 'chat_view.dart';
+import 'episode_end_page.dart' show EpisodeEndPage, gameEpisode;
 import 'xray_panel.dart';
 
 class PlayerPage extends StatefulWidget {
@@ -115,6 +116,8 @@ class _PlayerPageState extends State<PlayerPage> {
       if (_xray && mounted) setState(() => _xray = false);
       return;
     }
+    // En pause : les commandes restent visibles (qui a mis en pause, Noter…).
+    if (mounted) _bump();
     if (!room.settings.xrayOnPause) return;
     // Petit délai : pas de X-Ray pour une pause d'une fraction de seconde
     // (synchronisation, chargement).
@@ -346,7 +349,9 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
             const Spacer(),
-            if (Platform.isAndroid)
+            if (Platform.isAndroid) ...[
+              _PausedBy(room: room),
+              const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -365,7 +370,20 @@ class _PlayerPageState extends State<PlayerPage> {
                   ),
                 ],
               ),
+            ],
             const Spacer(),
+            // Juste au-dessus de la barre : qui a mis en pause (à gauche, au-dessus
+            // du bouton pause) et le bouton pour noter (à droite).
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  if (!Platform.isAndroid) _PausedBy(room: room),
+                  const Spacer(),
+                  _RateButton(room: room),
+                ],
+              ),
+            ),
             _seekBar(),
             Row(
               children: [
@@ -539,6 +557,105 @@ class _PlayerPageState extends State<PlayerPage> {
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
+}
+
+/// « Noter » : seulement en pause, vers la fin de l'épisode ou du film.
+class _RateButton extends StatefulWidget {
+  const _RateButton({required this.room});
+  final RoomController room;
+
+  @override
+  State<_RateButton> createState() => _RateButtonState();
+}
+
+class _RateButtonState extends State<_RateButton> {
+  bool _busy = false;
+
+  Future<void> _open() async {
+    final room = widget.room;
+    setState(() => _busy = true);
+    try {
+      final key = await room.reportEnd();
+      if (!mounted || key == null) return;
+      if (gameEpisode(room.gameView.value, key) == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('On note ce qu\'on a regardé ensemble : il faut être connectés tous les deux.')),
+        );
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => EpisodeEndPage(room: room, episodeKey: key),
+        ),
+      );
+    } on GameError catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = widget.room;
+    return StreamBuilder<bool>(
+      stream: room.player.stream.playing,
+      builder: (context, _) => StreamBuilder<Duration>(
+        stream: room.player.stream.position,
+        builder: (context, _) => ValueListenableBuilder<Map<String, dynamic>?>(
+          valueListenable: room.gameView,
+          builder: (context, view, _) {
+            if (room.player.state.playing || view == null || !room.nearEnd) return const SizedBox.shrink();
+            final m = room.current;
+            final ep = gameEpisode(view, m?.videoId ?? m?.metaId ?? '');
+            final rated = ep?['mine'] != null;
+            return FilledButton.icon(
+              onPressed: _busy ? null : _open,
+              style: FilledButton.styleFrom(
+                backgroundColor: rated ? Colors.white24 : Colors.amber,
+                foregroundColor: rated ? Colors.white : Colors.black,
+              ),
+              icon: Icon(rated ? Icons.star_rounded : Icons.star_outline_rounded),
+              label: Text(rated ? 'Nos notes' : 'Noter'),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// « Mis en pause par Léa » / « par toi », au-dessus du bouton pause.
+class _PausedBy extends StatelessWidget {
+  const _PausedBy({required this.room});
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: room,
+    builder: (context, _) {
+      final s = room.remote;
+      final who = s.pausedBy;
+      if (!room.inRoom || s.playing || who == null || s.waitingFor != null) {
+        return const SizedBox.shrink();
+      }
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.pause_circle_filled, color: Colors.white70, size: 18),
+            const SizedBox(width: 6),
+            Text(
+              'Mis en pause par ${who == room.myName ? 'toi' : who}',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class _PlayButton extends StatelessWidget {

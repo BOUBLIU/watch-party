@@ -7,7 +7,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
-import 'game/claude.dart';
 import 'game/config.dart';
 import 'game/engine.dart';
 import 'game/model.dart' show EpisodeInfo;
@@ -73,10 +72,7 @@ class RoomController extends ChangeNotifier {
   Future<GameEngine> _loadEngine() async {
     final dir = await getApplicationSupportDirectory();
     final store = GameStore(File('${dir.path}/choupiflix-jeu.json'));
-    final engine = GameEngine(
-      data: store.load(),
-      ai: () => settings.claudeKey.isEmpty ? null : ClaudeAI(apiKey: settings.claudeKey, model: settings.claudeModel),
-    );
+    final engine = GameEngine(data: store.load());
     _store = store;
     return engine;
   }
@@ -101,6 +97,25 @@ class RoomController extends ChangeNotifier {
 
   String get userId => settings.userId;
 
+  /// Rempli quand le salon compte déjà deux joueurs et que cet appareil
+  /// (une tablette…) n'en fait pas partie : il faut choisir qui l'utilise.
+  List<({String id, String name})>? identityChoices;
+
+  /// Cet appareil devient celui de [id] (mêmes points, notes, paris…).
+  Future<void> chooseIdentity(String id) async {
+    identityChoices = null;
+    settings.userId = id;
+    gameView.value = null;
+    notifyListeners();
+    await reconnect();
+  }
+
+  /// Ignore la question : cet appareil regarde sans participer au jeu.
+  void skipIdentity() {
+    identityChoices = null;
+    notifyListeners();
+  }
+
   /// Prénom de l'autre joueur (d'après la vue du jeu).
   String? get otherPlayerName {
     for (final p in (gameView.value?['players'] as List? ?? const [])) {
@@ -110,32 +125,56 @@ class RoomController extends ChangeNotifier {
   }
 
   /// Fin d'épisode (90 %) : prévient le serveur une seule fois par lancement.
+  /// Vers la fin (90 %) d'un épisode ou d'un film : on l'enregistre comme vu
+  /// (points, paris). Aucun écran ne s'ouvre : on note avec le bouton « Noter ».
   void _checkEpisodeEnd() {
-    final m = current;
-    final d = player.state.duration;
-    if (m == null || !inRoom || m.metaType != 'series' || m.videoId == null || d == Duration.zero) return;
-    final mark = '${m.videoId}#${remote.version}';
-    if (_endReported == mark) return;
-    if (player.state.position.inMilliseconds / d.inMilliseconds < GameConfig.episodeEndFraction) return;
-    _endReported = mark;
+    if (!nearEnd || _endReported == _endMark) return;
     unawaited(
-      game('episodeEnd', {
-        'episode': EpisodeInfo(
-          key: m.videoId!,
-          metaId: m.metaId ?? m.videoId!.split(':').first,
-          seriesName: m.name ?? m.title,
-          title: m.episodeLabel == null ? m.title : '${m.name ?? ''} · ${m.episodeLabel}',
-          season: m.season,
-          episode: m.episode,
-          nextKey: m.nextVideoId,
-          nextLabel: m.nextLabel,
-          isFinale: m.isFinale,
-        ).toJson(),
-      }).catchError((e) {
+      reportEnd().catchError((e) {
         Diag.log('Jeu : fin d\'épisode non enregistrée ($e)');
         return null;
       }),
     );
+  }
+
+  String? get _endMark {
+    final m = current;
+    final key = m?.videoId ?? m?.metaId;
+    return key == null ? null : '$key#${remote.version}';
+  }
+
+  /// Épisode ou film en cours, au-delà de 90 % (bouton « Noter »).
+  bool get nearEnd {
+    final m = current;
+    final d = player.state.duration;
+    if (m == null || !inRoom || (m.videoId ?? m.metaId) == null || d == Duration.zero) return false;
+    if (m.metaType != 'series' && m.metaType != 'movie') return false;
+    return player.state.position.inMilliseconds / d.inMilliseconds >= GameConfig.episodeEndFraction;
+  }
+
+  /// Enregistre la fin de l'épisode / du film en cours et renvoie sa clé.
+  Future<String?> reportEnd() async {
+    final m = current;
+    final key = m?.videoId ?? m?.metaId;
+    if (m == null || key == null) return null;
+    _endReported = _endMark;
+    final series = m.metaType == 'series';
+    await game('episodeEnd', {
+      'episode': EpisodeInfo(
+        key: key,
+        metaId: m.metaId ?? key.split(':').first,
+        seriesName: m.name ?? m.title,
+        title: !series || m.episodeLabel == null ? (m.name ?? m.title) : '${m.name ?? ''} · ${m.episodeLabel}',
+        season: series ? m.season : null,
+        episode: series ? m.episode : null,
+        nextKey: series ? m.nextVideoId : null,
+        nextLabel: series ? m.nextLabel : null,
+        isFinale: series && m.isFinale,
+        isSeries: series,
+        poster: m.poster,
+      ).toJson(),
+    });
+    return key;
   }
 
   late final tmdb = Tmdb(key: () => settings.tmdbKey, relay: () => isHost ? null : _client?.tmdbRelay);
@@ -510,6 +549,11 @@ class RoomController extends ChangeNotifier {
         final ev = msg['event'];
         if (ev is Map<String, dynamic>) _gameEvents.add(ev);
         return;
+      case 'gameIdentity':
+        identityChoices = [
+          for (final p in (msg['players'] as List? ?? const []))
+            if (p is Map) (id: '${p['id']}', name: '${p['name']}'),
+        ];
       case 'gameReply':
         final c = _replies.remove((msg['req'] as num?)?.toInt());
         if (c != null && !c.isCompleted) {
@@ -739,6 +783,7 @@ class RoomController extends ChangeNotifier {
       updatedAt: _client!.serverNow() + (type == 'play' ? SyncServer.resumeLeadMs : 0),
       version: remote.version,
       by: myName,
+      pausedBy: type == 'pause' ? myName : (type == 'seek' && !playing ? remote.pausedBy : null),
     );
     notifyListeners();
   }

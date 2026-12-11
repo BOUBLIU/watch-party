@@ -31,6 +31,21 @@ void main() {
     expect(() => g.pactPropose(b, series, 'Pride', PactMode.soft), throwsA(isA<GameError>()));
   });
 
+  test('proposition : l\'affiche part avec le pacte (pop-up chez l\'autre) ; refus prévenu', () {
+    g.pactPropose(a, series, 'Pride', PactMode.soft, poster: 'https://img/pride.jpg');
+    final seen = (g.view(b)['pacts'] as List).single;
+    expect(seen['poster'], 'https://img/pride.jpg');
+    expect(seen['status'], 'proposed');
+    expect(seen['proposedBy'], a);
+    g.pactEnd(b, series);
+    expect(g.data.notices.last.toUserId, a);
+    expect(g.data.notices.last.text, contains('refusé'));
+    expect(g.view(b)['pacts'], isEmpty);
+    // Une adresse d'image bizarre n'est pas gardée.
+    g.pactPropose(a, series, 'Pride', PactMode.soft, poster: 'javascript:alert(1)');
+    expect(g.data.pacts[series]!.poster, isNull);
+  });
+
   test('strict : lancer seul est bloqué tant qu\'aucun joker n\'est utilisé', () {
     activate(PactMode.strict);
     expect(g.pactCheck(a, series, e3)['protected'], isTrue);

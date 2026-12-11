@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../game/engine.dart' show GameError;
 import '../room_controller.dart';
 import 'bets_widgets.dart';
-import 'episode_end_page.dart';
+import 'frise_tab.dart';
 import 'shop_tab.dart';
 import 'stats_tabs.dart';
 import 'theme.dart';
 
-/// Espace « Nous » : paris, boutique, points, notes, stats et souvenirs.
+/// Espace « Nous » : frise de ce qu'on a vu (notes et commentaires), paris,
+/// boutique, stats, souvenirs et points.
 class TogetherPage extends StatelessWidget {
   const TogetherPage({super.key, required this.room, this.initialTab = 0, this.embedded = false});
 
@@ -17,7 +19,7 @@ class TogetherPage extends StatelessWidget {
   /// Affiché dans un onglet de l'accueil (pas de bouton retour).
   final bool embedded;
 
-  static const tabs = ['Paris', 'Boutique', 'Stats', 'Souvenirs', 'Points', 'Notes'];
+  static const tabs = ['Frise', 'Paris', 'Boutique', 'Stats', 'Souvenirs', 'Points'];
 
   @override
   Widget build(BuildContext context) {
@@ -45,14 +47,21 @@ class TogetherPage extends StatelessWidget {
                 'Tout est gardé sur le PC de l\'hôte.',
               );
             }
-            return TabBarView(
+            final tabs = TabBarView(
               children: [
+                FriseTab(room: room, view: view),
                 BetsTab(room: room, view: view),
                 ShopTab(room: room, view: view),
                 StatsTab(view: view),
                 MemoriesTab(room: room, view: view),
                 PointsTab(view: view),
-                RatingsTab(room: room, view: view),
+              ],
+            );
+            if ((view['players'] as List).length <= 2) return tabs;
+            return Column(
+              children: [
+                _ExtraProfileBanner(room: room, view: view),
+                Expanded(child: tabs),
               ],
             );
           },
@@ -60,6 +69,87 @@ class TogetherPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Plus de deux profils (tablette connectée avant la limite à 2 joueurs) :
+/// on rattache le profil en trop au bon joueur pour que stats, paris et pactes
+/// soient justes.
+class _ExtraProfileBanner extends StatelessWidget {
+  const _ExtraProfileBanner({required this.room, required this.view});
+  final RoomController room;
+  final Map<String, dynamic> view;
+
+  List<Map> get _players => (view['players'] as List).cast<Map>();
+
+  String _label(Map p) => '${p['id'] == view['me'] ? 'Moi' : p['name']} (🪙 ${p['balance']})';
+
+  Future<void> _fix(BuildContext context) async {
+    final me = view['me'];
+    // On ne peut pas supprimer son propre profil depuis son appareil.
+    final from = await showDialog<Map>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Quel profil est en trop ?'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text('Celui créé par l\'appareil en plus (tablette…).', style: TextStyle(color: AppColors.textDim)),
+          ),
+          for (final p in _players)
+            if (p['id'] != me) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p), child: Text(_label(p))),
+        ],
+      ),
+    );
+    if (from == null || !context.mounted) return;
+    final into = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('À qui appartient « ${from['name']} » ?'),
+        children: [
+          Container(
+            constraints: const BoxConstraints(maxWidth: 420),
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              'Ses points, notes et paris seront ajoutés à ce profil, puis « ${from['name']} » disparaîtra. '
+              'L\'appareil concerné demandera qui l\'utilise.',
+              style: const TextStyle(color: AppColors.textDim),
+            ),
+          ),
+          for (final p in _players)
+            if (p['id'] != from['id'])
+              SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p['id'] as String), child: Text(_label(p))),
+        ],
+      ),
+    );
+    if (into == null) return;
+    try {
+      await room.game('mergePlayer', {'from': from['id'], 'into': into});
+    } on GameError catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    color: const Color(0xFF3A2A0A),
+    padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+    child: Row(
+      children: [
+        const Icon(Icons.tablet_android, color: Colors.amber),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            'Il y a ${_players.length} profils (${_players.map((p) => p['name']).join(', ')}) : '
+            'un appareil en plus en a créé un. Le jeu se joue à deux.',
+          ),
+        ),
+        TextButton(onPressed: () => _fix(context), child: const Text('Corriger')),
+      ],
+    ),
+  );
 }
 
 class _Empty extends StatelessWidget {
@@ -143,46 +233,6 @@ class PointsTab extends StatelessWidget {
                 fontWeight: FontWeight.w800,
                 fontSize: 16,
                 color: (e['amount'] as num) > 0 ? AppColors.green : Colors.redAccent,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// Notes des épisodes vus ensemble.
-class RatingsTab extends StatelessWidget {
-  const RatingsTab({super.key, required this.room, required this.view});
-  final RoomController room;
-  final Map<String, dynamic> view;
-
-  @override
-  Widget build(BuildContext context) {
-    final eps = (view['episodes'] as List).cast<Map<String, dynamic>>();
-    if (eps.isEmpty) return const _Empty('Les épisodes vus ensemble jusqu\'au bout apparaîtront ici.');
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        for (final e in eps)
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: ListTile(
-              title: Text(e['title'] as String? ?? ''),
-              subtitle: Text(
-                e['mine'] == null
-                    ? 'À noter'
-                    : e['revealed'] == true
-                    ? 'Notes révélées${e['bigDisagreement'] == true ? ' · ⚡ Gros désaccord' : ''}'
-                    : 'En attente de l\'autre note',
-              ),
-              trailing: e['mine'] == null
-                  ? const Icon(Icons.star_outline_rounded, color: Colors.amber)
-                  : Stars(value: ((e['mine'] as Map)['stars'] as num).toInt(), size: 16),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => EpisodeEndPage(room: room, episodeKey: e['key'] as String),
-                ),
               ),
             ),
           ),

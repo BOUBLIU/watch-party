@@ -108,6 +108,7 @@ class PlaybackState {
     this.version = 0,
     this.by,
     this.waitingFor,
+    this.pausedBy,
   });
 
   final MediaInfo? media;
@@ -128,6 +129,9 @@ class PlaybackState {
   /// Pause automatique : le salon attend que cette personne ait fini de charger.
   final String? waitingFor;
 
+  /// Qui a mis en pause (pause manuelle uniquement).
+  final String? pausedBy;
+
   double positionAt(int serverNowMs) {
     if (!playing) return position;
     final elapsed = (serverNowMs - updatedAt) / 1000.0;
@@ -142,6 +146,7 @@ class PlaybackState {
     'version': version,
     if (by != null) 'by': by,
     if (waitingFor != null) 'waitingFor': waitingFor,
+    if (pausedBy != null) 'pausedBy': pausedBy,
   };
 
   static PlaybackState fromJson(Object? json) {
@@ -154,6 +159,7 @@ class PlaybackState {
       version: (json['version'] as num?)?.toInt() ?? 0,
       by: json['by'] as String?,
       waitingFor: json['waitingFor'] as String?,
+      pausedBy: json['pausedBy'] as String?,
     );
   }
 }

@@ -10,8 +10,8 @@ import '../services/tailscale.dart';
 import 'browse_view.dart';
 import 'detail_page.dart';
 import 'together_page.dart';
-import 'episode_end_page.dart';
 import 'home_view.dart';
+import 'pact_ui.dart' show PactInviteDialog;
 import 'player_page.dart';
 import 'room_page.dart';
 import 'settings_page.dart';
@@ -32,16 +32,10 @@ class _ShellState extends State<Shell> {
   StreamSubscription? _sub;
   StreamSubscription? _gameSub;
 
-  /// Fin d'épisode : l'écran (résultats, note, paris) s'ouvre par-dessus le lecteur.
-  /// Notification : bandeau en bas de l'écran.
+  /// Notification : bandeau en bas de l'écran. (La fin d'épisode n'ouvre plus
+  /// rien toute seule : on note avec le bouton « Noter » du lecteur.)
   void _onGameEvent(Map<String, dynamic> e) {
     switch (e['kind']) {
-      case 'episodeEnd':
-        navigatorKey.currentState?.push(
-          MaterialPageRoute(
-            builder: (_) => EpisodeEndPage(room: widget.room, episodeKey: e['key'] as String),
-          ),
-        );
       case 'notice':
         messengerKey.currentState?.showSnackBar(
           SnackBar(content: Text(e['text'] as String? ?? ''), duration: const Duration(seconds: 6)),
@@ -68,6 +62,8 @@ class _ShellState extends State<Shell> {
     // Quand quelqu'un lance un film dans le salon, le lecteur s'ouvre tout seul.
     _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
     _gameSub = widget.room.gameEvents.listen(_onGameEvent);
+    widget.room.addListener(_onRoom);
+    widget.room.gameView.addListener(_onGameView);
     // Salon ouvert / rejoint automatiquement : aucune manipulation.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // Tailscale d'abord (sans attendre) : l'invité·e réessaie de toute façon
@@ -93,7 +89,77 @@ class _ShellState extends State<Shell> {
   void dispose() {
     _sub?.cancel();
     _gameSub?.cancel();
+    widget.room.removeListener(_onRoom);
+    widget.room.gameView.removeListener(_onGameView);
     super.dispose();
+  }
+
+  bool _askingIdentity = false;
+
+  /// Propositions de pacte déjà montrées pendant cette session.
+  final _shownPacts = <String>{};
+  bool _showingPact = false;
+
+  void _onGameView() {
+    final view = widget.room.gameView.value;
+    if (view == null || _showingPact) return;
+    final me = view['me'];
+    for (final p in (view['pacts'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+      final id = '${p['metaId']}@${p['createdAt']}';
+      if (p['status'] != 'proposed' || p['proposedBy'] == me || _shownPacts.contains(id)) continue;
+      _shownPacts.add(id);
+      _showingPact = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final ctx = navigatorKey.currentContext;
+        if (ctx != null) {
+          await showDialog<void>(
+            context: ctx,
+            builder: (_) => PactInviteDialog(room: widget.room, pact: p),
+          );
+        }
+        _showingPact = false;
+        _onGameView(); // une autre proposition en attente ?
+      });
+      return;
+    }
+  }
+
+  void _onRoom() {
+    final choices = widget.room.identityChoices;
+    if (choices != null && !_askingIdentity) {
+      _askingIdentity = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askIdentity(choices));
+    }
+  }
+
+  /// Un 3ᵉ appareil (tablette…) rejoint : il appartient à l'un de vous deux.
+  Future<void> _askIdentity(List<({String id, String name})> choices) async {
+    final ctx = navigatorKey.currentContext;
+    if (ctx == null) {
+      _askingIdentity = false;
+      return;
+    }
+    final id = await showDialog<String>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Qui utilise cet appareil ?'),
+        content: const Text(
+          'Vous êtes déjà deux dans le jeu. Cet appareil va partager les points, '
+          'les notes et les paris de la personne choisie.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Juste regarder')),
+          for (final p in choices) FilledButton(onPressed: () => Navigator.pop(ctx, p.id), child: Text(p.name)),
+        ],
+      ),
+    );
+    _askingIdentity = false;
+    if (id == null) {
+      widget.room.skipIdentity();
+    } else {
+      await widget.room.chooseIdentity(id);
+    }
   }
 
   void _open(MetaItem item, {bool autoPlay = false}) {

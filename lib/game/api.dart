@@ -33,14 +33,19 @@ class GameApi {
       case 'wager':
         e.wager(userId, _str(data, 'betId'), yes: data['yes'] == true, stake: _int(data, 'stake'));
         return null;
-      case 'spoiler':
-        await e.spoiler(userId, _str(data, 'betId'));
+      case 'proposeBet':
+        final p = data['probability'];
+        if (p is! num) throw GameError('Paramètre manquant : probability');
+        e.proposeBet(userId, _str(data, 'key'), (data['text'] as String?) ?? '', p.toDouble());
+        return null;
+      case 'deleteBet':
+        e.deleteBet(userId, _str(data, 'betId'));
         return null;
       case 'claim':
         e.claim(userId, _str(data, 'betId'), realized: data['realized'] == true);
         return null;
-      case 'argue':
-        await e.argue(userId, _str(data, 'betId'), (data['text'] as String?) ?? '');
+      case 'annulBet':
+        e.annulBet(userId, _str(data, 'betId'));
         return null;
       case 'offerCreate':
         e.createOffer(
@@ -87,6 +92,7 @@ class GameApi {
           _str(data, 'metaId'),
           _str(data, 'seriesName'),
           data['mode'] == 'soft' ? PactMode.soft : PactMode.strict,
+          poster: data['poster'] as String?,
         );
         return null;
       case 'pactAccept':
@@ -112,6 +118,9 @@ class GameApi {
           position: (data['position'] as num?)?.toDouble() ?? 0,
           note: data['note'] as String?,
         );
+        return null;
+      case 'mergePlayer':
+        e.mergePlayer(userId, _str(data, 'from'), _str(data, 'into'));
         return null;
       case 'noticesRead':
         e.markNoticesRead(userId);

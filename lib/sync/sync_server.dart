@@ -53,9 +53,23 @@ class SyncServer {
     if (g == null) return;
     for (final c in _clients) {
       final u = c.userId;
-      if (c.name != null && u != null) c.send({'type': 'gameView', 'view': g.view(u)});
+      if (c.name == null || u == null) continue;
+      if (!g.data.players.containsKey(u)) {
+        // Profil fusionné dans un autre : l'appareil doit dire à qui il est.
+        c.userId = null;
+        _askIdentity(c, g);
+        continue;
+      }
+      c.send({'type': 'gameView', 'view': g.view(u)});
     }
   }
+
+  void _askIdentity(_Client c, GameEngine g) => c.send({
+    'type': 'gameIdentity',
+    'players': [
+      for (final p in g.data.players.values) {'id': p.id, 'name': p.name},
+    ],
+  });
 
   Future<void> _onGame(_Client c, Map msg) async {
     final req = msg['req'];
@@ -117,7 +131,6 @@ class SyncServer {
     _gameTimer = Timer.periodic(GameConfig.togetherTick, (_) {
       final g = game;
       if (g == null) return;
-      g.tick();
       // Heures ensemble : lecture en cours avec les deux connectés.
       final m = _state.media;
       if (m != null && _state.playing && !_autoPaused && connectedPlayers >= 2) {
@@ -283,8 +296,13 @@ class SyncServer {
       c.host = msg['host'] == true;
       final userId = (msg['userId'] as String?)?.trim();
       if (userId != null && userId.isNotEmpty) {
-        c.userId = userId;
-        game?.ensurePlayer(userId, c.name!);
+        final g = game;
+        if (g == null || g.ensurePlayer(userId, c.name!) != null) {
+          c.userId = userId;
+        } else {
+          // Vous êtes déjà deux : cet appareil (tablette…) doit dire à qui il est.
+          _askIdentity(c, g);
+        }
       }
       c.send({
         'type': 'welcome',
@@ -338,6 +356,8 @@ class SyncServer {
           version: _state.version,
           by: c.name,
           waitingFor: _autoPaused ? _state.waitingFor : null,
+          // Avancer pendant une pause garde « mis en pause par … ».
+          pausedBy: type == 'pause' ? c.name : (type == 'seek' && !_state.playing ? _state.pausedBy : null),
         );
         _broadcastState();
       case 'status':

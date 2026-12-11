@@ -91,6 +91,7 @@ class EpisodeInfo {
     this.nextLabel,
     this.isFinale = false,
     this.isSeries = true,
+    this.poster,
   });
 
   /// Identifiant Stremio de la vidéo (ex. `tt0944947:1:3`).
@@ -108,6 +109,23 @@ class EpisodeInfo {
   final bool isFinale;
   final bool isSeries;
 
+  /// Affiche (frise, pop-up).
+  final String? poster;
+
+  EpisodeInfo withPoster(String? p) => EpisodeInfo(
+    key: key,
+    metaId: metaId,
+    seriesName: seriesName,
+    title: title,
+    season: season,
+    episode: episode,
+    nextKey: nextKey,
+    nextLabel: nextLabel,
+    isFinale: isFinale,
+    isSeries: isSeries,
+    poster: p,
+  );
+
   Map<String, dynamic> toJson() => {
     'key': key,
     'metaId': metaId,
@@ -119,6 +137,7 @@ class EpisodeInfo {
     if (nextLabel != null) 'nextLabel': nextLabel,
     'isFinale': isFinale,
     'isSeries': isSeries,
+    if (poster != null) 'poster': poster,
   };
   static EpisodeInfo fromJson(Map<String, dynamic> j) => EpisodeInfo(
     key: j['key'] as String,
@@ -131,10 +150,9 @@ class EpisodeInfo {
     nextLabel: _s(j['nextLabel']),
     isFinale: j['isFinale'] == true,
     isSeries: j['isSeries'] != false,
+    poster: _s(j['poster']),
   );
 }
-
-enum BetsState { none, generating, done, failed, skipped }
 
 class EpisodeRec {
   EpisodeRec(this.info);
@@ -143,8 +161,6 @@ class EpisodeRec {
   /// Fin de l'épisode vue à deux (90 % lus avec les deux connectés).
   int? watchedTogetherAt;
   final ratings = <String, Rating>{};
-  BetsState betsState = BetsState.none;
-  String? betsMessage;
 
   String get key => info.key;
 
@@ -152,14 +168,10 @@ class EpisodeRec {
     'info': info.toJson(),
     if (watchedTogetherAt != null) 'watchedTogetherAt': watchedTogetherAt,
     'ratings': ratings.map((k, v) => MapEntry(k, v.toJson())),
-    'betsState': betsState.name,
-    if (betsMessage != null) 'betsMessage': betsMessage,
   };
   static EpisodeRec fromJson(Map<String, dynamic> j) {
     final e = EpisodeRec(EpisodeInfo.fromJson(_m(j['info'])))
-      ..watchedTogetherAt = (j['watchedTogetherAt'] as num?)?.toInt()
-      ..betsState = BetsState.values.firstWhere((s) => s.name == j['betsState'], orElse: () => BetsState.none)
-      ..betsMessage = _s(j['betsMessage']);
+      ..watchedTogetherAt = (j['watchedTogetherAt'] as num?)?.toInt();
     _m(j['ratings']).forEach((k, v) => e.ratings[k] = Rating.fromJson(_m(v)));
     return e;
   }
@@ -174,7 +186,7 @@ class Wager {
   static Wager fromJson(Map<String, dynamic> j) => Wager(yes: j['yes'] == true, stake: _i(j['stake']), at: _i(j['at']));
 }
 
-/// open → closed (épisode suivant lancé) → settled ; ou replaced (spoiler).
+/// open → closed (épisode suivant lancé) → settled. (replaced : ancien pari retiré.)
 enum BetStatus { open, closed, settled, replaced }
 
 enum Verdict {
@@ -184,7 +196,7 @@ enum Verdict {
 
   const Verdict(this.wire);
 
-  /// Valeur échangée avec Claude et stockée (`realise`, `pas_realise`, `annule`).
+  /// Valeur stockée (`realise`, `pas_realise`, `annule`).
   final String wire;
   static Verdict? parse(Object? v) => Verdict.values.where((x) => x.wire == v).firstOrNull;
 }
@@ -198,11 +210,14 @@ class Bet {
     required this.targetKey,
     required this.text,
     required this.probability,
-    required this.category,
     required this.createdAt,
     this.targetLabel,
+    this.authorId,
   });
   final String id;
+
+  /// Joueur qui a écrit le pari.
+  String? authorId;
   final String metaId;
   final String seriesName;
   final String sourceKey;
@@ -210,7 +225,6 @@ class Bet {
   final String? targetLabel;
   final String text;
   final double probability;
-  final String category;
   final int createdAt;
   BetStatus status = BetStatus.open;
   int? closedAt;
@@ -219,12 +233,10 @@ class Bet {
   bool awaitingResults = false;
   final wagers = <String, Wager>{};
   final claims = <String, bool>{};
-  final arguments = <String, String>{};
-  bool arbitrating = false;
   Verdict? verdict;
   String? explanation;
 
-  /// `accord` (les deux d'accord) ou `claude` (arbitrage).
+  /// `accord` (les deux d'accord), `désaccord` (annulé) ou `sans mise`.
   String? decidedBy;
   int? settledAt;
 
@@ -239,15 +251,14 @@ class Bet {
     'targetKey': targetKey,
     if (targetLabel != null) 'targetLabel': targetLabel,
     'text': text,
+    if (authorId != null) 'authorId': authorId,
     'probability': probability,
-    'category': category,
     'createdAt': createdAt,
     'status': status.name,
     if (closedAt != null) 'closedAt': closedAt,
     'awaitingResults': awaitingResults,
     'wagers': wagers.map((k, v) => MapEntry(k, v.toJson())),
     'claims': claims,
-    'arguments': arguments,
     if (verdict != null) 'verdict': verdict!.wire,
     if (explanation != null) 'explanation': explanation,
     if (decidedBy != null) 'decidedBy': decidedBy,
@@ -264,8 +275,8 @@ class Bet {
             targetKey: (j['targetKey'] as String?) ?? '',
             targetLabel: _s(j['targetLabel']),
             text: (j['text'] as String?) ?? '',
+            authorId: _s(j['authorId']),
             probability: _d(j['probability'], 0.5),
-            category: (j['category'] as String?) ?? '',
             createdAt: _i(j['createdAt']),
           )
           ..status = BetStatus.values.firstWhere((s) => s.name == j['status'], orElse: () => BetStatus.open)
@@ -277,7 +288,6 @@ class Bet {
           ..settledAt = (j['settledAt'] as num?)?.toInt();
     _m(j['wagers']).forEach((k, v) => b.wagers[k] = Wager.fromJson(_m(v)));
     _m(j['claims']).forEach((k, v) => b.claims[k] = v == true);
-    _m(j['arguments']).forEach((k, v) => b.arguments[k] = v.toString());
     return b;
   }
 }
@@ -341,8 +351,8 @@ class Voucher {
   final String id;
   final String offerId;
   final String title;
-  final String buyerId;
-  final String sellerId;
+  String buyerId;
+  String sellerId;
   final int price;
   final int createdAt;
   VoucherStatus status = VoucherStatus.pending;
@@ -382,7 +392,7 @@ class Voucher {
 class Joker {
   Joker({required this.id, required this.ownerId, required this.boughtAt});
   final String id;
-  final String ownerId;
+  String ownerId;
   final int boughtAt;
   int? usedAt;
   String? metaId;
@@ -414,11 +424,15 @@ class Pact {
     required this.mode,
     required this.proposedBy,
     required this.createdAt,
+    this.poster,
   });
   final String metaId;
   final String seriesName;
+
+  /// Affiche de la série (montrée dans la pop-up de proposition).
+  final String? poster;
   final PactMode mode;
-  final String proposedBy;
+  String proposedBy;
   final int createdAt;
   PactStatus status = PactStatus.proposed;
   String? acceptedBy;
@@ -431,6 +445,7 @@ class Pact {
   Map<String, dynamic> toJson() => {
     'metaId': metaId,
     'seriesName': seriesName,
+    if (poster != null) 'poster': poster,
     'mode': mode.name,
     'proposedBy': proposedBy,
     'createdAt': createdAt,
@@ -444,6 +459,7 @@ class Pact {
       Pact(
           metaId: j['metaId'] as String,
           seriesName: (j['seriesName'] as String?) ?? '',
+          poster: _s(j['poster']),
           mode: j['mode'] == 'soft' ? PactMode.soft : PactMode.strict,
           proposedBy: j['proposedBy'] as String,
           createdAt: _i(j['createdAt']),
@@ -584,8 +600,9 @@ class GameData {
   final episodes = <String, EpisodeRec>{};
   final bets = <Bet>[];
 
-  /// Nombre de remplacements « Spoiler ? » déjà faits par épisode source.
-  final spoilerReplacements = <String, int>{};
+  /// Vidéos lancées dans le salon (clé → date) : plus de pari sur un épisode
+  /// déjà commencé.
+  final launched = <String, int>{};
   final offers = <Offer>[];
   final vouchers = <Voucher>[];
   final jokers = <Joker>[];
@@ -603,7 +620,7 @@ class GameData {
     'ledger': ledger.map((e) => e.toJson()).toList(),
     'episodes': episodes.values.map((e) => e.toJson()).toList(),
     'bets': bets.map((b) => b.toJson()).toList(),
-    'spoilerReplacements': spoilerReplacements,
+    'launched': launched,
     'offers': offers.map((o) => o.toJson()).toList(),
     'vouchers': vouchers.map((v) => v.toJson()).toList(),
     'jokers': jokers.map((j) => j.toJson()).toList(),
@@ -626,7 +643,7 @@ class GameData {
       d.episodes[rec.key] = rec;
     }
     d.bets.addAll(_l(j['bets']).map(Bet.fromJson));
-    _m(j['spoilerReplacements']).forEach((k, v) => d.spoilerReplacements[k] = _i(v));
+    _m(j['launched']).forEach((k, v) => d.launched[k] = _i(v));
     d.offers.addAll(_l(j['offers']).map(Offer.fromJson));
     d.vouchers.addAll(_l(j['vouchers']).map(Voucher.fromJson));
     d.jokers.addAll(_l(j['jokers']).map(Joker.fromJson));

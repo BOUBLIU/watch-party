@@ -4,6 +4,7 @@ import '../game/config.dart';
 import '../game/engine.dart';
 import '../room_controller.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 Map<String, dynamic>? pactFor(RoomController room, String metaId) {
   for (final p in (room.gameView.value?['pacts'] as List? ?? const [])) {
@@ -152,12 +153,137 @@ class _PactGateState extends State<_PactGate> {
   }
 }
 
+/// Pop-up chez l'autre quand un pacte est proposé : affiche de la série,
+/// règles du mode choisi, Accepter / Refuser.
+class PactInviteDialog extends StatefulWidget {
+  const PactInviteDialog({super.key, required this.room, required this.pact});
+  final RoomController room;
+  final Map<String, dynamic> pact;
+
+  @override
+  State<PactInviteDialog> createState() => _PactInviteDialogState();
+}
+
+class _PactInviteDialogState extends State<PactInviteDialog> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _answer(bool accept) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.room.game(accept ? 'pactAccept' : 'pactEnd', {'metaId': widget.pact['metaId']});
+      if (mounted) Navigator.pop(context);
+    } on GameError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.pact;
+    final soft = p['mode'] == 'soft';
+    final from = widget.room.gameView.value == null
+        ? (widget.room.otherPlayerName ?? 'L\'autre')
+        : (playerNameIn(widget.room.gameView.value!, p['proposedBy'] as String?) ?? 'L\'autre');
+    return AlertDialog(
+      contentPadding: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      content: SizedBox(
+        width: 380,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 260,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NetImage(
+                      p['poster'] as String?,
+                      width: 380,
+                      placeholder: const ColoredBox(
+                        color: AppColors.surfaceHigh,
+                        child: Center(child: Icon(Icons.tv, size: 64, color: AppColors.textDim)),
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.transparent, Colors.black87],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 20,
+                      right: 20,
+                      bottom: 14,
+                      child: Text(
+                        p['seriesName'] as String? ?? '',
+                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '🤝 $from te propose un pacte « ensemble »',
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Vous promettez de regarder les nouveaux épisodes à deux. '
+                      '${soft ? 'Mode souple : regarder seul·e reste possible, mais l\'autre est prévenu·e et ça coûte '
+                                '${GameConfig.betrayalPenalty} points.' : 'Mode strict : impossible de regarder seul·e sans joker.'}',
+                      style: const TextStyle(color: AppColors.textDim),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 10),
+                      Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Plus tard')),
+        TextButton(onPressed: _busy ? null : () => _answer(false), child: const Text('Refuser')),
+        FilledButton(onPressed: _busy ? null : () => _answer(true), child: const Text('Accepter')),
+      ],
+    );
+  }
+}
+
+String? playerNameIn(Map<String, dynamic> view, String? id) {
+  for (final p in (view['players'] as List? ?? const [])) {
+    if (p is Map && p['id'] == id) return p['name'] as String?;
+  }
+  return null;
+}
+
 /// Feuille « Pacte ensemble » sur la fiche d'une série.
 Future<void> showPactSheet(
   BuildContext context,
   RoomController room, {
   required String metaId,
   required String seriesName,
+  String? poster,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -201,17 +327,20 @@ Future<void> showPactSheet(
                 _ModeTile(
                   title: 'Strict',
                   text: 'Impossible de lancer seul un nouvel épisode, sauf avec un joker solo.',
-                  onTap: () => act('pactPropose', {'seriesName': seriesName, 'mode': 'strict'}),
+                  onTap: () => act('pactPropose', {'seriesName': seriesName, 'mode': 'strict', 'poster': ?poster}),
                 ),
                 const SizedBox(height: 8),
                 _ModeTile(
                   title: 'Souple',
                   text:
                       'Possible, mais $other est prévenu·e et la trahison coûte ${GameConfig.betrayalPenalty} points.',
-                  onTap: () => act('pactPropose', {'seriesName': seriesName, 'mode': 'soft'}),
+                  onTap: () => act('pactPropose', {'seriesName': seriesName, 'mode': 'soft', 'poster': ?poster}),
                 ),
               ] else if (pact['status'] == 'proposed' && pact['proposedBy'] == me) ...[
-                Text('Tu as proposé un pacte ${mode(pact['mode'])}. En attente de l\'accord de $other.'),
+                Text(
+                  'Tu as proposé un pacte ${mode(pact['mode'])}. $other le verra s\'afficher '
+                  'à l\'écran pour accepter ou refuser.',
+                ),
                 TextButton(onPressed: () => act('pactEnd'), child: const Text('Annuler la proposition')),
               ] else if (pact['status'] == 'proposed') ...[
                 Text('$other te propose un pacte ${mode(pact['mode'])}.'),

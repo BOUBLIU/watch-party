@@ -82,6 +82,18 @@ void main() {
     st = await hostPause;
     expect(st.playing, isFalse);
     expect(st.positionAt(st.updatedAt + 10000), 601.5);
+    expect(st.pausedBy, 'Léa', reason: 'affiché « Mis en pause par Léa »');
+
+    // Avancer pendant la pause garde qui a mis en pause ; la lecture l'efface.
+    final seekPaused = stateWhere(host, (s) => !s.playing && s.position == 650);
+    host.send({'type': 'seek', 'position': 650});
+    expect((await seekPaused).pausedBy, 'Léa');
+    final replay = stateWhere(host, (s) => s.playing && s.position == 650);
+    host.send({'type': 'play', 'position': 650});
+    expect((await replay).pausedBy, isNull);
+    final pauseAgain = stateWhere(guest, (s) => !s.playing && s.position == 651);
+    host.send({'type': 'pause', 'position': 651});
+    expect((await pauseAgain).pausedBy, 'Boub');
 
     // Chat.
     final chat = host.messages

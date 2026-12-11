@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../game/config.dart';
 import '../sync/sync_server.dart';
 import 'source_picker.dart';
 
@@ -32,7 +31,15 @@ class Settings {
 
   final SharedPreferences _prefs;
 
-  static Future<Settings> load() async => Settings._(await SharedPreferences.getInstance());
+  static Future<Settings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Ancienne clé API Claude (paris générés par IA, supprimés) : on l'efface.
+    if (prefs.containsKey('claudeKey')) {
+      await prefs.remove('claudeKey');
+      await prefs.remove('claudeModel');
+    }
+    return Settings._(prefs);
+  }
 
   String get name => _prefs.getString('name') ?? '';
   set name(String v) => _prefs.setString('name', v.trim());
@@ -96,13 +103,8 @@ class Settings {
     return id;
   }
 
-  /// Clé API Claude (hôte uniquement) : les paris et l'arbitrage sont générés
-  /// par le serveur du salon, sur ce PC. L'invité·e n'en a pas besoin.
-  String get claudeKey => _prefs.getString('claudeKey') ?? '';
-  set claudeKey(String v) => _prefs.setString('claudeKey', v.trim());
-
-  String get claudeModel => _prefs.getString('claudeModel') ?? GameConfig.defaultClaudeModel;
-  set claudeModel(String v) => _prefs.setString('claudeModel', v);
+  /// Change l'identité de cet appareil (ex. la tablette devient « Léa »).
+  set userId(String id) => _prefs.setString('userId', id);
 
   // ---------------------------------------------------------------- X-Ray
 

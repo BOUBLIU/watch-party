@@ -66,21 +66,25 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
    Tu peux régler la qualité dans les Réglages, ou choisir une source à la main avec **Sources** sur la fiche.
 2. Le film s'ouvre **chez vous deux**. Chacun peut mettre en pause, reprendre ou avancer : l'autre suit.
 3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
+4. En pause, « **Mis en pause par …** » s'affiche au-dessus du bouton pause.
 
 **Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série. Sur la fiche, **Recommencer** repart du début.
 
 Raccourcis sur PC : `Espace` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
 
-### Notes, paris, boutique, pacte et souvenirs (onglet « Nous »)
+### Frise, notes, paris, boutique, pacte et souvenirs (onglet « Nous »)
 
-- **Note à l'aveugle** : à la fin d'un épisode vu ensemble (90 %), chacun note sur 5 (+ commentaire). La note de l'autre reste cachée jusqu'à ce que vous ayez voté tous les deux ; badge « Gros désaccord » à 3 points d'écart.
+Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui utilise cet appareil ? » et reprend le profil choisi. Si un 3ᵉ profil existe déjà, un bandeau dans « Nous » permet de le rattacher au bon joueur (**Corriger**).
+
+- **Frise** : tout ce que vous avez regardé ensemble jusqu'au bout (épisodes et films), avec l'affiche, la date, la note et le commentaire de chacun, et vos moments préférés.
+- **Note à l'aveugle** : en pause vers la fin d'un épisode ou d'un film vu ensemble (90 %), un bouton **Noter** apparaît à droite au-dessus de la barre de lecture. Chacun note sur 5 (+ commentaire). La note de l'autre reste cachée jusqu'à ce que vous ayez voté tous les deux ; badge « Gros désaccord » à 3 points d'écart.
 - **Points** : 100 au départ, +10 chacun par épisode vu ensemble jusqu'au bout, +5 pour avoir noté. Tout l'historique est dans « Points ».
-- **Paris** : après vos notes, Claude propose 4 paris sur l'épisode suivant (mise 5-50, cotes calculées à partir de sa probabilité). Les choix restent secrets jusqu'au lancement de l'épisode suivant. À la fin de celui-ci : « Réalisé » ou « Pas réalisé » ; en cas de désaccord, une phrase chacun et Claude tranche. Bouton « Spoiler ? » pour remplacer un pari (2 par épisode).
+- **Paris** : à la fin d'un épisode, chacun **écrit ses paris** sur l'épisode suivant (3 max) et choisit à quel point c'est probable (de « Peu probable » ×6,7 à « Très probable » ×1,2). Mise 5-50 ; les choix restent secrets jusqu'au lancement de l'épisode suivant. L'auteur peut retirer son pari tant qu'il est ouvert. À la fin de l'épisode visé : « Réalisé » ou « Pas réalisé » ; en cas de désaccord, on en discute, on peut changer sa réponse, ou annuler le pari (mises rendues). Aucune IA, aucun coût.
 - **Boutique** : chacun vend des faveurs à l'autre (massage, choisir la prochaine série…). Un achat crée un bon à honorer ; les points vont au vendeur une fois le bon honoré et confirmé. Joker solo : 100 points.
-- **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : strict (impossible de regarder seul sans joker) ou souple (possible, mais l'autre est prévenu et ça coûte 30 points).
+- **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : strict (impossible de regarder seul sans joker) ou souple (possible, mais l'autre est prévenu et ça coûte 30 points). L'autre reçoit une pop-up avec l'affiche de la série pour accepter ou refuser.
 - **Stats et souvenirs** : heures ensemble, notes, meilleur parieur…, fil de souvenirs, cartes de fin de série, bilan de l'année en décembre. Bouton ♡ pendant la lecture pour marquer un moment préféré.
 
-**À configurer une fois, sur le PC de l'hôte** : Réglages → Paris (Claude) → coller une clé API Claude (console.anthropic.com → API Keys) et choisir le modèle (Haiku 5.5 par défaut, le plus économique). Les appels à Claude sont faits uniquement par le PC de l'hôte ; l'invité·e n'a rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, durées…) sont réglables dans `lib/game/config.dart`.
+Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
 
 ### X-Ray (à la pause)
 
@@ -112,7 +116,7 @@ Architecture :
 | `lib/services/addons.dart` | Protocole des addons Stremio (catalogue, métadonnées, sources, sous-titres) |
 | `lib/services/library.dart` | Progression (« Reprendre ») et « Ma liste », stockées sur l'appareil |
 | `lib/services/source_picker.dart` | Choix automatique de la meilleure source |
-| `lib/game/` | Jeu : règles (`engine.dart`), données (`model.dart`), appels à Claude (`claude.dart`), valeurs (`config.dart`) |
+| `lib/game/` | Jeu : règles (`engine.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
 | `lib/ui/` | Écrans : Accueil, Films/Séries, Recherche, fiche, Regarder ensemble, Réglages, Lecteur |
 
 Protocole (JSON sur WebSocket) : `hello` → `welcome{state, chat}`, puis `load` / `play` / `pause` / `seek` → `state` diffusé à tous. Il y a aussi `chat`, `reaction`, `status{buffering}` et `ping`/`pong` pour l'horloge. La position partagée vaut `position + (maintenant_serveur − updatedAt)` pendant la lecture.

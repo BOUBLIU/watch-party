@@ -390,7 +390,8 @@ class _DetailPageState extends State<DetailPage> {
                     return _ActionIcon(
                       icon: pact?['status'] == 'active' ? Icons.handshake : Icons.handshake_outlined,
                       label: label,
-                      onTap: () => showPactSheet(context, room, metaId: meta.id, seriesName: meta.name),
+                      onTap: () =>
+                          showPactSheet(context, room, metaId: meta.id, seriesName: meta.name, poster: meta.poster),
                     );
                   },
                 ),

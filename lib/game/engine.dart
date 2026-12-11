@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'claude.dart';
 import 'config.dart';
 import 'model.dart';
 
@@ -18,16 +15,12 @@ class GameError implements Exception {
 /// demandes simultanées sont traitées l'une après l'autre (un seul fil
 /// d'exécution), donc jamais deux débits pour le dernier article en stock.
 class GameEngine {
-  GameEngine({GameData? data, int Function()? clock, GameAI? Function()? ai})
+  GameEngine({GameData? data, int Function()? clock})
     : data = data ?? GameData(),
-      now = clock ?? (() => DateTime.now().millisecondsSinceEpoch),
-      ai = ai ?? (() => null);
+      now = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final GameData data;
   final int Function() now;
-
-  /// IA pour les paris et l'arbitrage (null : pas de clé Claude configurée).
-  final GameAI? Function() ai;
 
   /// Appelé après chaque modification (sauvegarde + envoi aux apps).
   void Function() onChange = () {};
@@ -45,7 +38,9 @@ class GameEngine {
 
   // ------------------------------------------------------------ Joueurs
 
-  Player ensurePlayer(String id, String name) {
+  /// Profil du joueur, créé au premier passage. Renvoie null si vous êtes
+  /// déjà deux : un appareil de plus doit reprendre l'un des deux profils.
+  Player? ensurePlayer(String id, String name) {
     final existing = data.players[id];
     if (existing != null) {
       if (name.isNotEmpty && existing.name != name) existing.name = name;
@@ -53,12 +48,105 @@ class GameEngine {
       _changed();
       return existing;
     }
+    if (data.players.length >= GameConfig.players) return null;
     final p = Player(id: id, name: name.isEmpty ? 'Invité·e' : name, joinedAt: now());
     data.players[id] = p;
     _credit(id, GameConfig.startingBalance, 'Solde de départ');
     _seedOffers(p);
     _changed();
     return p;
+  }
+
+  /// Fusionne un profil en trop (ex. créé par une tablette) dans l'un des deux
+  /// vrais profils : ses points, notes, paris, achats et moments sont repris.
+  void mergePlayer(String requesterId, String fromId, String intoId) {
+    _player(requesterId);
+    final from = _player(fromId);
+    _player(intoId);
+    if (fromId == intoId) throw GameError('Choisis deux profils différents.');
+    if (fromId == requesterId) throw GameError('Fusionne depuis l\'appareil du profil que tu gardes.');
+    // Points : tout est repris, sauf son solde de départ.
+    final moved = <LedgerEntry>[];
+    data.ledger.removeWhere((e) {
+      if (e.userId != fromId) return false;
+      if (e.reason != 'Solde de départ') {
+        moved.add(LedgerEntry(id: e.id, userId: intoId, amount: e.amount, reason: e.reason, at: e.at, ref: e.ref));
+      }
+      return true;
+    });
+    data.ledger.addAll(moved);
+    data.ledger.sort((x, y) => x.at.compareTo(y.at));
+    for (final rec in data.episodes.values) {
+      final r = rec.ratings.remove(fromId);
+      if (r != null) rec.ratings.putIfAbsent(intoId, () => r);
+    }
+    for (final bet in data.bets) {
+      final w = bet.wagers.remove(fromId);
+      if (w != null) {
+        if (bet.wagers.containsKey(intoId)) {
+          _credit(intoId, w.stake, 'Fusion des profils : mise rendue', ref: 'bet:${bet.id}');
+        } else {
+          bet.wagers[intoId] = w;
+        }
+      }
+      final c = bet.claims.remove(fromId);
+      if (c != null) bet.claims.putIfAbsent(intoId, () => c);
+      if (bet.authorId == fromId) bet.authorId = intoId;
+    }
+    data.offers.removeWhere((o) => o.sellerId == fromId);
+    for (final v in data.vouchers.toList()) {
+      final buyer = v.buyerId == fromId ? intoId : v.buyerId;
+      final seller = v.sellerId == fromId ? intoId : v.sellerId;
+      if (buyer == seller) {
+        // Achat à soi-même après fusion : annulé, points rendus s'il n'était pas confirmé.
+        if (v.status != VoucherStatus.confirmed) _credit(intoId, v.price, 'Fusion des profils : achat annulé');
+        data.vouchers.remove(v);
+        continue;
+      }
+      v
+        ..buyerId = buyer
+        ..sellerId = seller;
+    }
+    for (final j in data.jokers.where((j) => j.ownerId == fromId)) {
+      j.ownerId = intoId;
+    }
+    for (final p in data.pacts.values) {
+      if (p.proposedBy == fromId) p.proposedBy = intoId;
+      if (p.acceptedBy == fromId) p.acceptedBy = intoId;
+      if (p.endRequestedBy == fromId) p.endRequestedBy = intoId;
+      // Pacte « accepté » par le même profil : il redevient une proposition.
+      if (p.acceptedBy != null && p.acceptedBy == p.proposedBy) {
+        p
+          ..status = PactStatus.proposed
+          ..acceptedBy = null
+          ..activatedAt = null;
+      }
+    }
+    for (final e in data.pactEvents.where((e) => e.userId == fromId).toList()) {
+      data.pactEvents[data.pactEvents.indexOf(e)] = PactEvent(
+        type: e.type,
+        userId: intoId,
+        metaId: e.metaId,
+        episodeKey: e.episodeKey,
+        at: e.at,
+      );
+    }
+    data.notices.removeWhere((n) => n.toUserId == fromId);
+    for (final m in data.moments.where((m) => m.userId == fromId).toList()) {
+      data.moments[data.moments.indexOf(m)] = Moment(
+        id: m.id,
+        userId: intoId,
+        videoId: m.videoId,
+        metaId: m.metaId,
+        type: m.type,
+        title: m.title,
+        position: m.position,
+        note: m.note,
+        at: m.at,
+      );
+    }
+    data.players.remove(from.id);
+    _changed();
   }
 
   /// Exemples d'offres proposés à la première ouverture (modifiables).
@@ -74,7 +162,8 @@ class GameEngine {
 
   String nameOf(String id) => data.players[id]?.name ?? '?';
 
-  List<String> othersOf(String id) => data.players.keys.where((k) => k != id).toList();
+  /// L'autre joueur du couple.
+  List<String> othersOf(String id) => _couple.where((k) => k != id).toList();
 
   Player _player(String id) => data.players[id] ?? (throw GameError('Joueur inconnu'));
 
@@ -132,11 +221,12 @@ class GameEngine {
   EpisodeRec episodeEnded(String userId, EpisodeInfo info, {required bool together}) {
     _player(userId);
     final rec = data.episodes.putIfAbsent(info.key, () => EpisodeRec(info));
-    rec.info = info;
+    // Garde l'affiche connue si la nouvelle annonce n'en a pas.
+    rec.info = info.poster == null && rec.info.poster != null ? info.withPoster(rec.info.poster) : info;
     final events = <String>{};
     if (together && rec.watchedTogetherAt == null) {
       rec.watchedTogetherAt = now();
-      for (final p in data.players.keys) {
+      for (final p in _couple) {
         _credit(p, GameConfig.episodeTogetherReward, 'Épisode vu ensemble : ${info.title}', ref: 'ep:${info.key}');
       }
       events.add('rate');
@@ -144,7 +234,7 @@ class GameEngine {
     _onEpisodeEndedForBets(info.key, events);
     _changed();
     if (events.isNotEmpty) {
-      for (final p in together ? data.players.keys : [userId]) {
+      for (final p in together ? _couple : [userId]) {
         onEvent(p, {'kind': 'episodeEnd', 'key': info.key, 'title': info.title, 'steps': events.toList()});
       }
     }
@@ -167,11 +257,10 @@ class GameEngine {
     if (!_rewarded(userId, 'Note', 'rate:$key')) {
       _credit(userId, GameConfig.ratingReward, 'Note : ${rec.info.title}', ref: 'rate:$key');
     }
-    if (_allRated(rec)) _maybeGenerateBets(rec);
     _changed();
   }
 
-  bool _allRated(EpisodeRec rec) => data.players.keys.every(rec.ratings.containsKey);
+  bool _allRated(EpisodeRec rec) => _couple.every(rec.ratings.containsKey);
 
   /// Les notes sont révélées en même temps, quand tout le monde a voté.
   bool ratingsRevealed(EpisodeRec rec) => _allRated(rec);
@@ -181,16 +270,6 @@ class GameEngine {
     if (!ratingsRevealed(rec) || rec.ratings.length < 2) return false;
     final s = rec.ratings.values.map((r) => r.stars).toList();
     return (s.reduce((a, b) => a > b ? a : b) - s.reduce((a, b) => a < b ? a : b)) >= GameConfig.bigDisagreement;
-  }
-
-  /// À appeler régulièrement : génère les paris si la seconde note se fait
-  /// attendre depuis plus de 10 minutes.
-  void tick() {
-    for (final rec in data.episodes.values) {
-      if (rec.betsState != BetsState.none || rec.ratings.isEmpty || _allRated(rec)) continue;
-      final first = rec.ratings.values.map((r) => r.at).reduce((a, b) => a < b ? a : b);
-      if (now() - first >= GameConfig.secondRatingTimeout.inMilliseconds) _maybeGenerateBets(rec);
-    }
   }
 
   // -------------------------------------------------------------- Paris
@@ -212,6 +291,11 @@ class GameEngine {
 
   /// L'épisode suivant est lancé : ses paris se ferment (les choix sont révélés).
   void episodeLaunched(String key) {
+    data.launched.remove(key);
+    data.launched[key] = now();
+    while (data.launched.length > GameConfig.launchedMemory) {
+      data.launched.remove(data.launched.keys.first);
+    }
     var changed = false;
     for (final bet in data.bets.where((b) => b.targetKey == key && b.status == BetStatus.open)) {
       bet.status = BetStatus.closed;
@@ -241,83 +325,77 @@ class GameEngine {
     }
   }
 
-  void _maybeGenerateBets(EpisodeRec rec) {
-    final i = rec.info;
-    if (rec.betsState != BetsState.none) return;
-    // Pas de paris après le dernier épisode d'une série.
-    if (!i.isSeries || i.isFinale || i.nextKey == null) {
-      rec.betsState = BetsState.skipped;
-      return;
-    }
-    rec.betsState = BetsState.generating;
-    unawaited(_generate(rec, GameConfig.betsPerEpisode));
-  }
-
   List<String> get _couple => (data.players.values.toList()..sort((x, y) => x.joinedAt.compareTo(y.joinedAt)))
       .map((p) => p.id)
       .take(2)
       .toList();
 
-  /// Demande des paris à Claude. Une réponse mal formée : un nouvel essai,
-  /// puis « Pas de paris pour cet épisode ». Ne bloque jamais le jeu.
-  Future<int> _generate(EpisodeRec rec, int count) async {
-    final ia = ai();
-    List<ProposedBet>? proposed;
-    String? failure;
-    if (ia == null) {
-      failure = 'Pas de paris pour cet épisode (clé Claude non configurée sur le PC de l\'hôte).';
-    } else {
-      final couple = _couple;
-      PromptPlayer pp(int i) {
-        final id = i < couple.length ? couple[i] : '';
-        final r = rec.ratings[id];
-        return PromptPlayer(i < couple.length ? nameOf(id) : '?', r?.stars, r?.comment);
-      }
+  /// Peut-on encore écrire des paris sur l'épisode qui suit [rec] ?
+  String? _betTargetProblem(EpisodeRec rec) {
+    final i = rec.info;
+    if (rec.watchedTogetherAt == null) return 'On parie sur les épisodes vus ensemble.';
+    if (!i.isSeries || i.isFinale || i.nextKey == null) return 'Pas d\'épisode suivant sur lequel parier.';
+    if (data.launched.containsKey(i.nextKey) || data.episodes.containsKey(i.nextKey)) {
+      return 'L\'épisode suivant a déjà été lancé : trop tard pour parier.';
+    }
+    return null;
+  }
 
-      final prompt = betsPrompt(
-        title: rec.info.seriesName,
-        season: rec.info.season ?? 1,
-        episode: rec.info.episode ?? 1,
-        a: pp(0),
-        b: pp(1),
-        history: [for (final b in data.bets.where((b) => b.metaId == rec.info.metaId)) b.text],
-        count: count,
-      );
-      for (var attempt = 0; attempt < GameConfig.claudeAttempts && proposed == null; attempt++) {
-        try {
-          proposed = parseBets(await ia.complete(prompt, betsSchema));
-        } catch (_) {}
-      }
-      if (proposed == null) failure = 'Pas de paris pour cet épisode.';
+  int _proposalsLeft(EpisodeRec rec, String userId) =>
+      GameConfig.betsPerPersonPerEpisode -
+      data.bets.where((b) => b.sourceKey == rec.key && b.authorId == userId).length;
+
+  /// Fin d'épisode : chacun écrit ses paris sur l'épisode suivant et choisit
+  /// à quel point c'est probable (ce qui fixe les cotes).
+  Bet proposeBet(String userId, String sourceKey, String text, double probability) {
+    _player(userId);
+    final rec = data.episodes[sourceKey] ?? (throw GameError('Épisode inconnu.'));
+    final problem = _betTargetProblem(rec);
+    if (problem != null) throw GameError(problem);
+    final t = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (t.length < GameConfig.betMinLength) throw GameError('Écris ce qui va se passer dans l\'épisode suivant.');
+    if (t.length > GameConfig.betMaxLength) {
+      throw GameError('Pari trop long (${GameConfig.betMaxLength} caractères maximum).');
     }
-    if (proposed == null) {
-      if (rec.betsState == BetsState.generating) {
-        rec.betsState = BetsState.failed;
-        rec.betsMessage = failure;
-      }
-      _changed();
-      return 0;
+    if (!GameConfig.betLikelihoods.any((l) => l.$1 == probability)) {
+      throw GameError('Choisis à quel point c\'est probable.');
     }
-    for (final p in proposed.take(count)) {
-      data.bets.add(
-        Bet(
-          id: _id('b'),
-          metaId: rec.info.metaId,
-          seriesName: rec.info.seriesName,
-          sourceKey: rec.key,
-          targetKey: rec.info.nextKey!,
-          targetLabel: rec.info.nextLabel,
-          text: p.text,
-          probability: p.probability,
-          category: p.category,
-          createdAt: now(),
-        ),
-      );
+    if (_proposalsLeft(rec, userId) <= 0) {
+      throw GameError('${GameConfig.betsPerPersonPerEpisode} paris maximum par épisode.');
     }
-    rec.betsState = BetsState.done;
-    rec.betsMessage = null;
+    final bet = Bet(
+      id: _id('b'),
+      metaId: rec.info.metaId,
+      seriesName: rec.info.seriesName,
+      sourceKey: rec.key,
+      targetKey: rec.info.nextKey!,
+      targetLabel: rec.info.nextLabel,
+      text: t,
+      probability: probability,
+      createdAt: now(),
+      authorId: userId,
+    );
+    data.bets.add(bet);
+    notifyOthers(
+      userId,
+      '${nameOf(userId)} propose un pari sur ${rec.info.nextLabel ?? 'l\'épisode suivant'} : « $t »',
+    );
     _changed();
-    return proposed.length;
+    return bet;
+  }
+
+  /// L'auteur retire son pari tant qu'il est ouvert : les mises sont rendues.
+  void deleteBet(String userId, String betId) {
+    _player(userId);
+    final bet = _bet(betId);
+    if (bet.authorId != userId) throw GameError('Seul l\'auteur peut retirer ce pari.');
+    if (bet.status != BetStatus.open) throw GameError('Ce pari est fermé : l\'épisode a été lancé.');
+    for (final w in bet.wagers.entries) {
+      _credit(w.key, w.value.stake, 'Pari retiré : mise rendue', ref: 'bet:${bet.id}');
+      if (w.key != userId) notify(w.key, '${nameOf(userId)} a retiré le pari « ${bet.text} » : ta mise est rendue.');
+    }
+    data.bets.remove(bet);
+    _changed();
   }
 
   /// Miser sur un pari ouvert. La mise est débitée tout de suite ; changer
@@ -340,27 +418,6 @@ class GameEngine {
     _changed();
   }
 
-  int spoilerLeft(String sourceKey) =>
-      GameConfig.spoilerReplacementsPerEpisode - (data.spoilerReplacements[sourceKey] ?? 0);
-
-  /// « Spoiler ? » : retire le pari chez les deux, rend les mises et en demande
-  /// un nouveau à Claude (2 remplacements maximum par épisode).
-  Future<void> spoiler(String userId, String betId) async {
-    _player(userId);
-    final bet = _bet(betId);
-    if (bet.status != BetStatus.open) throw GameError('Ce pari est déjà fermé.');
-    if (spoilerLeft(bet.sourceKey) <= 0) throw GameError('Plus de remplacement possible pour cet épisode.');
-    bet.status = BetStatus.replaced;
-    data.spoilerReplacements[bet.sourceKey] = (data.spoilerReplacements[bet.sourceKey] ?? 0) + 1;
-    for (final w in bet.wagers.entries) {
-      _credit(w.key, w.value.stake, 'Pari retiré (spoiler) : mise rendue', ref: 'bet:${bet.id}');
-    }
-    notifyOthers(userId, '${nameOf(userId)} a retiré un pari qui risquait de spoiler.');
-    _changed();
-    final rec = data.episodes[bet.sourceKey];
-    if (rec != null) await _generate(rec, 1);
-  }
-
   /// Après l'épisode visé : chacun dit « Réalisé » ou « Pas réalisé ».
   void claim(String userId, String betId, {required bool realized}) {
     _player(userId);
@@ -368,7 +425,7 @@ class GameEngine {
     if (!bet.awaitingResults || bet.status != BetStatus.closed || bet.verdict != null) {
       throw GameError('Ce pari n\'attend pas de résultat.');
     }
-    if (bet.claims.containsKey(userId)) throw GameError('Tu as déjà répondu.');
+    // On peut changer d'avis tant que vous n'êtes pas d'accord.
     bet.claims[userId] = realized;
     final everyone = _couple;
     if (everyone.every(bet.claims.containsKey)) {
@@ -380,61 +437,18 @@ class GameEngine {
     _changed();
   }
 
-  /// Désaccord : chacun défend sa version en une phrase, puis Claude tranche.
-  Future<void> argue(String userId, String betId, String text) async {
+  /// Désaccord : l'un de vous peut annuler le pari (mises rendues).
+  void annulBet(String userId, String betId) {
     _player(userId);
     final bet = _bet(betId);
-    if (!bet.disputed) throw GameError('Pas de désaccord sur ce pari.');
-    final t = text.trim();
-    if (t.isEmpty) throw GameError('Écris une phrase pour défendre ta version.');
-    if (t.length > GameConfig.commentMaxLength) {
-      throw GameError('${GameConfig.commentMaxLength} caractères maximum.');
-    }
-    if (bet.arguments.containsKey(userId)) throw GameError('Tu as déjà donné ton argument.');
-    bet.arguments[userId] = t;
-    _changed();
-    if (_couple.every(bet.arguments.containsKey) && !bet.arbitrating) {
-      bet.arbitrating = true;
-      _changed();
-      await _arbitrate(bet);
-    }
-  }
-
-  Future<void> _arbitrate(Bet bet) async {
-    final ia = ai();
-    final c = _couple;
-    (String, String)? result;
-    if (ia != null && c.length >= 2) {
-      final src = data.episodes[bet.targetKey]?.info;
-      final prompt = arbitragePrompt(
-        title: bet.seriesName,
-        bet: bet.text,
-        season: src?.season ?? 0,
-        episode: src?.episode ?? 0,
-        nameA: nameOf(c[0]),
-        realizedA: bet.claims[c[0]] ?? false,
-        argumentA: bet.arguments[c[0]] ?? '',
-        nameB: nameOf(c[1]),
-        realizedB: bet.claims[c[1]] ?? false,
-        argumentB: bet.arguments[c[1]] ?? '',
-      );
-      for (var attempt = 0; attempt < GameConfig.claudeAttempts && result == null; attempt++) {
-        try {
-          result = parseVerdict(await ia.complete(prompt, verdictSchema));
-        } catch (_) {}
-      }
-    }
-    bet.arbitrating = false;
-    if (result == null) {
-      _settle(
-        bet,
-        Verdict.annule,
-        by: 'claude',
-        explanation: 'L\'arbitre n\'a pas pu trancher : les mises sont rendues.',
-      );
-    } else {
-      _settle(bet, Verdict.parse(result.$1)!, by: 'claude', explanation: result.$2);
-    }
+    if (!bet.disputed) throw GameError('Vous n\'êtes pas en désaccord sur ce pari.');
+    _settle(
+      bet,
+      Verdict.annule,
+      by: 'désaccord',
+      explanation: 'Pas d\'accord : pari annulé par ${nameOf(userId)}, mises rendues.',
+    );
+    notifyOthers(userId, '${nameOf(userId)} a annulé le pari « ${bet.text} » (désaccord) : mises rendues.');
     _changed();
   }
 
@@ -613,10 +627,18 @@ class GameEngine {
   static String _modeLabel(PactMode m) => m == PactMode.strict ? 'strict' : 'souple';
 
   /// L'un propose, l'autre accepte.
-  void pactPropose(String userId, String metaId, String seriesName, PactMode mode) {
+  void pactPropose(String userId, String metaId, String seriesName, PactMode mode, {String? poster}) {
     _player(userId);
     if (_livePact(metaId) != null) throw GameError('Un pacte existe déjà pour cette série.');
-    data.pacts[metaId] = Pact(metaId: metaId, seriesName: seriesName, mode: mode, proposedBy: userId, createdAt: now());
+    final img = poster != null && poster.startsWith('http') && poster.length <= 1000 ? poster : null;
+    data.pacts[metaId] = Pact(
+      metaId: metaId,
+      seriesName: seriesName,
+      mode: mode,
+      proposedBy: userId,
+      createdAt: now(),
+      poster: img,
+    );
     notifyOthers(userId, '${nameOf(userId)} te propose un pacte « ensemble » (${_modeLabel(mode)}) sur $seriesName 🤝');
     _changed();
   }
@@ -638,10 +660,18 @@ class GameEngine {
   void pactEnd(String userId, String metaId) {
     final p = _livePact(metaId) ?? (throw GameError('Aucun pacte.'));
     if (p.status == PactStatus.proposed || p.endRequestedBy != null && p.endRequestedBy != userId) {
+      final wasProposed = p.status == PactStatus.proposed;
       p
         ..status = PactStatus.ended
         ..endedAt = now();
-      notifyOthers(userId, 'Le pacte sur ${p.seriesName} est terminé.');
+      notifyOthers(
+        userId,
+        !wasProposed
+            ? 'Le pacte sur ${p.seriesName} est terminé.'
+            : p.proposedBy == userId
+            ? '${nameOf(userId)} a retiré sa proposition de pacte sur ${p.seriesName}.'
+            : '${nameOf(userId)} a refusé le pacte sur ${p.seriesName}.',
+      );
     } else {
       p.endRequestedBy = userId;
       notifyOthers(userId, '${nameOf(userId)} propose de mettre fin au pacte sur ${p.seriesName}.');
@@ -987,7 +1017,6 @@ class GameEngine {
   Map<String, dynamic> _betView(Bet bet, String me) {
     final everyone = _couple;
     final allClaimed = everyone.every(bet.claims.containsKey);
-    final allArgued = everyone.every(bet.arguments.containsKey);
     final hidden = bet.status == BetStatus.open;
     final gains = data.ledger
         .where((e) => e.userId == me && e.ref == 'bet:${bet.id}' && e.reason.startsWith('Pari gagné'))
@@ -995,7 +1024,10 @@ class GameEngine {
     return {
       'id': bet.id,
       'text': bet.text,
-      'category': bet.category,
+      'authorId': bet.authorId,
+      'authorName': bet.authorId == null ? null : nameOf(bet.authorId!),
+      'byMe': bet.authorId == me,
+      'probability': bet.probability,
       'seriesName': bet.seriesName,
       'sourceKey': bet.sourceKey,
       'targetKey': bet.targetKey,
@@ -1016,34 +1048,40 @@ class GameEngine {
           if (c.key != me) c.key: allClaimed ? c.value : 'answered',
       },
       'disputed': bet.disputed,
-      'myArgument': bet.arguments[me],
-      'otherArguments': {
-        for (final c in bet.arguments.entries)
-          if (c.key != me) c.key: allArgued || bet.verdict != null ? c.value : 'given',
-      },
-      'arbitrating': bet.arbitrating,
       'verdict': bet.verdict?.wire,
       'explanation': bet.explanation,
       'decidedBy': bet.decidedBy,
       'gain': gains,
-      'spoilerLeft': spoilerLeft(bet.sourceKey),
     };
   }
 
   // ------------------------------------------------------------- Vue
 
-  Map<String, dynamic> _ratingView(EpisodeRec rec, String me) {
+  Map<String, dynamic> _ratingView(EpisodeRec rec, String me, {Map<String, String>? posters}) {
     final revealed = ratingsRevealed(rec);
+    final poster = rec.info.poster ?? posters?[rec.info.metaId];
     return {
       'key': rec.key,
       'title': rec.info.title,
       'seriesName': rec.info.seriesName,
       'metaId': rec.info.metaId,
+      'isSeries': rec.info.isSeries,
+      'season': ?rec.info.season,
+      'episode': ?rec.info.episode,
+      'poster': ?poster,
+      // Moments préférés notés pendant cet épisode (frise).
+      'moments': [
+        for (final m in data.moments.where((m) => m.videoId == rec.key))
+          {'author': nameOf(m.userId), 'mine': m.userId == me, 'position': m.position, 'note': ?m.note},
+      ],
       'watchedTogetherAt': rec.watchedTogetherAt,
       'revealed': revealed,
       'bigDisagreement': bigDisagreement(rec),
-      'betsState': rec.betsState.name,
-      if (rec.betsMessage != null) 'betsMessage': rec.betsMessage,
+      // Paris sur l'épisode suivant : encore possibles ? combien il m'en reste ?
+      if (rec.info.nextLabel != null) 'nextLabel': rec.info.nextLabel,
+      'canPropose': _betTargetProblem(rec) == null,
+      'betsBlocked': ?_betTargetProblem(rec),
+      'proposalsLeft': _proposalsLeft(rec, me),
       'mine': rec.ratings[me]?.toJson(),
       // La note de l'autre reste cachée tant que tout le monde n'a pas voté.
       'others': {
@@ -1058,6 +1096,13 @@ class GameEngine {
     final together = data.episodes.values.where((e) => e.watchedTogetherAt != null).toList()
       ..sort((a, b) => b.watchedTogetherAt!.compareTo(a.watchedTogetherAt!));
     final myLedger = data.ledger.where((e) => e.userId == me).toList().reversed.take(300);
+    // Affiche d'une série : celle d'un de ses épisodes, sinon celle du pacte.
+    final posters = <String, String>{
+      for (final p in data.pacts.values)
+        if (p.poster != null) p.metaId: p.poster!,
+      for (final e in data.episodes.values)
+        if (e.info.poster != null) e.info.metaId: e.info.poster!,
+    };
     return {
       'me': me,
       'players': [
@@ -1065,7 +1110,9 @@ class GameEngine {
       ],
       'balance': balance(me),
       'ledger': [for (final e in myLedger) e.toJson()],
-      'episodes': [for (final e in together.take(60)) _ratingView(e, me)],
+      // Tout ce que vous avez vu ensemble, du plus récent au plus ancien
+      // (frise, notes, écran de fin d'épisode).
+      'episodes': [for (final e in together.take(GameConfig.timelineSize)) _ratingView(e, me, posters: posters)],
       'shop': {
         // On ne voit en achat que les offres de l'autre.
         'forSale': [

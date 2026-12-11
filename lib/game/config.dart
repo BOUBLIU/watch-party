@@ -1,6 +1,10 @@
 /// Toutes les valeurs chiffrées du jeu (points, durées, cotes, limites).
 /// Un seul endroit à modifier pour équilibrer.
 abstract final class GameConfig {
+  /// Le jeu se joue à deux : un appareil en plus (tablette…) reprend l'un des
+  /// deux profils au lieu d'en créer un troisième.
+  static const players = 2;
+
   // ------------------------------------------------------------- Points
   static const startingBalance = 100;
   static const episodeTogetherReward = 10;
@@ -13,33 +17,33 @@ abstract final class GameConfig {
   /// Écart de note qui affiche « Gros désaccord ».
   static const bigDisagreement = 3;
 
-  /// Après ce délai sans la seconde note, les paris sont générés quand même.
-  static const secondRatingTimeout = Duration(minutes: 10);
-
   /// Proportion lue pour considérer un épisode comme terminé.
   static const episodeEndFraction = 0.9;
 
   // -------------------------------------------------------------- Paris
-  static const betsPerEpisode = 4;
+  /// Paris que chacun peut écrire à la fin d'un épisode (sur le suivant).
+  static const betsPerPersonPerEpisode = 3;
+  static const betMinLength = 5;
+  static const betMaxLength = 140;
+
+  /// Probabilités au choix de l'auteur du pari (elles fixent les cotes).
+  static const betLikelihoods = [
+    (0.15, 'Peu probable'),
+    (0.35, 'Possible'),
+    (0.5, 'Une chance sur deux'),
+    (0.65, 'Probable'),
+    (0.85, 'Très probable'),
+  ];
   static const minStake = 5;
   static const maxStake = 50;
-  static const minProbability = 0.05;
-  static const maxProbability = 0.95;
   static const minOdds = 1.1;
   static const maxOdds = 10.0;
-  static const spoilerReplacementsPerEpisode = 2;
+
+  /// Nombre de vidéos lancées gardées en mémoire (paris trop tardifs).
+  static const launchedMemory = 500;
 
   /// Un gain d'au moins ce montant devient un souvenir « gros pari gagné ».
   static const bigWinMemory = 100;
-
-  /// Modèle Claude par défaut (modifiable dans les réglages de l'hôte).
-  static const defaultClaudeModel = 'claude-haiku-5-5';
-  static const claudeModels = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
-  static const claudeMaxTokens = 4000;
-  static const claudeTimeout = Duration(seconds: 90);
-
-  /// Un essai, plus un nouvel essai si la réponse n'est pas du JSON valide.
-  static const claudeAttempts = 2;
 
   // ----------------------------------------------------------- Boutique
   static const minOfferPrice = 10;
@@ -63,6 +67,9 @@ abstract final class GameConfig {
 
   /// Deux « moments préférés » à moins de cet écart forment un moment partagé.
   static const sharedMomentWindow = Duration(seconds: 30);
+
+  /// Nombre d'épisodes et de films montrés dans la frise.
+  static const timelineSize = 300;
 
   /// Intervalle de comptage du temps passé ensemble.
   static const togetherTick = Duration(seconds: 15);

@@ -6,8 +6,9 @@ import '../room_controller.dart';
 import 'bets_widgets.dart';
 import 'theme.dart';
 
-/// Écran de fin d'épisode : (résultats des paris), note sur 5 à l'aveugle,
-/// puis paris sur l'épisode suivant.
+/// Écran de fin d'épisode ou de film (ouvert avec le bouton « Noter ») :
+/// (résultats des paris), note sur 5 à l'aveugle, puis vos paris sur
+/// l'épisode suivant.
 class EpisodeEndPage extends StatelessWidget {
   const EpisodeEndPage({super.key, required this.room, required this.episodeKey});
 
@@ -17,7 +18,13 @@ class EpisodeEndPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Fin de l\'épisode')),
+      appBar: AppBar(
+        title: ValueListenableBuilder<Map<String, dynamic>?>(
+          valueListenable: room.gameView,
+          builder: (context, view, _) =>
+              Text(gameEpisode(view, episodeKey)?['isSeries'] == false ? 'Fin du film' : 'Fin de l\'épisode'),
+        ),
+      ),
       body: ValueListenableBuilder<Map<String, dynamic>?>(
         valueListenable: room.gameView,
         builder: (context, view, _) {
