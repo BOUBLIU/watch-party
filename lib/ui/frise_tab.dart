@@ -143,7 +143,7 @@ class _FriseItem extends StatelessWidget {
                   width: 12,
                   height: 12,
                   decoration: BoxDecoration(
-                    color: AppColors.red,
+                    color: AppColors.accent,
                     shape: BoxShape.circle,
                     border: Border.all(color: AppColors.background, width: 2),
                   ),

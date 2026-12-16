@@ -128,7 +128,7 @@ class ProgressStrip extends StatelessWidget {
         Container(color: Colors.white24),
         FractionallySizedBox(
           widthFactor: value.clamp(0.0, 1.0),
-          child: Container(color: AppColors.red),
+          child: Container(color: AppColors.accent),
         ),
       ],
     ),

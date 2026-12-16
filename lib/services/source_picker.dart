@@ -38,9 +38,66 @@ class SourcePicker {
     return t.contains('+]') || t.contains('⚡') || t.contains('cached') || t.contains('instant');
   }
 
-  static int score(StreamSource s, {QualityPref pref = QualityPref.hd, bool frenchFirst = true}) {
+  static final _group = RegExp(r'-([A-Za-z0-9]{2,20})(?:\.(?:mkv|mp4|avi|m4v|ts))?\s*$');
+  static final _stats = RegExp('[👤💾⚙🌐]');
+  static final _size = RegExp(r'💾\s*([\d.,]+)\s*([KMGT])B', caseSensitive: false);
+  static final _seeds = RegExp(r'👤\s*(\d+)');
+
+  /// Lignes « nom de fichier » de la description (sans la ligne de stats).
+  static List<String> _names(StreamSource s) => [
+    for (final l in s.description.split('\n'))
+      if (l.trim().isNotEmpty && !_stats.hasMatch(l)) l.trim(),
+  ];
+
+  /// Nom de la version (le fichier, ou le dossier du pack s'il n'y a que lui).
+  static String release(StreamSource s) {
+    final names = _names(s);
+    if (names.isEmpty) return s.name.replaceAll('\n', ' ');
+    return names.last;
+  }
+
+  /// Équipe qui a publié la version (« SADPANDA » dans « …x264-SADPANDA.mkv ») :
+  /// la même pour tous les épisodes d'un pack, sert à garder la même version
+  /// d'un épisode à l'autre.
+  static String? releaseGroup(StreamSource s) {
+    for (final n in _names(s).reversed) {
+      final m = _group.firstMatch(n);
+      if (m != null) return m.group(1)!.toUpperCase();
+    }
+    return null;
+  }
+
+  /// Taille du fichier, en français (« 1,2 Go »), ou null.
+  static String? size(StreamSource s) {
+    final m = _size.firstMatch(s.description);
+    if (m == null) return null;
+    final unit = const {'K': 'Ko', 'M': 'Mo', 'G': 'Go', 'T': 'To'}[m.group(2)!.toUpperCase()];
+    return '${m.group(1)!.replaceAll('.', ',')} $unit';
+  }
+
+  /// Nombre de sources (« seeders ») annoncé, ou null.
+  static int? seeders(StreamSource s) => int.tryParse(_seeds.firstMatch(s.description)?.group(1) ?? '');
+
+  /// Langue repérée dans le nom : VF, MULTI, VOSTFR, ou null.
+  static String? language(StreamSource s) {
+    final t = '${s.name} ${s.description}'.toLowerCase();
+    if (_french.hasMatch(t)) return 'VF';
+    if (_multi.hasMatch(t)) return 'MULTI';
+    if (_vostfr.hasMatch(t)) return 'VOSTFR';
+    return null;
+  }
+
+  /// Format souvent illisible sur PC (AV1, TrueHD / Atmos).
+  static bool risky(StreamSource s) {
+    final t = '${s.name} ${s.description}'.toLowerCase();
+    return RegExp(r'\bav1\b').hasMatch(t) || t.contains('truehd') || t.contains('atmos');
+  }
+
+  static int score(StreamSource s, {QualityPref pref = QualityPref.hd, bool frenchFirst = true, String? preferGroup}) {
     final t = '${s.name} ${s.description}'.toLowerCase();
     var score = 0;
+    // Version choisie à la main pour un autre épisode de la série : on la garde.
+    if (preferGroup != null && releaseGroup(s) == preferGroup.toUpperCase()) score += 70;
     if (cached(s)) score += 100;
     if (t.contains('download')) score -= 60;
     if (_cam.hasMatch(t)) score -= 300;
@@ -72,9 +129,12 @@ class SourcePicker {
     List<StreamSource> sources, {
     QualityPref pref = QualityPref.hd,
     bool frenchFirst = true,
+    String? preferGroup,
   }) {
     final playable = sources.where((s) => s.playable).toList();
-    final scores = {for (final s in playable) s: score(s, pref: pref, frenchFirst: frenchFirst)};
+    final scores = {
+      for (final s in playable) s: score(s, pref: pref, frenchFirst: frenchFirst, preferGroup: preferGroup),
+    };
     final indexed = playable.asMap().entries.toList()
       ..sort((a, b) {
         final c = scores[b.value]!.compareTo(scores[a.value]!);
@@ -85,12 +145,7 @@ class SourcePicker {
 
   /// Petit résumé lisible d'une source : « 1080p · FR · ⚡ ».
   static String badge(StreamSource s) {
-    final t = '${s.name} ${s.description}'.toLowerCase();
     final q = quality(s);
-    return [
-      if (q == 2160) '4K' else if (q > 0) '${q}p',
-      if (_french.hasMatch(t)) 'VF' else if (_multi.hasMatch(t)) 'MULTI' else if (_vostfr.hasMatch(t)) 'VOSTFR',
-      if (cached(s)) '⚡ instantané',
-    ].join(' · ');
+    return [if (q == 2160) '4K' else if (q > 0) '${q}p', ?language(s), if (cached(s)) '⚡ instantané'].join(' · ');
   }
 }

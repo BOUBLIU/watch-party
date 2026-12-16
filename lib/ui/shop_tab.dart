@@ -52,7 +52,7 @@ class ShopTab extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [Color(0xFF2E1A47), Color(0xFF1C1C1C)]),
+            gradient: const LinearGradient(colors: [Color(0xFF3B3470), AppColors.surface]),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
@@ -303,7 +303,7 @@ Future<void> _editOffer(BuildContext context, RoomController room, Map? offer) a
         actions: [
           if (offer != null)
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: AppColors.redText),
+              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
               onPressed: () async {
                 final sure = await confirm(
                   d,

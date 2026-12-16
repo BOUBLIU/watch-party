@@ -303,7 +303,7 @@ class _BetCardState extends State<BetCard> {
   List<Widget> _verdict(String verdict) {
     final (label, color) = switch (verdict) {
       'realise' => ('Réalisé', AppColors.green),
-      'pas_realise' => ('Pas réalisé', AppColors.redText),
+      'pas_realise' => ('Pas réalisé', AppColors.danger),
       _ => ('Annulé : mises rendues', AppColors.textDim),
     };
     final gain = (bet['gain'] as num?)?.toInt() ?? 0;

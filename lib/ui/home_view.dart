@@ -121,10 +121,10 @@ class _Hero extends StatelessWidget {
                 end: Alignment.topCenter,
                 colors: [
                   AppColors.background,
-                  Color(0xB30B0B0B),
-                  Color(0x400B0B0B),
-                  Color(0x000B0B0B),
-                  Color(0x000B0B0B),
+                  Color(0xB3191F3A),
+                  Color(0x40191F3A),
+                  Color(0x00191F3A),
+                  Color(0x00191F3A),
                 ],
               ),
             ),
@@ -133,7 +133,7 @@ class _Hero extends StatelessWidget {
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  colors: [Color(0xCC000000), Color(0x66000000), Color(0x00000000), Color(0x00000000)],
+                  colors: [Color(0xCC141933), Color(0x66141933), Color(0x00141933), Color(0x00141933)],
                 ),
               ),
             ),

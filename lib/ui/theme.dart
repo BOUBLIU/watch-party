@@ -7,16 +7,26 @@ import 'package:material_ui/material_ui.dart';
 /// Contrastes vérifiés (WCAG AA, texte normal ≥ 4,5:1) sur le fond :
 /// blanc sur [red] 4,8:1 · [redText] 6,5:1 · [textDim] 9,4:1 · [green] 10:1.
 abstract final class AppColors {
-  static const background = Color(0xFF0B0B0B);
-  static const surface = Color(0xFF181818);
-  static const surfaceHigh = Color(0xFF262626);
+  // Couleurs du logo : bleu nuit, couverture terracotta, mascottes crème.
+  static const background = Color(0xFF191F3A);
+  static const surface = Color(0xFF222949);
+  static const surfaceHigh = Color(0xFF2D3560);
 
-  /// Fond des boutons principaux (texte blanc dessus).
-  static const red = Color(0xFFE50914);
+  /// Fond des boutons principaux (texte blanc dessus, contraste 4,7:1).
+  static const accent = Color(0xFFC05128);
 
-  /// Rouge lisible pour du texte ou une icône sur fond sombre.
-  static const redText = Color(0xFFFF5C63);
-  static const textDim = Color(0xFFB3B3B3);
+  /// Terracotta clair, lisible pour du texte ou une icône sur fond sombre.
+  static const accentText = Color(0xFFF59A70);
+
+  /// Crème des mascottes : bouton « Lecture », pastilles choisies.
+  static const cream = Color(0xFFFFF2E2);
+
+  /// Texte sur fond crème (bleu nuit du logo).
+  static const ink = Color(0xFF191F3A);
+
+  /// Erreurs, refus, montants négatifs.
+  static const danger = Color(0xFFFF7A7A);
+  static const textDim = Color(0xFFB4B9D4);
   static const green = Color(0xFF46D369);
 
   /// Attention (en attente, à vérifier) : toujours accompagné d'une icône ou d'un mot.
@@ -27,6 +37,9 @@ abstract final class AppColors {
 
   /// Bordures discrètes et séparateurs.
   static const outline = Color(0x52FFFFFF);
+
+  /// Barre de navigation (un cran plus sombre que le fond).
+  static const navBar = Color(0xFF141933);
 }
 
 /// Espacements : toujours des multiples de 4 (grille régulière).
@@ -90,11 +103,11 @@ WidgetStateProperty<BorderSide?> _focusRing([BorderSide? normal]) => WidgetState
 );
 
 ThemeData buildTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: AppColors.red, brightness: Brightness.dark).copyWith(
-    primary: AppColors.red,
+  final scheme = ColorScheme.fromSeed(seedColor: AppColors.accent, brightness: Brightness.dark).copyWith(
+    primary: AppColors.accent,
     onPrimary: Colors.white,
-    secondary: AppColors.redText,
-    error: AppColors.redText,
+    secondary: AppColors.accentText,
+    error: AppColors.danger,
     surface: AppColors.background,
     onSurface: Colors.white,
     surfaceContainerHighest: AppColors.surfaceHigh,
@@ -103,9 +116,9 @@ ThemeData buildTheme() {
     onSurfaceVariant: AppColors.textDim,
     outline: AppColors.outline,
     outlineVariant: const Color(0x29FFFFFF),
-    inverseSurface: const Color(0xFF2B2B2B),
+    inverseSurface: AppColors.surfaceHigh,
     onInverseSurface: Colors.white,
-    inversePrimary: AppColors.redText,
+    inversePrimary: AppColors.accentText,
   );
   // Échelle typographique : interlignage aéré pour le texte courant (1,5).
   const text = TextTheme(
@@ -166,7 +179,7 @@ ThemeData buildTheme() {
       contentTextStyle: text.bodyMedium?.copyWith(color: AppColors.textDim),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xFF121212),
+      backgroundColor: AppColors.navBar,
       indicatorColor: Colors.white.withValues(alpha: 0.14),
       height: 64,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -179,7 +192,7 @@ ThemeData buildTheme() {
       ),
     ),
     tabBarTheme: TabBarThemeData(
-      indicatorColor: AppColors.red,
+      indicatorColor: AppColors.accentText,
       indicatorSize: TabBarIndicatorSize.label,
       labelColor: Colors.white,
       unselectedLabelColor: AppColors.textDim,
@@ -199,11 +212,11 @@ ThemeData buildTheme() {
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppColors.redText),
+        borderSide: const BorderSide(color: AppColors.danger),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppColors.redText, width: 2),
+        borderSide: const BorderSide(color: AppColors.danger, width: 2),
       ),
     ),
     // Hiérarchie des boutons : principal (plein, rouge), secondaire (contour),
@@ -240,8 +253,8 @@ ThemeData buildTheme() {
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: SegmentedButton.styleFrom(
         minimumSize: const Size(0, 44),
-        selectedBackgroundColor: Colors.white,
-        selectedForegroundColor: Colors.black,
+        selectedBackgroundColor: AppColors.cream,
+        selectedForegroundColor: AppColors.ink,
         foregroundColor: Colors.white,
         side: const BorderSide(color: AppColors.outline),
       ),
@@ -250,7 +263,7 @@ ThemeData buildTheme() {
     switchTheme: SwitchThemeData(
       thumbIcon: WidgetStateProperty.resolveWith(
         (s) => s.contains(WidgetState.selected)
-            ? const Icon(Icons.check, size: 16, color: AppColors.red)
+            ? const Icon(Icons.check, size: 16, color: AppColors.accent)
             : const Icon(Icons.close, size: 16, color: AppColors.background),
       ),
     ),
@@ -266,16 +279,16 @@ ThemeData buildTheme() {
     progressIndicatorTheme: const ProgressIndicatorThemeData(color: Colors.white, linearTrackColor: Colors.white24),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: const Color(0xFF2B2B2B),
+      backgroundColor: AppColors.surfaceHigh,
       contentTextStyle: text.bodyMedium?.copyWith(color: Colors.white),
-      actionTextColor: AppColors.redText,
+      actionTextColor: AppColors.accentText,
       insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
     ),
   );
 }
 
-/// Bouton blanc « ▶ Lecture » (action principale).
+/// Bouton crème « ▶ Lecture » (action principale).
 class PlayButton extends StatelessWidget {
   const PlayButton({
     super.key,
@@ -293,15 +306,19 @@ class PlayButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilledButton.icon(
     style: FilledButton.styleFrom(
-      backgroundColor: Colors.white,
-      foregroundColor: Colors.black,
-      disabledBackgroundColor: Colors.white70,
-      disabledForegroundColor: Colors.black87,
+      backgroundColor: AppColors.cream,
+      foregroundColor: AppColors.ink,
+      disabledBackgroundColor: AppColors.cream.withValues(alpha: 0.7),
+      disabledForegroundColor: AppColors.ink,
       minimumSize: const Size(120, 52),
     ),
     onPressed: loading ? null : onPressed,
     icon: loading
-        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.black))
+        ? const SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.ink),
+          )
         : Icon(icon, size: 28),
     label: Text(label),
   );

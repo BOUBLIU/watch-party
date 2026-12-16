@@ -37,7 +37,7 @@ class TogetherPage extends StatelessWidget {
           title: embedded ? null : const Text('Nous'),
           bottom: TabBar(
             isScrollable: true,
-            tabAlignment: TabAlignment.start,
+            tabAlignment: TabAlignment.center,
             tabs: [for (final t in tabs) Tab(text: t, height: 48)],
           ),
         ),
@@ -196,7 +196,7 @@ class PointsTab extends StatelessWidget {
                 width: 220,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: p['id'] == view['me'] ? const Color(0xFF3A0D10) : AppColors.surfaceHigh,
+                  color: p['id'] == view['me'] ? const Color(0xFF4A3346) : AppColors.surfaceHigh,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
@@ -227,7 +227,7 @@ class PointsTab extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 16,
-                color: (e['amount'] as num) > 0 ? AppColors.green : AppColors.redText,
+                color: (e['amount'] as num) > 0 ? AppColors.green : AppColors.danger,
               ),
             ),
           ),
@@ -278,7 +278,7 @@ class NoticesButton extends StatelessWidget {
                             leading: Icon(
                               n['read'] == true ? Icons.notifications_none : Icons.circle,
                               size: n['read'] == true ? 20 : 12,
-                              color: n['read'] == true ? AppColors.textDim : AppColors.redText,
+                              color: n['read'] == true ? AppColors.textDim : AppColors.danger,
                             ),
                             title: Text(
                               n['text'] as String? ?? '',

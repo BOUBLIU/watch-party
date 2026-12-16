@@ -208,7 +208,7 @@ class _UpdateDialog extends StatelessWidget {
                     const Text('Installation… Choupiflix va redémarrer.'),
                   ],
                   if (u.phase == UpdatePhase.failed && u.error != null)
-                    _Note(icon: Icons.error_outline, text: u.error!, color: AppColors.redText),
+                    _Note(icon: Icons.error_outline, text: u.error!, color: AppColors.danger),
                 ],
               ),
             ),

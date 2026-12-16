@@ -213,7 +213,7 @@ class _LobbyState extends State<_Lobby> {
                     decoration: BoxDecoration(color: const Color(0xFF3A1212), borderRadius: BorderRadius.circular(8)),
                     child: Row(
                       children: [
-                        const Icon(Icons.error_outline, color: AppColors.redText),
+                        const Icon(Icons.error_outline, color: AppColors.danger),
                         const SizedBox(width: 12),
                         Expanded(child: Text(room.error!)),
                       ],
@@ -233,7 +233,7 @@ class _LobbyState extends State<_Lobby> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                        style: FilledButton.styleFrom(backgroundColor: AppColors.cream, foregroundColor: AppColors.ink),
                         onPressed: _join,
                         icon: const Icon(Icons.login),
                         label: Text('Rejoindre ${room.settings.lastHost}'),
@@ -310,7 +310,7 @@ class _LobbyState extends State<_Lobby> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                        style: FilledButton.styleFrom(backgroundColor: AppColors.cream, foregroundColor: AppColors.ink),
                         onPressed: _join,
                         icon: const Icon(Icons.login),
                         label: Text('Rejoindre ${room.settings.lastHost}'),
@@ -374,7 +374,7 @@ class _InRoom extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 30,
-                    backgroundColor: m.host ? AppColors.red : const Color(0xFF2B5DD8),
+                    backgroundColor: m.host ? AppColors.accent : const Color(0xFF2B5DD8),
                     child: Text(
                       m.name.isEmpty ? '?' : m.name[0].toUpperCase(),
                       style: const TextStyle(fontSize: 24, color: Colors.white),
@@ -447,7 +447,7 @@ class _Invite extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF5A0B10), Color(0xFF1C1C1C)]),
+        gradient: const LinearGradient(colors: [Color(0xFF6E3322), AppColors.surface]),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
@@ -467,7 +467,7 @@ class _Invite extends StatelessWidget {
             runSpacing: 10,
             children: [
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.cream, foregroundColor: AppColors.ink),
                 onPressed: () async {
                   final text = await room.invitation();
                   await Clipboard.setData(ClipboardData(text: text));
@@ -482,6 +482,7 @@ class _Invite extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: Space.md),
           const TailscaleStatus(),
           FutureBuilder(
             future: RoomController.localAddresses(),

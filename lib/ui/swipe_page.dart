@@ -338,33 +338,40 @@ class _SwipePageState extends State<SwipePage> {
                   // Grand écran : le X-Ray de la carte en cours à droite, pour
                   // savoir à quoi on dit oui (résumé, durée, réalisateur, acteurs).
                   Expanded(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            children: [
-                              Expanded(child: _body()),
-                              const SizedBox(height: Space.md),
-                              buttons,
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: Space.xl),
-                        SizedBox(
-                          width: MediaQuery.sizeOf(context).width >= 1300 ? 440 : 380,
-                          child: SingleChildScrollView(
-                            child: XRayDetails(
-                              key: ValueKey(current['id']),
-                              room: room,
-                              meta: cardItem(current),
-                              runtime: (current['runtime'] as num?)?.toInt(),
-                              rating: (current['rating'] as num?)?.toDouble(),
-                              showOverview: true,
+                    // Largeur limitée et centrée : la carte et la fiche restent
+                    // côte à côte, sans grand vide entre elles.
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 920),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  Expanded(child: _body()),
+                                  const SizedBox(height: Space.md),
+                                  buttons,
+                                ],
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: Space.xl),
+                            SizedBox(
+                              width: MediaQuery.sizeOf(context).width >= 1300 ? 420 : 380,
+                              child: SingleChildScrollView(
+                                child: XRayDetails(
+                                  key: ValueKey(current['id']),
+                                  room: room,
+                                  meta: cardItem(current),
+                                  runtime: (current['runtime'] as num?)?.toInt(),
+                                  rating: (current['rating'] as num?)?.toDouble(),
+                                  showOverview: true,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   )
                 else ...[
@@ -518,7 +525,7 @@ extension on _SwipePageState {
                         Flexible(child: Text('${m['name']}', maxLines: 1, overflow: TextOverflow.ellipsis)),
                         if (m['love'] == true) ...[
                           const SizedBox(width: Space.xs),
-                          const Icon(Icons.favorite, size: 16, color: AppColors.redText, semanticLabel: 'Coup de cœur'),
+                          const Icon(Icons.favorite, size: 16, color: AppColors.danger, semanticLabel: 'Coup de cœur'),
                         ],
                       ],
                     ),
@@ -654,7 +661,7 @@ class _Filters extends StatelessWidget {
       ),
       if (matches != null)
         ActionChip(
-          avatar: const Icon(Icons.favorite, size: 18, color: AppColors.redText),
+          avatar: const Icon(Icons.favorite, size: 18, color: AppColors.danger),
           label: Text(matches == 0 ? 'Vos matchs' : 'Vos matchs ($matches)'),
           onPressed: onMatches,
         ),
@@ -717,7 +724,7 @@ class _Buttons extends StatelessWidget {
       _round(
         icon: Icons.close,
         tip: 'Non (←)',
-        color: AppColors.redText,
+        color: AppColors.danger,
         onPressed: enabled ? () => onChoice(SwipeChoice.no) : null,
       ),
       const SizedBox(width: Space.md),
@@ -995,7 +1002,7 @@ class _SwipeCard extends StatelessWidget {
                 ),
               ),
               if (yes > 0) _stamp('OUI', AppColors.green, yes, Alignment.topLeft, -0.3),
-              if (no > 0) _stamp('NON', AppColors.redText, no, Alignment.topRight, 0.3),
+              if (no > 0) _stamp('NON', AppColors.danger, no, Alignment.topRight, 0.3),
               if (love > 0) _stamp('COUP DE CŒUR', const Color(0xFFFF6FAE), love, Alignment.center, -0.15),
             ],
           ),

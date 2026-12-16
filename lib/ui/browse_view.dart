@@ -108,8 +108,8 @@ class _BrowseViewState extends State<BrowseView> {
                         label: Text(g.$2),
                         selected: _genre == g.$1,
                         showCheckmark: false,
-                        selectedColor: Colors.white,
-                        labelStyle: TextStyle(color: _genre == g.$1 ? Colors.black : Colors.white),
+                        selectedColor: AppColors.cream,
+                        labelStyle: TextStyle(color: _genre == g.$1 ? AppColors.ink : Colors.white),
                         backgroundColor: AppColors.surfaceHigh,
                         side: BorderSide.none,
                         onSelected: (_) => setState(() {

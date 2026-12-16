@@ -125,6 +125,36 @@ void main() {
       expect(SourcePicker.rank([raw]), isEmpty);
     });
 
+    test('détails d\'une source Torrentio', () {
+      final s = src(
+        '[TB+] Torrentio\n1080p',
+        'Pride.And.Prejudice.1995.S01.1080p.BluRay.x264-SADPANDA\n'
+            'Pride.And.Prejudice.1995.E03.1080p.BluRay.x264-SADPANDA.mkv\n'
+            '👤 42 💾 1.2 GB ⚙️ ThePirateBay',
+      );
+      expect(SourcePicker.release(s), 'Pride.And.Prejudice.1995.E03.1080p.BluRay.x264-SADPANDA.mkv');
+      expect(SourcePicker.releaseGroup(s), 'SADPANDA');
+      expect(SourcePicker.size(s), '1,2 Go');
+      expect(SourcePicker.seeders(s), 42);
+      expect(SourcePicker.language(s), isNull);
+      expect(SourcePicker.releaseGroup(src('T', 'Sans groupe 1080p')), isNull);
+    });
+
+    test('garde la version choisie pour les autres épisodes', () {
+      final list = [
+        src('[TB+] Torrentio\n1080p', 'Show.S01E04.1080p.x264.FRENCH-AAA.mkv'),
+        src('[TB+] Torrentio\n1080p', 'Show.S01E04.1080p.x264-SADPANDA.mkv'),
+      ];
+      expect(SourcePicker.rank(list).first.description, contains('AAA'));
+      expect(SourcePicker.rank(list, preferGroup: 'sadpanda').first.description, contains('SADPANDA'));
+      // Le cache passe quand même avant : une version à télécharger reste derrière.
+      final slow = [
+        src('[TB+] Torrentio\n1080p', 'Show.S01E04.1080p-AAA.mkv'),
+        src('[TB download] Torrentio\n1080p', 'Show.S01E04.1080p-SADPANDA.mkv'),
+      ];
+      expect(SourcePicker.rank(slow, preferGroup: 'SADPANDA').first.description, contains('AAA'));
+    });
+
     test('résumé lisible', () {
       expect(SourcePicker.badge(src('[TB+] Torrentio\n1080p', 'X.FRENCH')), '1080p · VF · ⚡ instantané');
     });

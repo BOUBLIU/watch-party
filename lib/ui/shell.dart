@@ -326,7 +326,7 @@ class _TopBar extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     decoration: BoxDecoration(
                       border: Border(
-                        bottom: BorderSide(color: tab == i ? AppColors.red : Colors.transparent, width: 2),
+                        bottom: BorderSide(color: tab == i ? AppColors.accentText : Colors.transparent, width: 2),
                       ),
                     ),
                     child: Text(
@@ -381,8 +381,8 @@ class RoomPill extends StatelessWidget {
           ),
           RoomStatus.searching => (Icons.sync, AppColors.warning, 'Recherche de l\'hôte…'),
           RoomStatus.connecting => (Icons.sync, AppColors.warning, 'Connexion…'),
-          _ when room.badCode => (Icons.link_off, AppColors.redText, 'Nouvelle invitation requise'),
-          _ when room.error != null => (Icons.error_outline, AppColors.redText, 'Connexion impossible'),
+          _ when room.badCode => (Icons.link_off, AppColors.danger, 'Nouvelle invitation requise'),
+          _ when room.error != null => (Icons.error_outline, AppColors.danger, 'Connexion impossible'),
           _ => (Icons.group_add_outlined, Colors.white, 'Regarder ensemble'),
         };
         return Padding(

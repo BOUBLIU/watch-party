@@ -761,7 +761,7 @@ class _SyncBadge extends StatelessWidget {
         ? (Icons.check_circle, AppColors.green, 'Synchro')
         : d < 1.5
         ? (Icons.sync, AppColors.warning, 'Rattrapage…')
-        : (Icons.error_outline, AppColors.redText, 'Décalé');
+        : (Icons.error_outline, AppColors.danger, 'Décalé');
     return Tooltip(
       message:
           'Écart avec le salon : ${(room.drift * 1000).round()} ms'

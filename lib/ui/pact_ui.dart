@@ -112,7 +112,7 @@ class _PactGateState extends State<_PactGate> {
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text('⚠ ${_error!}', style: const TextStyle(color: AppColors.redText)),
+              Text('⚠ ${_error!}', style: const TextStyle(color: AppColors.danger)),
             ],
             const SizedBox(height: 16),
             if (_busy) const Center(child: CircularProgressIndicator()),
@@ -253,7 +253,7 @@ class _PactInviteDialogState extends State<PactInviteDialog> {
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 10),
-                      Text('⚠ ${_error!}', style: const TextStyle(color: AppColors.redText)),
+                      Text('⚠ ${_error!}', style: const TextStyle(color: AppColors.danger)),
                     ],
                   ],
                 ),

@@ -7,7 +7,7 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 - **Lecteur** : basé sur libmpv. Il lit le MKV, le HEVC et le 4K, permet de choisir la piste audio et les sous-titres (intégrés ou en ligne via OpenSubtitles) et propose le plein écran.
 - **Salon** : ton PC fait office de serveur. Ta copine entre l'adresse et le code du salon. Lecture, pause et avance rapide sont synchronisées. Les petits écarts sont rattrapés en douceur (vitesse ±5 %), les gros par un saut direct.
 - **Chat et réactions** (❤️ 😂 😮…) qui flottent sur la vidéo.
-- **Reprendre** là où vous vous êtes arrêtés, **Ma liste**, et un accueil façon plateforme de streaming.
+- **Reprendre** là où vous vous êtes arrêtés, **Ma liste**, et un accueil façon plateforme de streaming, aux couleurs du logo (bleu nuit, terracotta, crème).
 - **Lecture en un clic** : la meilleure source est choisie automatiquement.
 - **Aucune manipulation à chaque séance** : code fixe, salon ouvert et rejoint automatiquement.
 - **Un seul compte TorBox suffit** : l'invité reçoit le lien de l'hôte. Si TorBox refuse la lecture depuis une autre IP, l'app passe automatiquement par le **relais du PC de l'hôte**.
@@ -92,6 +92,8 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
 1. Choisis un film ou une série sur l'accueil, puis appuie sur **Lecture**.
    La meilleure source est choisie automatiquement : déjà prête chez TorBox, en français, en 1080p.
    Tu peux régler la qualité dans les Réglages, ou choisir une source à la main avec **Sources** sur la fiche.
+   - **Série** : chaque épisode de la fiche a son bouton **Sources**. Dans la fenêtre des sources, sur PC, les saisons et tous les épisodes sont à gauche et les sources de l'épisode choisi à droite ; sur téléphone, saisons et épisodes sont en pastilles. La version choisie (même équipe de publication) passe en priorité pour les épisodes suivants (« Même version »).
+   - Chaque source affiche sa qualité, sa langue, si elle est instantanée, sa taille et le nom exact du fichier.
 2. Le film s'ouvre **chez vous deux**. Chacun peut mettre en pause, reprendre ou avancer : l'autre suit.
 3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
 4. En pause, « **Mis en pause par …** » s'affiche au-dessus du bouton pause.
@@ -143,11 +145,11 @@ Tout est calculé sur le PC de l'hôte, à chaque nouveau paquet (toutes les 12 
 
 Sans clé TMDB, l'algo apprend seulement vos genres préférés à partir des cartes. Tous les réglages (poids, bonus, seuils) sont dans `lib/game/config.dart`.
 
-### X-Ray (à la pause et sur la fiche)
+### X-Ray (à la pause et dans le Swipe)
 
 Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
 
-Sur la fiche d'un film ou d'une série, le X-Ray est affiché **à droite** (sous le résumé sur téléphone) : **durée** (par épisode pour une série, avec le nombre de saisons et d'épisodes), réalisateur ou créateurs, notes, sortie, genres et toute la distribution, sans lancer la vidéo. Le fond de la fiche prend la **couleur dominante de l'affiche**.
+Sur la fiche d'un film ou d'une série, la ligne d'infos donne la **durée** (par épisode et nombre de saisons pour une série) ; le fond prend la **couleur dominante de l'affiche**. Sur PC, les épisodes d'une série sont **à droite** des infos, avec les saisons en pastilles.
 
 En salon, quand quelqu'un met pause, **son prénom s'affiche en grand** au-dessus du bouton lecture.
 

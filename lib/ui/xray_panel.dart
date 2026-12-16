@@ -52,7 +52,7 @@ class _XRayPanelState extends State<XRayPanel> {
         width: width,
         constraints: BoxConstraints(maxHeight: size.height * 0.72),
         decoration: BoxDecoration(
-          color: const Color(0xE6101010),
+          color: const Color(0xE6141933),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.white12),
           boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 24)],
@@ -66,7 +66,7 @@ class _XRayPanelState extends State<XRayPanel> {
                 children: [
                   const Text(
                     'X-RAY',
-                    style: TextStyle(color: AppColors.redText, fontWeight: FontWeight.w900, letterSpacing: 2),
+                    style: TextStyle(color: AppColors.accentText, fontWeight: FontWeight.w900, letterSpacing: 2),
                   ),
                   const Spacer(),
                   IconButton(tooltip: 'Fermer', icon: const Icon(Icons.close, size: 20), onPressed: widget.onClose),
@@ -321,7 +321,7 @@ class _XRayDetailsState extends State<XRayDetails> {
           children: [
             const Text(
               'X-RAY',
-              style: TextStyle(color: AppColors.redText, fontWeight: FontWeight.w900, letterSpacing: 2),
+              style: TextStyle(color: AppColors.accentText, fontWeight: FontWeight.w900, letterSpacing: 2),
             ),
             const SizedBox(height: Space.md),
             if (overview != null && overview.isNotEmpty) ...[

@@ -9,10 +9,11 @@ import 'pact_ui.dart';
 import 'poster_color.dart';
 import 'settings_page.dart';
 import 'shell.dart';
+import 'source_sheet.dart';
 import 'components.dart';
 import 'theme.dart';
 import 'widgets.dart';
-import 'xray_panel.dart';
+import 'xray_panel.dart' show formatMinutes;
 
 /// Fiche d'un film ou d'une série.
 ///
@@ -168,7 +169,12 @@ class _DetailPageState extends State<DetailPage> {
       await _askForAddon();
       return null;
     }
-    return SourcePicker.rank(res.streams, pref: room.settings.quality, frenchFirst: room.settings.frenchFirst);
+    return SourcePicker.rank(
+      res.streams,
+      pref: room.settings.quality,
+      frenchFirst: room.settings.frenchFirst,
+      preferGroup: meta.type == 'series' ? room.settings.sourceGroup(meta.id) : null,
+    );
   }
 
   /// Lecture en un clic : meilleure source, à la bonne position.
@@ -211,60 +217,33 @@ class _DetailPageState extends State<DetailPage> {
     if (solo) openPlayer(room);
   }
 
-  /// Choix manuel de la source (pour les curieux).
-  Future<void> _chooseSource(MetaItem meta, _Target t) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheet) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.7,
-        builder: (context, scroll) => FutureBuilder<List<StreamSource>?>(
-          future: _findSources(meta, t.videoId),
-          builder: (context, snap) {
-            if (snap.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final list = snap.data ?? const [];
-            if (list.isEmpty) {
-              return const EmptyState(
-                icon: Icons.search_off,
-                title: 'Aucune source trouvée',
-                message: 'Ton addon ne propose rien pour cette vidéo pour l\'instant. Réessaie plus tard.',
-              );
-            }
-            return ListView.builder(
-              controller: scroll,
-              itemCount: list.length + 1,
-              itemBuilder: (context, i) {
-                if (i == 0) {
-                  return const Padding(
-                    padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, 0),
-                    child: SectionTitle(
-                      'Choisir la source',
-                      subtitle: 'La première (★) est celle que l\'app choisirait toute seule.',
-                    ),
-                  );
-                }
-                final s = list[i - 1];
-                return ListTile(
-                  leading: i == 1
-                      ? const Icon(Icons.star, color: AppColors.amber, semanticLabel: 'Recommandée')
-                      : const Icon(Icons.play_circle_outline),
-                  title: Text(SourcePicker.badge(s).isEmpty ? s.name.replaceAll('\n', ' ') : SourcePicker.badge(s)),
-                  subtitle: Text(s.description, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  onTap: () {
-                    Navigator.pop(sheet);
-                    _pactOk(meta, t.videoId, t.episode).then((ok) {
-                      if (ok) _launch(meta, s, t.videoId, t.episode, t.startAt);
-                    });
-                  },
-                );
-              },
-            );
-          },
-        ),
-      ),
+  /// Épisode à lancer depuis la liste : reprend là où on s'était arrêté.
+  _Target _episodeTarget(MetaItem meta, MetaVideo ep) {
+    final entry = library.entryFor(meta.id);
+    final saved = library.episodeProgress(ep.id);
+    final resume = entry != null && entry.videoId == ep.id && !entry.finished ? entry.position : 0.0;
+    return _Target(videoId: ep.id, label: '', startAt: (saved ?? 0) < Library.finishedAt ? resume : 0, episode: ep);
+  }
+
+  /// Choix manuel de la source : pour le film, ou pour n'importe quel épisode
+  /// (saison et épisode se changent dans la feuille). Pour une série, la
+  /// version choisie est gardée pour les épisodes suivants.
+  Future<void> _chooseSource(MetaItem meta, _Target t) {
+    final series = meta.type == 'series';
+    return showSourceSheet(
+      context,
+      title: meta.name,
+      image: meta.poster,
+      episodes: series ? _episodes(meta) : const [],
+      videoId: t.videoId,
+      preferGroup: series ? room.settings.sourceGroup(meta.id) : null,
+      progress: library.episodeProgress,
+      load: (id) => _findSources(meta, id),
+      onPick: (id, ep, s) async {
+        if (series) room.settings.setSourceGroup(meta.id, SourcePicker.releaseGroup(s));
+        final target = ep == null || id == t.videoId ? t : _episodeTarget(meta, ep);
+        if (await _pactOk(meta, id, ep)) await _launch(meta, s, id, ep, target.startAt);
+      },
     );
   }
 
@@ -303,8 +282,11 @@ class _DetailPageState extends State<DetailPage> {
     // Bas de page un peu plus sombre que la teinte : le texte reste lisible.
     final deep = Color.lerp(tint, Colors.black, 0.45)!;
     final runtime = StremioTmdbSources.minutes(meta.runtime);
-    final xray = XRayDetails(room: room, meta: meta, runtime: runtime);
-    final episodes = meta.type == 'series' && _loaded != null ? _episodesSection(meta) : null;
+    final series = meta.type == 'series';
+    final episodes = series && _loaded != null ? _episodesSection(meta) : null;
+    // Grand écran, série : infos à gauche, épisodes à droite (tout se voit
+    // sans faire défiler). Film : une seule colonne à largeur de lecture.
+    final twoColumns = wide && episodes != null;
     return Scaffold(
       backgroundColor: AppColors.background,
       extendBodyBehindAppBar: true,
@@ -331,28 +313,36 @@ class _DetailPageState extends State<DetailPage> {
               _Backdrop(meta: meta, fade: tint, height: wide ? (size.width * 0.28).clamp(280.0, 420.0) : 240),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: pad),
-                child: wide
+                child: twoColumns
                     ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [_info(meta, wide, runtime), ?episodes],
+                            flex: 5,
+                            child: Align(
+                              alignment: Alignment.topLeft,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: readableWidth),
+                                child: _info(meta, wide, runtime),
+                              ),
                             ),
                           ),
                           const SizedBox(width: Space.xxl),
-                          SizedBox(width: size.width >= 1300 ? 420 : 360, child: xray),
+                          Expanded(flex: 6, child: episodes),
                         ],
                       )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _info(meta, wide, runtime),
-                          const SizedBox(height: Space.xl),
-                          xray,
-                          ?episodes,
-                        ],
+                    : Align(
+                        alignment: Alignment.topLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: wide ? 900 : double.infinity),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _info(meta, wide, runtime),
+                              if (episodes != null) ...[const SizedBox(height: Space.xxl), episodes],
+                            ],
+                          ),
+                        ),
                       ),
               ),
             ],
@@ -388,7 +378,7 @@ class _DetailPageState extends State<DetailPage> {
                 ),
               if (meta.releaseInfo != null) Text(meta.releaseInfo!),
               if (runtime != null && meta.type != 'series') Text(formatMinutes(runtime)),
-              if (meta.type == 'series') const Text('Série'),
+              if (meta.type == 'series') Text(_seriesFacts(meta, runtime)),
               if (meta.genres.isNotEmpty) Text(meta.genres.take(3).join(' • ')),
             ],
           ),
@@ -482,11 +472,13 @@ class _DetailPageState extends State<DetailPage> {
             children: [
               const Icon(Icons.group, size: 18, color: AppColors.green),
               const SizedBox(width: 8),
-              Text(
-                others.isEmpty
-                    ? 'Salon ouvert : le film se lancera pour tous ceux qui rejoignent'
-                    : 'Se lancera aussi chez ${others.join(', ')}',
-                style: const TextStyle(color: AppColors.green),
+              Flexible(
+                child: Text(
+                  others.isEmpty
+                      ? 'Salon ouvert : la vidéo se lancera aussi pour ceux qui rejoignent'
+                      : 'Se lancera aussi chez ${others.join(', ')}',
+                  style: const TextStyle(color: AppColors.green),
+                ),
               ),
             ],
           ),
@@ -503,66 +495,66 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
+  /// « Série · 3 saisons · ~45 min par épisode ».
+  String _seriesFacts(MetaItem meta, int? runtime) {
+    final seasons = {
+      for (final v in meta.videos)
+        if (v.season > 0) v.season,
+    }.length;
+    return [
+      'Série',
+      if (seasons > 0) '$seasons saison${seasons > 1 ? 's' : ''}',
+      if (runtime != null) '~${formatMinutes(runtime)} par épisode',
+    ].join(' · ');
+  }
+
   Widget _episodesSection(MetaItem meta) {
     final all = _episodes(meta);
     final seasons = {for (final v in all) v.season}.toList()
       ..sort((a, b) => a == 0 ? 1 : (b == 0 ? -1 : a.compareTo(b)));
     if (seasons.isEmpty) return const SizedBox.shrink();
     final season = _season ?? seasons.firstWhere((s) => s > 0, orElse: () => seasons.first);
-    final eps = all.where((v) => v.season == season).toList();
-    final entry = library.entryFor(meta.id);
-    return Padding(
-      padding: const EdgeInsets.only(top: 28),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text('Épisodes', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-                const Spacer(),
-                DecoratedBox(
-                  decoration: BoxDecoration(color: const Color(0x59000000), borderRadius: BorderRadius.circular(6)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: DropdownButton<int>(
-                      value: season,
-                      underline: const SizedBox.shrink(),
-                      dropdownColor: AppColors.surfaceHigh,
-                      items: [
-                        for (final s in seasons)
-                          DropdownMenuItem(value: s, child: Text(s == 0 ? 'Bonus' : 'Saison $s')),
-                      ],
-                      onChanged: (s) => setState(() => _season = s),
-                    ),
-                  ),
+    final eps = all.where((v) => v.season == season).toList()..sort((a, b) => a.episode.compareTo(b.episode));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Épisodes', style: Theme.of(context).textTheme.headlineSmall),
+        const SizedBox(height: Space.md),
+        // Saisons en pastilles : toutes visibles, rien de caché dans un menu.
+        if (seasons.length > 1) ...[
+          Wrap(
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              for (final s in seasons)
+                ChoiceChip(
+                  label: Text(s == 0 ? 'Bonus' : 'Saison $s'),
+                  selected: s == season,
+                  showCheckmark: false,
+                  selectedColor: AppColors.cream,
+                  labelStyle: TextStyle(color: s == season ? AppColors.ink : Colors.white, fontWeight: FontWeight.w700),
+                  backgroundColor: Colors.black.withValues(alpha: 0.25),
+                  side: BorderSide.none,
+                  onSelected: (_) => setState(() => _season = s),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            for (final ep in eps)
-              _EpisodeTile(
-                ep: ep,
-                progress: library.episodeProgress(ep.id),
-                loading: _busy == ep.id,
-                onTap: () {
-                  final saved = library.episodeProgress(ep.id);
-                  final resume = entry != null && entry.videoId == ep.id && !entry.finished ? entry.position : 0.0;
-                  _play(
-                    meta,
-                    _Target(
-                      videoId: ep.id,
-                      label: '',
-                      startAt: (saved ?? 0) < Library.finishedAt ? resume : 0,
-                      episode: ep,
-                    ),
-                  );
-                },
-              ),
-          ],
+            ],
+          ),
+          const SizedBox(height: Space.sm),
+        ],
+        Text(
+          'Clique sur un épisode pour le lancer, ou sur « Sources » pour choisir la version.',
+          style: const TextStyle(color: AppColors.textDim, fontSize: 13.5),
         ),
-      ),
+        const SizedBox(height: Space.xs),
+        for (final ep in eps)
+          _EpisodeTile(
+            ep: ep,
+            progress: library.episodeProgress(ep.id),
+            loading: _busy == ep.id,
+            onTap: () => _play(meta, _episodeTarget(meta, ep)),
+            onSources: () => _chooseSource(meta, _episodeTarget(meta, ep)),
+          ),
+      ],
     );
   }
 }
@@ -636,11 +628,20 @@ class _ActionIcon extends StatelessWidget {
 }
 
 class _EpisodeTile extends StatelessWidget {
-  const _EpisodeTile({required this.ep, required this.progress, required this.loading, required this.onTap});
+  const _EpisodeTile({
+    required this.ep,
+    required this.progress,
+    required this.loading,
+    required this.onTap,
+    required this.onSources,
+  });
   final MetaVideo ep;
   final double? progress;
   final bool loading;
   final VoidCallback onTap;
+
+  /// Choisir la source de cet épisode (bouton, clic droit ou appui long).
+  final VoidCallback onSources;
 
   @override
   Widget build(BuildContext context) {
@@ -648,79 +649,100 @@ class _EpisodeTile extends StatelessWidget {
     final thumbW = compact ? 130.0 : 180.0;
     final title = ep.title ?? 'Épisode ${ep.episode}';
     final watched = progress != null && progress! >= Library.finishedAt;
-    return Pressable(
-      zoom: false,
-      onTap: onTap,
-      semanticLabel: 'Épisode ${ep.episode}, $title${watched ? ', vu' : ''}',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Space.md, horizontal: Space.xs),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (!compact)
-              SizedBox(
-                width: 36,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 30),
-                  child: Text('${ep.episode}', style: const TextStyle(fontSize: 22, color: AppColors.textDim)),
-                ),
-              ),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: SizedBox(
-                width: thumbW,
-                height: thumbW * 9 / 16,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    NetImage(ep.thumbnail, width: thumbW),
-                    Center(
-                      child: loading
-                          ? const CircularProgressIndicator(semanticsLabel: 'Recherche de la source')
-                          : Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.black45,
-                                border: Border.all(color: Colors.white70),
-                              ),
-                              padding: const EdgeInsets.all(4),
-                              child: const Icon(Icons.play_arrow),
-                            ),
-                    ),
-                    if (progress != null) Positioned(left: 0, right: 0, bottom: 0, child: ProgressStrip(progress!)),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    compact ? '${ep.episode}. $title' : title,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+    return GestureDetector(
+      onSecondaryTap: onSources,
+      child: Pressable(
+        zoom: false,
+        onTap: onTap,
+        onLongPress: onSources,
+        semanticLabel: 'Épisode ${ep.episode}, $title${watched ? ', vu' : ''}',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.md, horizontal: Space.xs),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!compact)
+                SizedBox(
+                  width: 36,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 30),
+                    child: Text('${ep.episode}', style: const TextStyle(fontSize: 22, color: AppColors.textDim)),
                   ),
-                  if (watched) ...[
-                    const SizedBox(height: Space.xs),
-                    const StatusChip(icon: Icons.check, label: 'Vu', color: AppColors.green),
-                  ],
-                  if (ep.overview != null) ...[
-                    const SizedBox(height: Space.xs),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: readableWidth),
-                      child: Text(
-                        ep.overview!,
-                        maxLines: compact ? 2 : 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: AppColors.textDim, fontSize: 13.5, height: 1.45),
+                ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  width: thumbW,
+                  height: thumbW * 9 / 16,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      NetImage(ep.thumbnail, width: thumbW),
+                      Center(
+                        child: loading
+                            ? const CircularProgressIndicator(semanticsLabel: 'Recherche de la source')
+                            : Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.black45,
+                                  border: Border.all(color: Colors.white70),
+                                ),
+                                padding: const EdgeInsets.all(4),
+                                child: const Icon(Icons.play_arrow),
+                              ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (progress != null) Positioned(left: 0, right: 0, bottom: 0, child: ProgressStrip(progress!)),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      compact ? '${ep.episode}. $title' : title,
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    ),
+                    if (watched) ...[
+                      const SizedBox(height: Space.xs),
+                      const StatusChip(icon: Icons.check, label: 'Vu', color: AppColors.green),
+                    ],
+                    if (ep.overview != null) ...[
+                      const SizedBox(height: Space.xs),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: readableWidth),
+                        child: Text(
+                          ep.overview!,
+                          maxLines: compact ? 2 : 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppColors.textDim, fontSize: 13.5, height: 1.45),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: Space.sm),
+              if (compact)
+                IconButton(
+                  tooltip: 'Choisir la source de cet épisode',
+                  icon: const Icon(Icons.tune, color: AppColors.accentText),
+                  onPressed: onSources,
+                )
+              else
+                Tooltip(
+                  message: 'Choisir la source de cet épisode',
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: AppColors.accentText),
+                    icon: const Icon(Icons.tune, size: 20),
+                    label: const Text('Sources'),
+                    onPressed: onSources,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -353,7 +353,7 @@ class StatsBlock extends StatelessWidget {
           header: true,
           child: Text(
             '${_hours(s['hoursTogether'] as num)} de séries ensemble',
-            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: AppColors.redText, height: 1.1),
+            style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: AppColors.accentText, height: 1.1),
           ),
         ),
         const SizedBox(height: Space.sm),

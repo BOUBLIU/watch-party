@@ -42,6 +42,12 @@ class Settings {
   }
 
   /// Données brutes (JSON) d'autres services légers, ex. le swipe hors ligne.
+  /// Version (équipe de publication) choisie à la main pour une série : les
+  /// épisodes suivants la prennent en priorité.
+  String? sourceGroup(String metaId) => _prefs.getString('sourceGroup.$metaId');
+  void setSourceGroup(String metaId, String? group) =>
+      group == null ? _prefs.remove('sourceGroup.$metaId') : _prefs.setString('sourceGroup.$metaId', group);
+
   String? raw(String key) => _prefs.getString(key);
   void setRaw(String key, String value) => _prefs.setString(key, value);
 
