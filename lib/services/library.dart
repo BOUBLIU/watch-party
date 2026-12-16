@@ -96,6 +96,8 @@ class Library extends ChangeNotifier {
     _entries.clear();
     _episodes.clear();
     _myList.clear();
+    _removed.clear();
+    _myListAt = 0;
     _load();
     notifyListeners();
   }
@@ -108,7 +110,11 @@ class Library extends ChangeNotifier {
       _episodes.clear();
       _myList.clear();
     }
-    for (final k in const ['lib.entries', 'lib.episodes', 'lib.myList']) {
+    if (testProfile) {
+      _removed.clear();
+      _myListAt = 0;
+    }
+    for (final k in const ['lib.entries', 'lib.episodes', 'lib.myList', 'lib.removed', 'lib.myListAt']) {
       _prefs.remove('test.$k');
     }
     notifyListeners();
@@ -117,6 +123,15 @@ class Library extends ChangeNotifier {
   final _entries = <String, WatchEntry>{};
   final _episodes = <String, double>{};
   final _myList = <String, MetaItem>{};
+
+  /// Titres retirés de « Reprendre » (date) : une sauvegarde plus ancienne ne
+  /// doit pas les faire revenir.
+  final _removed = <String, int>{};
+
+  /// Dernière modification de « Ma liste » (la plus récente l'emporte entière).
+  int _myListAt = 0;
+
+  static int _now() => DateTime.now().millisecondsSinceEpoch;
 
   /// Au-delà de cette proportion, c'est considéré comme vu.
   static const finishedAt = 0.92;
@@ -135,6 +150,9 @@ class Library extends ChangeNotifier {
         final item = MetaItem.fromJson(m);
         if (item != null) _myList[item.id] = item;
       }
+      final r = jsonDecode(_prefs.getString('${_prefix}lib.removed') ?? '{}') as Map;
+      r.forEach((k, v) => _removed[k.toString()] = (v as num).toInt());
+      _myListAt = _prefs.getInt('${_prefix}lib.myListAt') ?? 0;
     } catch (_) {
       // Données corrompues : on repart de zéro plutôt que de planter.
     }
@@ -166,6 +184,8 @@ class Library extends ChangeNotifier {
         for (final m in _myList.values) {'id': m.id, 'type': m.type, 'name': m.name, 'poster': m.poster},
       ]),
     );
+    _prefs.setString('${_prefix}lib.removed', jsonEncode(_removed));
+    _prefs.setInt('${_prefix}lib.myListAt', _myListAt);
   }
 
   /// « Reprendre » : du plus récent au plus ancien.
@@ -188,7 +208,9 @@ class Library extends ChangeNotifier {
     _episodes[videoId] = finished ? 1.0 : fraction;
     if (finished && m.metaType != 'series') {
       _entries.remove(metaId);
+      _removed[metaId] = _now();
     } else {
+      _removed.remove(metaId);
       _entries[metaId] = WatchEntry(
         metaId: metaId,
         type: m.metaType ?? 'movie',
@@ -211,6 +233,7 @@ class Library extends ChangeNotifier {
   WatchEntry? remove(String metaId) {
     final removed = _entries.remove(metaId);
     if (removed == null) return null;
+    _removed[metaId] = _now();
     _save();
     notifyListeners();
     return removed;
@@ -219,6 +242,7 @@ class Library extends ChangeNotifier {
   /// Annule [remove].
   void restore(WatchEntry entry) {
     _entries[entry.metaId] = entry;
+    _removed.remove(entry.metaId);
     _save();
     notifyListeners();
   }
@@ -230,7 +254,79 @@ class Library extends ChangeNotifier {
 
   void toggleMyList(MetaItem item) {
     if (_myList.remove(item.id) == null) _myList[item.id] = item;
+    _myListAt = _now();
     _save();
     notifyListeners();
+  }
+
+  // ------------------------------------------------- Sauvegarde sur l'hôte
+
+  bool get isEmpty => _entries.isEmpty && _episodes.isEmpty && _myList.isEmpty;
+
+  /// Tout ce qu'il faut pour reconstruire la bibliothèque sur un autre appareil.
+  Map<String, dynamic> exportJson() => {
+    'entries': [for (final e in _entries.values) e.toJson()],
+    'episodes': _episodes,
+    'myList': [
+      for (final m in _myList.values) {'id': m.id, 'type': m.type, 'name': m.name, 'poster': m.poster},
+    ],
+    'myListAt': _myListAt,
+    'removed': _removed,
+  };
+
+  /// Fusionne une sauvegarde (celle gardée par le PC de l'hôte) : pour chaque
+  /// titre, la position la plus récente l'emporte ; un titre retiré depuis
+  /// ne revient pas. Renvoie vrai si quelque chose a changé.
+  bool merge(Object? backup) {
+    if (backup is! Map) return false;
+    var changed = false;
+    final removed = backup['removed'];
+    if (removed is Map) {
+      removed.forEach((k, v) {
+        final id = k.toString(), at = (v as num?)?.toInt() ?? 0;
+        if (at > (_removed[id] ?? 0)) {
+          _removed[id] = at;
+          if ((_entries[id]?.updatedAt ?? at) < at) {
+            _entries.remove(id);
+            changed = true;
+          }
+        }
+      });
+    }
+    for (final j in (backup['entries'] as List? ?? const [])) {
+      final e = WatchEntry.fromJson(j);
+      if (e == null || (_removed[e.metaId] ?? 0) >= e.updatedAt) continue;
+      final mine = _entries[e.metaId];
+      if (mine == null || mine.updatedAt < e.updatedAt) {
+        _entries[e.metaId] = e;
+        changed = true;
+      }
+    }
+    final eps = backup['episodes'];
+    if (eps is Map) {
+      eps.forEach((k, v) {
+        final f = (v as num?)?.toDouble();
+        if (f != null && f > (_episodes[k.toString()] ?? -1)) {
+          _episodes[k.toString()] = f;
+          changed = true;
+        }
+      });
+    }
+    final listAt = (backup['myListAt'] as num?)?.toInt() ?? 0;
+    final list = backup['myList'];
+    if (list is List && (listAt > _myListAt || (_myList.isEmpty && _myListAt == 0 && list.isNotEmpty))) {
+      _myList.clear();
+      for (final m in list) {
+        final item = MetaItem.fromJson(m);
+        if (item != null) _myList[item.id] = item;
+      }
+      _myListAt = listAt;
+      changed = true;
+    }
+    if (changed) {
+      _save();
+      notifyListeners();
+    }
+    return changed;
   }
 }

@@ -41,6 +41,10 @@ class Settings {
     return Settings._(prefs);
   }
 
+  /// Données brutes (JSON) d'autres services légers, ex. le swipe hors ligne.
+  String? raw(String key) => _prefs.getString(key);
+  void setRaw(String key, String value) => _prefs.setString(key, value);
+
   /// Filtres du swipe (propres à cet appareil) : `movie`, `series` ou vide.
   String get swipeType => _prefs.getString('swipeType') ?? '';
   set swipeType(String v) => _prefs.setString('swipeType', v);

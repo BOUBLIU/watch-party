@@ -15,12 +15,15 @@ import 'game/store.dart';
 import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/library.dart';
+import 'services/track_fallback.dart';
 import 'services/meta_cache.dart';
 import 'services/settings.dart';
+import 'services/swipe_offline.dart';
 import 'services/tmdb.dart';
 import 'services/update.dart';
 import 'sync/protocol.dart';
 import 'sync/sync_client.dart';
+import 'sync/host_services.dart';
 import 'sync/sync_server.dart';
 
 /// `searching` : invité qui attend que le PC de l'hôte soit en ligne (réessaie tout seul).
@@ -34,10 +37,11 @@ class RoomController extends ChangeNotifier {
   RoomController(this.settings, this.library) {
     updates = UpdateService(settings)..beforeExit = prepareForUpdate;
     library.addListener(_syncMyList);
+    library.addListener(_scheduleBackup);
     _subs.addAll([
       player.stream.buffering.listen(_onBuffering),
       player.stream.error.listen(_onPlayerError),
-      player.stream.log.listen((l) => Diag.log('mpv ${l.level} ${l.prefix}: ${l.text.trim()}')),
+      player.stream.log.listen(_onMpvLog),
       player.stream.playing.listen((playing) {
         if (!playing) {
           _saveProgress();
@@ -58,6 +62,11 @@ class RoomController extends ChangeNotifier {
 
   final Settings settings;
   final Library library;
+
+  /// Swipe possible sans être connecté·e : paquet gardé sur l'appareil et
+  /// votes envoyés à la reconnexion.
+  late final swipeOffline = SwipeOffline(read: settings.raw, write: settings.setRaw, user: () => userId);
+  bool _swipeSynced = false;
   final addons = AddonService();
   Timer? _progressTimer;
 
@@ -157,6 +166,7 @@ class RoomController extends ChangeNotifier {
         game: engine,
         simulatePartner: true,
         metaCache: await _metaCacheFile(),
+        hostServices: await _hostServices(),
       );
       _wireSaves(engine, _testStore!);
       await server.start(port: 0, loopbackOnly: true);
@@ -448,6 +458,15 @@ class RoomController extends ChangeNotifier {
   /// Fiches TMDB du swipe (un seul cache, partagé avec le mode test : ce ne
   /// sont que des infos publiques sur les films).
   MetaCache? _metaCache;
+
+  /// Services rendus à l'autre appareil (sources, sauvegardes, journaux).
+  HostServices? hostServices;
+  Future<HostServices> _hostServices() async =>
+      hostServices ??= HostServices(dir: await getApplicationSupportDirectory(), addonUrls: () => settings.addons);
+
+  /// Journaux de diagnostic reçus des autres appareils.
+  Future<List<({String name, File file})>> receivedDiagnostics() async => (await _hostServices()).diagnostics();
+
   Future<MetaCache> _metaCacheFile() async {
     final dir = await getApplicationSupportDirectory();
     return _metaCache ??= MetaCache(File('${dir.path}/choupiflix-meta.json'));
@@ -468,6 +487,7 @@ class RoomController extends ChangeNotifier {
         tmdbKey: () => settings.tmdbKey,
         game: engine,
         metaCache: await _metaCacheFile(),
+        hostServices: await _hostServices(),
       )..onVersionMismatch = (name, protocol) => _versionMismatch(protocol, peer: name);
       // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
       _wireSaves(engine, store);
@@ -605,6 +625,7 @@ class RoomController extends ChangeNotifier {
     _loadedVersion = -1;
     _reportedBuffering = false;
     _sentList = null;
+    _swipeSynced = false;
     _msgSub = client.messages.listen(_onMessage);
     unawaited(
       client.done.then((_) {
@@ -700,6 +721,13 @@ class RoomController extends ChangeNotifier {
       case 'gameView':
         final v = msg['view'];
         if (v is Map<String, dynamic>) {
+          // AVANT d'afficher la vue : les votes hors ligne partent en premier,
+          // pour que le paquet demandé ensuite par l'écran Swipe en tienne compte.
+          if (!_swipeSynced) {
+            _swipeSynced = true;
+            unawaited(_syncSwipe());
+            unawaited(_syncWithHost());
+          }
           gameView.value = v;
           _syncMyList();
         }
@@ -777,8 +805,17 @@ class RoomController extends ChangeNotifier {
     final media = remote.media;
     if (media == null || _client == null) return;
     if (remote.version != _loadedVersion) {
-      await _openRemote(media);
-      return;
+      // Simple reconnexion (Wi-Fi qui saute, changement de joueur en mode
+      // test…) alors que la même vidéo est déjà chargée : on ne la rouvre pas,
+      // on se recale juste. Rouvrir coupait l'image à chaque reconnexion.
+      final same =
+          _loadedVersion == -1 && current?.url == media.url && !_opening && player.state.duration > Duration.zero;
+      if (!same) {
+        await _openRemote(media);
+        return;
+      }
+      _loadedVersion = remote.version;
+      current = media;
     }
     if (_opening || !watching) return;
     // Départ programmé (« tout le monde démarre dans 0,4 s ») : on se cale à
@@ -817,7 +854,10 @@ class RoomController extends ChangeNotifier {
     _opening = true;
     _loadedVersion = remote.version;
     current = media;
-    if (!keepSource) usingRelay = !isHost && settings.preferRelay;
+    if (!keepSource) {
+      usingRelay = !isHost && settings.preferRelay;
+      _openRetries = 0;
+    }
     notifyListeners();
     // Nouveau lancement (même si c'est le même film / le même lien) : on ouvre
     // le lecteur. Seule une réouverture technique (bascule relais) ne le fait pas.
@@ -863,8 +903,100 @@ class RoomController extends ChangeNotifier {
     await _openRemote(current!, keepSource: true);
   }
 
+  /// Message bref à montrer (« notify » de l'interface, branché au lancement).
+  void Function(String message)? onNotice;
+
+  /// Codecs audio que ce lecteur n'a pas su décoder (ex. TrueHD).
+  final _badAudioCodecs = <String>{};
+  Timer? _trackFix;
+  Timer? _aoReload;
+
+  void _onMpvLog(PlayerLog l) {
+    final text = l.text.trim();
+    Diag.log('mpv ${l.level} ${l.prefix}: $text');
+    if (l.prefix == 'ad' && text.contains('Failed to initialize a decoder')) {
+      final codec = RegExp(r"codec '([^']+)'").firstMatch(text)?.group(1);
+      if (codec != null) _badAudioCodecs.add(codec.toLowerCase());
+      _trackFix?.cancel();
+      _trackFix = Timer(const Duration(milliseconds: 300), _fixAudioTrack);
+    } else if (l.prefix == 'sub' && text.contains('Could not find subtitle decoder')) {
+      _trackFix?.cancel();
+      _trackFix = Timer(const Duration(milliseconds: 300), _fixSubtitleTrack);
+    } else if (text.contains('AUDCLNT_E_DEVICE_INVALIDATED')) {
+      // Casque / enceinte débranché ou changé (Windows) : sans ça, plus de son
+      // jusqu'à la prochaine vidéo.
+      _aoReload?.cancel();
+      _aoReload = Timer(const Duration(seconds: 1), () {
+        final native = player.platform;
+        if (native is NativePlayer) {
+          Diag.log('Sortie audio changée : rechargement du son');
+          unawaited(native.command(['ao-reload']).catchError((_) {}));
+        }
+      });
+    }
+  }
+
+  static TrackInfo _info(dynamic t) => TrackInfo(
+    id: t.id as String,
+    codec: t.codec as String?,
+    language: t.language as String?,
+    title: t.title as String?,
+  );
+
+  /// Le son choisi ne se décode pas (TrueHD…) : on passe sur une autre piste.
+  void _fixAudioTrack() {
+    final all = player.state.tracks.audio;
+    final current = player.state.track.audio;
+    final pick = replacementAudio([for (final t in all) _info(t)], _info(current), _badAudioCodecs);
+    final codec = (current.codec ?? 'inconnu').toUpperCase();
+    if (pick == null) {
+      Diag.log('Son illisible ($codec), aucune autre piste');
+      onNotice?.call('Le son de cette source ($codec) n\'est pas lisible ici. Choisis une autre source sur la fiche.');
+      return;
+    }
+    Diag.log('Son illisible ($codec) : passage à la piste ${pick.id}');
+    unawaited(player.setAudioTrack(all.firstWhere((t) => t.id == pick.id)));
+    onNotice?.call('Son $codec illisible ici : passage à une autre piste audio.');
+  }
+
+  /// Sous-titres en image (PGS) non gérés : autres sous-titres, ou aucun.
+  void _fixSubtitleTrack() {
+    final all = player.state.tracks.subtitle;
+    final current = player.state.track.subtitle;
+    final pick = replacementSubtitle([for (final t in all) _info(t)], _info(current));
+    if (pick == null) {
+      Diag.log('Sous-titres en image non gérés : désactivés');
+      unawaited(player.setSubtitleTrack(SubtitleTrack.no()));
+      onNotice?.call('Ces sous-titres (en image) ne s\'affichent pas ici. Essaie « Sous-titres en ligne ».');
+      return;
+    }
+    Diag.log('Sous-titres en image non gérés : passage à la piste ${pick.id}');
+    unawaited(player.setSubtitleTrack(all.firstWhere((t) => t.id == pick.id)));
+    onNotice?.call('Sous-titres en image non gérés : passage à d\'autres sous-titres.');
+  }
+
+  /// Nouvelles tentatives après un lien qui ne répond pas (CDN TorBox lent…).
+  int _openRetries = 0;
+
   void _onPlayerError(String message) {
     Diag.log('Erreur lecteur : $message');
+    // Le lien ne s'ouvre pas (serveur TorBox qui ne répond pas, -138 = délai
+    // dépassé) : on réessaie tout seul, deux fois, au même endroit.
+    final openFailed = message.startsWith('Failed to open');
+    if (openFailed && inRoom && current != null && (isHost || usingRelay) && !_opening) {
+      if (_openRetries < 2) {
+        _openRetries++;
+        Diag.log('Nouvelle tentative d\'ouverture ($_openRetries/2)');
+        Timer(const Duration(seconds: 3), () {
+          if (current == null || !inRoom) return;
+          _loadedVersion = -1;
+          unawaited(_openRemote(current!, keepSource: true));
+        });
+      } else {
+        onNotice?.call('La source ne répond pas. Choisis-en une autre sur la fiche (bouton « Sources »).');
+      }
+      return;
+    }
     // Le lien direct ne passe pas chez l'invité (ex. TorBox refuse une 2e IP) :
     // on bascule automatiquement sur le relais du PC de l'hôte.
     // Seulement pour une vraie erreur réseau / d'accès : une piste audio non
@@ -1079,6 +1211,114 @@ class RoomController extends ChangeNotifier {
   String? _sentList;
 
   /// « Ma liste » de cet appareil, envoyée à l'hôte : elle alimente le swipe.
+  // ------------------------------------------- Tout garder chez l'hôte
+
+  /// Invité·e : le PC de l'hôte garde une copie de « Reprendre » / « Ma
+  /// liste » (restaurée si l'appareil a été réinitialisé) et le journal de
+  /// diagnostic (lisible dans ses réglages). L'appareil garde juste de quoi
+  /// marcher hors connexion.
+  bool get _guestOfHost => inRoom && !isHost && !testMode;
+  Timer? _backupTimer;
+  Timer? _diagTimer;
+
+  Future<void> _syncWithHost() async {
+    if (!_guestOfHost) return;
+    try {
+      final r = await game('host.libraryRestore');
+      if (r is Map && library.merge(r['library'])) Diag.log('Bibliothèque : complétée depuis le PC de l\'hôte');
+      await _backupLibrary();
+    } catch (e) {
+      Diag.log('Bibliothèque : sauvegarde sur l\'hôte impossible ($e)');
+    }
+    await _sendDiag();
+    _diagTimer?.cancel();
+    _diagTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (_guestOfHost) {
+        unawaited(_sendDiag());
+      } else {
+        _diagTimer?.cancel();
+      }
+    });
+  }
+
+  Future<void> _backupLibrary() async {
+    if (!_guestOfHost) return;
+    await game('host.libraryBackup', {'library': library.exportJson()});
+  }
+
+  /// Après chaque changement de la bibliothèque : sauvegarde sur l'hôte
+  /// (regroupée, au plus une par minute).
+  void _scheduleBackup() {
+    if (!_guestOfHost || (_backupTimer?.isActive ?? false)) return;
+    _backupTimer = Timer(const Duration(minutes: 1), () => unawaited(_backupLibrary().catchError((_) {})));
+  }
+
+  /// Envoie les lignes du journal pas encore reçues par l'hôte.
+  Future<void> _sendDiag() async {
+    if (!_guestOfHost) return;
+    final lines = Diag.read().split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final last = settings.raw('diagSentLast');
+    final from = last == null ? 0 : lines.lastIndexOf(last) + 1;
+    final fresh = lines.skip(from).toList();
+    if (fresh.isEmpty) return;
+    try {
+      await game('host.diag', {'lines': fresh});
+      settings.setRaw('diagSentLast', fresh.last);
+    } catch (_) {}
+  }
+
+  /// Sources pour un titre : cherchées par le PC de l'hôte quand le salon est
+  /// ouvert (son addon, sa connexion), sinon avec l'addon de cet appareil.
+  /// null : aucun moyen d'en chercher (pas de salon ni d'addon).
+  Future<StreamResults?> findStreams(String type, String videoId) async {
+    if (inRoom && !isHost) {
+      try {
+        final r = await game('host.streams', {'type': type, 'id': videoId}) as Map;
+        final list = [
+          for (final s in (r['streams'] as List? ?? const []))
+            if (s is Map) StreamSource.fromJson('${s['addon'] ?? 'Hôte'}', s),
+        ].whereType<StreamSource>().toList();
+        if (list.isNotEmpty || settings.addons.isEmpty) return StreamResults(list, const []);
+      } catch (e) {
+        Diag.log('Sources via l\'hôte impossibles ($e)');
+      }
+    }
+    if (settings.addons.isEmpty) return null;
+    return addons.streams(settings.addons, type, videoId);
+  }
+
+  /// À la connexion : envoie les votes faits hors ligne, puis garde un paquet
+  /// et la liste « Mes likes » pour la prochaine fois sans connexion.
+  Future<void> _syncSwipe() async {
+    final queue = swipeOffline.queue;
+    if (queue.isNotEmpty) {
+      try {
+        final r = await game('swipeVoteBatch', {'votes': queue}) as Map;
+        swipeOffline.sent(queue.length);
+        final n = (r['count'] as num?)?.toInt() ?? 0;
+        Diag.log('Swipe : $n vote(s) hors ligne envoyé(s)');
+        if (n > 0 && !isHost) onNotice?.call('Tes $n votes faits hors ligne ont été envoyés.');
+      } catch (e) {
+        Diag.log('Swipe : envoi des votes hors ligne impossible ($e)');
+        return;
+      }
+    }
+    try {
+      final deck = await game('swipeDeck', {'limit': GameConfig.swipeOfflineDeck}) as Map;
+      swipeOffline.saveDeck([
+        for (final c in (deck['cards'] as List? ?? const []))
+          if (c is Map) c.cast<String, dynamic>(),
+      ]);
+      final likes = await game('swipeLikes') as Map;
+      swipeOffline.saveLikes([
+        for (final l in (likes['likes'] as List? ?? const []))
+          if (l is Map) l.cast<String, dynamic>(),
+      ]);
+    } catch (_) {
+      // Hôte d'une ancienne version : pas de swipe hors ligne, rien de grave.
+    }
+  }
+
   void _syncMyList() {
     if (!inRoom || gameView.value == null) return;
     final items = [

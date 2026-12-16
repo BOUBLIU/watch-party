@@ -11,6 +11,7 @@ import '../services/addons.dart';
 import '../services/meta_cache.dart';
 import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
+import 'host_services.dart';
 import 'protocol.dart';
 
 /// Serveur de salon, lancé directement par l'app sur le PC de l'hôte.
@@ -27,6 +28,7 @@ class SyncServer {
     this.game,
     this.simulatePartner = false,
     this.metaCache,
+    this.hostServices,
   }) : code = code ?? generateCode() {
     final g = game;
     if (g != null) {
@@ -52,6 +54,9 @@ class SyncServer {
 
   /// Fiches TMDB du swipe gardées sur disque (`choupiflix-meta.json`).
   final MetaCache? metaCache;
+
+  /// Sources, sauvegardes et journaux pour l'autre appareil.
+  final HostServices? hostServices;
 
   /// Jeu (notes, points, paris…). Les données vivent ici, sur le PC de l'hôte.
   final GameEngine? game;
@@ -106,9 +111,17 @@ class SyncServer {
     final api = _api;
     final u = c.userId;
     try {
-      if (api == null || u == null) throw GameError('Jeu indisponible sur ce salon.');
       final data = msg['data'] is Map ? msg['data'] as Map : const {};
-      final result = await api.handle(u, (msg['action'] as String?) ?? '', data, together: connectedPlayers >= 2);
+      final action = (msg['action'] as String?) ?? '';
+      final host = hostServices;
+      final Object? result;
+      if (HostServices.handles(action)) {
+        if (host == null || u == null) throw GameError('Service indisponible sur ce salon.');
+        result = await host.handle(u, c.name ?? '?', action, data);
+      } else {
+        if (api == null || u == null) throw GameError('Jeu indisponible sur ce salon.');
+        result = await api.handle(u, action, data, together: connectedPlayers >= 2);
+      }
       c.send({'type': 'gameReply', 'req': req, 'ok': true, 'result': ?result});
     } on GameError catch (e) {
       c.send({'type': 'gameReply', 'req': req, 'ok': false, 'error': e.message});

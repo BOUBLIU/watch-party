@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'config.dart';
 import 'engine.dart';
 import 'model.dart';
 import 'swipe.dart';
@@ -139,11 +140,19 @@ class GameApi {
         } else if (src != null && e.swipe.needsRefill()) {
           unawaited(e.swipe.refill(src));
         }
-        return {'cards': e.swipe.deckFor(userId, filters)};
+        final limit = ((data['limit'] as num?)?.toInt() ?? GameConfig.swipeDeckSize).clamp(
+          1,
+          GameConfig.swipeOfflineDeck,
+        );
+        return {'cards': e.swipe.deckFor(userId, filters, limit: limit)};
       case 'swipeVote':
         final choice = SwipeChoice.parse(data['choice']);
         if (choice == null) throw GameError('Paramètre manquant : choice');
         return e.swipe.vote(userId, _str(data, 'metaId'), choice);
+      case 'swipeVoteBatch':
+        return e.swipe.voteBatch(userId, (data['votes'] as List?) ?? const []);
+      case 'swipeLikes':
+        return {'likes': e.swipe.likes(userId)};
       case 'swipeUndo':
         e.swipe.undo(userId, _str(data, 'metaId'));
         return null;

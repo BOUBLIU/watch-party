@@ -34,7 +34,7 @@ Future<void> main() async {
   }
   InputMode.init();
   final (settings, library) = await (Settings.load(), Library.load()).wait;
-  runApp(WatchPartyApp(room: RoomController(settings, library)));
+  runApp(WatchPartyApp(room: RoomController(settings, library)..onNotice = notify));
 }
 
 final navigatorKey = GlobalKey<NavigatorState>();

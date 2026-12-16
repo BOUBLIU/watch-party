@@ -18,12 +18,39 @@ class CastMember {
 
 /// Ce qu'affiche le panneau X-Ray à la pause.
 class XRayInfo {
-  XRayInfo({this.title, this.overview, this.cast = const [], this.directors = const [], this.rating});
+  XRayInfo({
+    this.title,
+    this.overview,
+    this.cast = const [],
+    this.directors = const [],
+    this.rating,
+    this.runtime,
+    this.seasons,
+    this.episodes,
+  });
   final String? title;
   final String? overview;
   final List<CastMember> cast;
+
+  /// Réalisateurs (créateurs pour une série entière).
   final List<String> directors;
   final double? rating;
+
+  /// Durée en minutes : du film, de l'épisode, ou d'un épisode type de la série.
+  final int? runtime;
+
+  /// Série entière : nombre de saisons et d'épisodes.
+  final int? seasons;
+  final int? episodes;
+}
+
+int? _minutes(Object? details) {
+  if (details is! Map) return null;
+  final r = details['runtime'];
+  if (r is num && r > 0) return r.toInt();
+  final list = details['episode_run_time'];
+  if (list is List && list.isNotEmpty && list.first is num && list.first > 0) return (list.first as num).toInt();
+  return null;
 }
 
 class KnownFor {
@@ -159,8 +186,20 @@ class Tmdb {
       final s = parts.length >= 3 ? int.tryParse(parts[1]) : null;
       final e = parts.length >= 3 ? int.tryParse(parts[2]) : null;
       if (s == null || e == null) {
-        final credits = await _get('tv/$id/aggregate_credits');
-        return XRayInfo(title: m.name, overview: _text(tv.first, 'overview'), cast: _aggregate(credits));
+        final (details, credits) = await (
+          _get('tv/$id').catchError((_) => null),
+          _get('tv/$id/aggregate_credits'),
+        ).wait;
+        return XRayInfo(
+          title: m.name,
+          overview: _text(details, 'overview') ?? _text(tv.first, 'overview'),
+          cast: _aggregate(credits),
+          directors: [for (final c in _list(details, 'created_by')) ?_text(c, 'name')],
+          rating: (details is Map ? details['vote_average'] as num? : null)?.toDouble(),
+          runtime: _minutes(details),
+          seasons: (details is Map ? details['number_of_seasons'] as num? : null)?.toInt(),
+          episodes: (details is Map ? details['number_of_episodes'] as num? : null)?.toInt(),
+        );
       }
       final base = 'tv/$id/season/$s/episode/$e';
       final (details, credits) = await (_get(base), _get('$base/credits')).wait;
@@ -176,6 +215,7 @@ class Tmdb {
             if (c['job'] == 'Director') c['name'].toString(),
         ],
         rating: (details is Map ? details['vote_average'] as num? : null)?.toDouble(),
+        runtime: _minutes(details),
       );
     }
 
@@ -194,6 +234,7 @@ class Tmdb {
           if (c['job'] == 'Director') c['name'].toString(),
       ],
       rating: (details is Map ? details['vote_average'] as num? : null)?.toDouble(),
+      runtime: _minutes(details),
     );
   }
 

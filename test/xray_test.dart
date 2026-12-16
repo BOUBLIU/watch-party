@@ -36,7 +36,7 @@ Future<HttpServer> fakeTmdb(List<String> seen) async {
         ],
       };
     } else if (p == '/3/movie/70160') {
-      body = {'title': 'Hunger Games', 'overview': 'Katniss…', 'vote_average': 7.2};
+      body = {'title': 'Hunger Games', 'overview': 'Katniss…', 'vote_average': 7.2, 'runtime': 142};
     } else if (p == '/3/movie/70160/credits') {
       body = {
         'cast': [
@@ -46,6 +46,30 @@ Future<HttpServer> fakeTmdb(List<String> seen) async {
         ],
         'crew': [
           {'job': 'Director', 'name': 'Gary Ross'},
+        ],
+      };
+    } else if (p == '/3/tv/1407') {
+      body = {
+        'name': 'Orgueil et Préjugés',
+        'overview': 'Série',
+        'number_of_seasons': 1,
+        'number_of_episodes': 6,
+        'episode_run_time': [55],
+        'vote_average': 8.3,
+        'created_by': [
+          {'name': 'Andrew Davies'},
+        ],
+      };
+    } else if (p == '/3/tv/1407/aggregate_credits') {
+      body = {
+        'cast': [
+          {
+            'id': 1,
+            'name': 'Colin Firth',
+            'roles': [
+              {'character': 'Mr. Darcy'},
+            ],
+          },
         ],
       };
     } else if (p == '/3/tv/1407/season/1/episode/3') {
@@ -122,6 +146,7 @@ void main() {
     expect(x.cast.first.character, 'Katniss Everdeen');
     expect(x.cast.first.photo, 'https://image.tmdb.org/t/p/w185/jl.jpg');
     expect(x.rating, 7.2);
+    expect(x.runtime, 142, reason: 'durée visible avant de lancer');
   });
 
   test('épisode : acteurs + invités, résumé anglais si pas de français', () async {
@@ -133,6 +158,16 @@ void main() {
     expect(x.overview, 'English overview');
     expect(x.cast.map((c) => c.name), ['Colin Firth', 'Invité']);
     expect(x.directors, ['Simon Langton']);
+  });
+
+  test('série entière (depuis la fiche) : saisons, épisodes, durée, créateurs', () async {
+    final t = Tmdb(key: () => v3Key, relay: () => null, apiBase: base());
+    final x = await t.xray(MediaInfo(title: 'P&P', url: '', metaType: 'series', metaId: 'tt0112130', name: 'P&P'));
+    expect(x.seasons, 1);
+    expect(x.episodes, 6);
+    expect(x.runtime, 55);
+    expect(x.directors, ['Andrew Davies']);
+    expect(x.cast.single.name, 'Colin Firth');
   });
 
   test('jeton v4 envoyé en en-tête', () async {

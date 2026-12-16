@@ -4,7 +4,9 @@ import '../models.dart';
 import '../room_controller.dart';
 import '../services/library.dart';
 import '../services/source_picker.dart';
+import '../services/swipe_sources.dart';
 import 'pact_ui.dart';
+import 'poster_color.dart';
 import 'settings_page.dart';
 import 'shell.dart';
 import 'components.dart';
@@ -62,13 +64,24 @@ class _DetailPageState extends State<DetailPage> {
   /// videoId en cours de recherche de source (pour afficher le chargement).
   String? _busy;
 
+  /// Couleur dominante de l'affiche : elle teinte tout le fond de la fiche.
+  Color? _tint;
+
+  void _loadTint(String? poster) {
+    posterColor(poster).then((c) {
+      if (mounted && c != null) setState(() => _tint = backgroundTint(c));
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    _loadTint(widget.item.poster);
     _meta.then((m) {
       if (!mounted) return;
       final meta = m ?? widget.item;
       setState(() => _loaded = meta);
+      if (_tint == null && meta.poster != widget.item.poster) _loadTint(meta.poster);
       if (widget.startVideoId != null) {
         final ep = meta.videos.where((v) => v.id == widget.startVideoId).firstOrNull;
         if (ep != null) setState(() => _season = ep.season);
@@ -150,11 +163,11 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Future<List<StreamSource>?> _findSources(MetaItem meta, String videoId) async {
-    if (room.settings.addons.isEmpty) {
+    final res = await room.findStreams(meta.type, videoId);
+    if (res == null) {
       await _askForAddon();
       return null;
     }
-    final res = await room.addons.streams(room.settings.addons, meta.type, videoId);
     return SourcePicker.rank(res.streams, pref: room.settings.quality, frenchFirst: room.settings.frenchFirst);
   }
 
@@ -260,7 +273,8 @@ class _DetailPageState extends State<DetailPage> {
     builder: (dialog) => AlertDialog(
       title: const Text('Ajoute ton addon TorBox'),
       content: const Text(
-        'Pour lire des films, colle une fois l\'URL de ton addon (Torrentio + TorBox) dans les réglages.',
+        'Pour lire des films, rejoins le salon (le PC de l\'hôte cherche les sources pour toi) '
+        'ou colle une fois l\'URL de ton addon (Torrentio + TorBox) dans les réglages.',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Plus tard')),
@@ -285,9 +299,17 @@ class _DetailPageState extends State<DetailPage> {
     final size = MediaQuery.sizeOf(context);
     final wide = size.width >= 900;
     final pad = edgePadding(context);
+    final tint = _tint ?? AppColors.background;
+    // Bas de page un peu plus sombre que la teinte : le texte reste lisible.
+    final deep = Color.lerp(tint, Colors.black, 0.45)!;
+    final runtime = StremioTmdbSources.minutes(meta.runtime);
+    final xray = XRayDetails(room: room, meta: meta, runtime: runtime);
+    final episodes = meta.type == 'series' && _loaded != null ? _episodesSection(meta) : null;
     return Scaffold(
+      backgroundColor: AppColors.background,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
         leading: IconButton.filledTonal(
           tooltip: 'Retour',
           style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
@@ -295,24 +317,52 @@ class _DetailPageState extends State<DetailPage> {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
       ),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([library, room]),
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.only(bottom: 40),
-          children: [
-            _Backdrop(meta: meta, height: wide ? (size.width * 0.3).clamp(300.0, 460.0) : 260),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: pad),
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 900), child: _info(meta, wide)),
-            ),
-            if (meta.type == 'series' && _loaded != null) _episodesSection(meta, pad),
-          ],
+      body: AnimatedContainer(
+        duration: const Duration(milliseconds: 600),
+        curve: Motion.curve,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [tint, deep]),
+        ),
+        child: ListenableBuilder(
+          listenable: Listenable.merge([library, room]),
+          builder: (context, _) => ListView(
+            padding: const EdgeInsets.only(bottom: 40),
+            children: [
+              _Backdrop(meta: meta, fade: tint, height: wide ? (size.width * 0.28).clamp(280.0, 420.0) : 240),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [_info(meta, wide, runtime), ?episodes],
+                            ),
+                          ),
+                          const SizedBox(width: Space.xxl),
+                          SizedBox(width: size.width >= 1300 ? 420 : 360, child: xray),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _info(meta, wide, runtime),
+                          const SizedBox(height: Space.xl),
+                          xray,
+                          ?episodes,
+                        ],
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _info(MetaItem meta, bool wide) {
+  Widget _info(MetaItem meta, bool wide, int? runtime) {
     final target = _loaded == null ? null : _primaryTarget(meta);
     final entry = library.entryFor(meta.id);
     final showProgress = entry != null && !entry.finished && target != null && target.startAt > 0;
@@ -337,6 +387,7 @@ class _DetailPageState extends State<DetailPage> {
                   style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w700),
                 ),
               if (meta.releaseInfo != null) Text(meta.releaseInfo!),
+              if (runtime != null && meta.type != 'series') Text(formatMinutes(runtime)),
               if (meta.type == 'series') const Text('Série'),
               if (meta.genres.isNotEmpty) Text(meta.genres.take(3).join(' • ')),
             ],
@@ -398,12 +449,6 @@ class _DetailPageState extends State<DetailPage> {
                 },
               ),
               _ActionIcon(
-                icon: Icons.people_alt_outlined,
-                label: 'X-Ray',
-                tooltip: 'Qui joue dedans',
-                onTap: () => showXRay(context, room, meta),
-              ),
-              _ActionIcon(
                 icon: Icons.tune,
                 label: 'Sources',
                 tooltip: 'Choisir la source à la main',
@@ -458,7 +503,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _episodesSection(MetaItem meta, double pad) {
+  Widget _episodesSection(MetaItem meta) {
     final all = _episodes(meta);
     final seasons = {for (final v in all) v.season}.toList()
       ..sort((a, b) => a == 0 ? 1 : (b == 0 ? -1 : a.compareTo(b)));
@@ -467,7 +512,7 @@ class _DetailPageState extends State<DetailPage> {
     final eps = all.where((v) => v.season == season).toList();
     final entry = library.entryFor(meta.id);
     return Padding(
-      padding: EdgeInsets.fromLTRB(pad, 28, pad, 0),
+      padding: const EdgeInsets.only(top: 28),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 900),
         child: Column(
@@ -478,7 +523,7 @@ class _DetailPageState extends State<DetailPage> {
                 const Text('Épisodes', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                 const Spacer(),
                 DecoratedBox(
-                  decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(6)),
+                  decoration: BoxDecoration(color: const Color(0x59000000), borderRadius: BorderRadius.circular(6)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: DropdownButton<int>(
@@ -523,9 +568,12 @@ class _DetailPageState extends State<DetailPage> {
 }
 
 class _Backdrop extends StatelessWidget {
-  const _Backdrop({required this.meta, required this.height});
+  const _Backdrop({required this.meta, required this.height, required this.fade});
   final MetaItem meta;
   final double height;
+
+  /// Couleur dans laquelle l'image se fond (le fond de la fiche).
+  final Color fade;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -534,12 +582,13 @@ class _Backdrop extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         NetImage(meta.background ?? meta.poster, width: MediaQuery.sizeOf(context).width),
-        const DecoratedBox(
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 600),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [AppColors.background, Color(0x990B0B0B), Color(0x330B0B0B), Color(0x000B0B0B)],
+              colors: [fade, fade.withValues(alpha: 0.6), fade.withValues(alpha: 0.2), fade.withValues(alpha: 0)],
             ),
           ),
         ),

@@ -114,6 +114,16 @@ abstract final class GameConfig {
   /// Le paquet est aussi reclassé après 30 nouveaux votes (vos goûts ont bougé).
   static const swipeRebuildVotes = 30;
 
+  /// Swipe hors ligne : cartes gardées sur l'appareil, votes envoyés d'un
+  /// coup à la reconnexion (au plus [swipeOfflineMax], datés d'au plus
+  /// [swipeOfflineMaxDays] jours).
+  static const swipeOfflineDeck = 80;
+  static const swipeOfflineMax = 300;
+  static const swipeOfflineMaxDays = 30;
+
+  /// « Mes likes » : les plus récents.
+  static const swipeLikesMax = 200;
+
   /// Fiches TMDB téléchargées au plus par reconstruction (les autres viennent du
   /// cache, gardé 30 jours). « Rapide » : quand le paquet est vide et qu'on attend.
   static const swipeMetaBudget = 120;

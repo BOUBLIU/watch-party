@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../game/engine.dart' show GameError;
 import '../game/model.dart' show SwipeChoice;
+import '../game/swipe.dart' show SwipeFilters;
 import '../models.dart';
 import '../room_controller.dart';
 import 'components.dart';
@@ -76,10 +77,15 @@ class _SwipePageState extends State<SwipePage> {
   final _focus = FocusNode(debugLabel: 'swipe');
   List<Map<String, dynamic>> _cards = [];
   final _voted = <String>{};
-  final _history = <(Map<String, dynamic>, SwipeChoice)>[];
+
+  /// Votes de la séance, pour « Annuler » (offline : resté sur l'appareil).
+  final _history = <({Map<String, dynamic> card, SwipeChoice choice, bool offline})>[];
   bool _loading = false;
   String? _error;
   bool _wasInRoom = false;
+
+  /// Pas connecté au PC de l'hôte : on swipe le paquet gardé sur l'appareil.
+  bool get _offline => room.gameView.value == null || !room.inRoom;
 
   late String _type = room.settings.swipeType;
   late String _genre = room.settings.swipeGenre;
@@ -108,8 +114,18 @@ class _SwipePageState extends State<SwipePage> {
   void _onView() {
     final ready = room.gameView.value != null && room.inRoom;
     if (ready && !_wasInRoom) unawaited(_load(reset: true));
+    if (!ready && (_wasInRoom || _cards.isEmpty)) _loadOffline();
     _wasInRoom = ready;
     if (mounted) setState(() {});
+  }
+
+  void _loadOffline() {
+    _voted.clear();
+    _history.clear();
+    Undo.register(null);
+    _error = null;
+    _cards = room.swipeOffline.cards(SwipeFilters.fromJson(_filters));
+    if (mounted) _precache();
   }
 
   Future<void> _load({bool reset = false}) async {
@@ -133,7 +149,8 @@ class _SwipePageState extends State<SwipePage> {
         _cards = [
           if (!reset) ..._cards,
           for (final c in fresh)
-            if (!known.contains(c['id']) && !_voted.contains(c['id'])) c,
+            if (!known.contains(c['id']) && !_voted.contains(c['id']) && !room.swipeOffline.isQueued(c['id'] as String))
+              c,
         ];
       });
       _precache();
@@ -167,7 +184,11 @@ class _SwipePageState extends State<SwipePage> {
       if (maxMinutes != null) room.settings.swipeMaxMinutes = _maxMinutes = maxMinutes;
       _cards = [];
     });
-    unawaited(_load(reset: true));
+    if (_offline) {
+      setState(_loadOffline);
+    } else {
+      unawaited(_load(reset: true));
+    }
   }
 
   /// Appelé une fois la carte partie (animation finie).
@@ -175,21 +196,34 @@ class _SwipePageState extends State<SwipePage> {
     if (_cards.isEmpty) return;
     final card = _cards.first;
     final id = card['id'] as String;
+    final offline = _offline;
     setState(() {
       _cards.removeAt(0);
       _voted.add(id);
-      _history.add((card, choice));
+      _history.add((card: card, choice: choice, offline: offline));
     });
     Undo.register(_undo);
     _precache();
+    if (offline) {
+      room.swipeOffline.enqueue(card, choice, DateTime.now().millisecondsSinceEpoch);
+      return;
+    }
     if (_cards.length < 6) unawaited(_load());
     try {
       await room.game('swipeVote', {'metaId': id, 'choice': choice.name});
+      room.swipeOffline.markVoted(id);
       // Un match s'annonce tout seul (événement envoyé à vous deux).
     } on GameError catch (e) {
       if (!mounted) return;
+      if (!room.inRoom) {
+        // Connexion perdue pendant le vote : il partira à la reconnexion.
+        room.swipeOffline.enqueue(card, choice, DateTime.now().millisecondsSinceEpoch);
+        final i = _history.lastIndexWhere((h) => h.card['id'] == id);
+        if (i >= 0) _history[i] = (card: card, choice: choice, offline: true);
+        return;
+      }
       setState(() {
-        _history.removeLast();
+        _history.removeWhere((h) => h.card['id'] == id);
         _voted.remove(id);
         _cards.insert(0, card);
       });
@@ -199,8 +233,18 @@ class _SwipePageState extends State<SwipePage> {
 
   Future<void> _undo() async {
     if (_history.isEmpty) return;
-    final (card, _) = _history.removeLast();
+    final last = _history.removeLast();
+    final card = last.card;
     final id = card['id'] as String;
+    if (last.offline) {
+      room.swipeOffline.unqueue(id);
+      setState(() {
+        _voted.remove(id);
+        _cards.insert(0, card);
+      });
+      Undo.register(_history.isEmpty ? null : _undo);
+      return;
+    }
     try {
       await room.game('swipeUndo', {'metaId': id});
       if (!mounted) return;
@@ -232,7 +276,8 @@ class _SwipePageState extends State<SwipePage> {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top + 84;
     final view = room.gameView.value;
-    if (view == null || !room.inRoom) {
+    final offline = _offline;
+    if (offline && !room.swipeOffline.hasDeck && _cards.isEmpty) {
       return Padding(
         padding: EdgeInsets.only(top: top),
         child: EmptyState(
@@ -240,7 +285,7 @@ class _SwipePageState extends State<SwipePage> {
           title: 'Swipez ensemble',
           message:
               'Chacun vote de son côté pour des films et des séries. Quand vous dites oui tous les deux, '
-              'c\'est un match. Rejoins le salon pour commencer.',
+              'c\'est un match. Rejoins le salon une première fois : ensuite, tu pourras aussi swiper sans connexion.',
           action: FilledButton.icon(
             icon: const Icon(Icons.group_add_outlined),
             label: const Text('Regarder ensemble'),
@@ -249,8 +294,9 @@ class _SwipePageState extends State<SwipePage> {
         ),
       );
     }
-    final swipe = (view['swipe'] as Map?) ?? const {};
+    final swipe = (view?['swipe'] as Map?) ?? const {};
     final matches = ((swipe['matches'] as List?) ?? const []).cast<Map>();
+    final waiting = room.swipeOffline.queue.length;
     return Focus(
       focusNode: _focus,
       autofocus: true,
@@ -263,10 +309,12 @@ class _SwipePageState extends State<SwipePage> {
               type: _type,
               genre: _genre,
               maxMinutes: _maxMinutes,
-              matches: matches.length,
+              matches: offline ? null : matches.length,
               onChanged: _setFilters,
               onMatches: () => _showMatches(context, matches),
+              onLikes: () => _showLikes(context),
             ),
+            if (offline) ...[const SizedBox(height: Space.sm), _OfflineBanner(waiting: waiting)],
             const SizedBox(height: Space.md),
             Expanded(child: _body()),
             const SizedBox(height: Space.md),
@@ -292,14 +340,18 @@ class _SwipePageState extends State<SwipePage> {
         icon: Icons.style_outlined,
         title: 'Plus de cartes pour l\'instant',
         message: _filters.isEmpty
-            ? 'Vous avez tout voté ! De nouvelles cartes arrivent au fil de vos séances.'
+            ? (_offline
+                  ? 'Tu as voté toutes les cartes gardées sur l\'appareil. Les suivantes arriveront à la prochaine connexion.'
+                  : 'Vous avez tout voté ! De nouvelles cartes arrivent au fil de vos séances.')
             : 'Aucune carte avec ces filtres. Élargis-les pour en voir d\'autres.',
         action: _filters.isEmpty
-            ? OutlinedButton.icon(
-                icon: const Icon(Icons.refresh),
-                label: const Text('Recharger'),
-                onPressed: () => _load(reset: true),
-              )
+            ? (_offline
+                  ? null
+                  : OutlinedButton.icon(
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Recharger'),
+                      onPressed: () => _load(reset: true),
+                    ))
             : OutlinedButton.icon(
                 icon: const Icon(Icons.filter_alt_off_outlined),
                 label: const Text('Retirer les filtres'),
@@ -354,6 +406,126 @@ class _SwipePageState extends State<SwipePage> {
   );
 }
 
+extension on _SwipePageState {
+  /// « Mes likes » : mes oui et coups de cœur (jamais ceux de l'autre).
+  void _showLikes(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _fetchLikes(),
+          builder: (context, snap) {
+            final likes = snap.data ?? room.swipeOffline.likes;
+            if (likes.isEmpty) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const Padding(
+                  padding: EdgeInsets.all(Space.xxl),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return const EmptyState(
+                icon: Icons.thumb_up_alt_outlined,
+                title: 'Pas encore de like',
+                message:
+                    'Les titres auxquels tu dis oui (→) ou coup de cœur (↑) apparaissent ici. Toi seul·e les vois.',
+              );
+            }
+            return ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+              children: [
+                SectionTitle(
+                  'Mes likes',
+                  subtitle: '${likes.length} titre${likes.length > 1 ? 's' : ''} · visibles par toi seul·e',
+                ),
+                for (final m in likes)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(width: 40, height: 60, child: _Poster(url: m['poster'] as String?)),
+                    ),
+                    title: Row(
+                      children: [
+                        Flexible(child: Text('${m['name']}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        if (m['love'] == true) ...[
+                          const SizedBox(width: Space.xs),
+                          const Icon(Icons.favorite, size: 16, color: AppColors.redText, semanticLabel: 'Coup de cœur'),
+                        ],
+                      ],
+                    ),
+                    subtitle: Text(
+                      [
+                        if (m['pending'] == true) 'En attente d\'envoi',
+                        if (m['match'] == true) 'Match 💞',
+                        if (m['watched'] == true) 'Vu ensemble',
+                        cardFacts(m),
+                      ].where((t) => t.isNotEmpty).join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(sheet).pop();
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => DetailPage(room: room, item: cardItem(m)),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
+  /// En ligne : la liste à jour depuis l'hôte (et gardée pour plus tard).
+  Future<List<Map<String, dynamic>>> _fetchLikes() async {
+    if (_offline) return room.swipeOffline.likes;
+    try {
+      final r = await room.game('swipeLikes') as Map;
+      room.swipeOffline.saveLikes([
+        for (final l in (r['likes'] as List? ?? const []))
+          if (l is Map) l.cast<String, dynamic>(),
+      ]);
+    } catch (_) {}
+    return room.swipeOffline.likes;
+  }
+}
+
+/// Bandeau « hors ligne » : les votes partiront à la prochaine connexion.
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({required this.waiting});
+  final int waiting;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+    decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(10)),
+    child: Row(
+      children: [
+        const Icon(Icons.cloud_off_outlined, size: 18, color: AppColors.amber),
+        const SizedBox(width: Space.sm),
+        Expanded(
+          child: Text(
+            waiting == 0
+                ? 'Hors ligne : tes votes seront envoyés au PC de l\'hôte à la prochaine connexion.'
+                : 'Hors ligne · $waiting vote${waiting > 1 ? 's' : ''} en attente, envoyé${waiting > 1 ? 's' : ''} à la prochaine connexion.',
+            style: const TextStyle(fontSize: 13.5),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.type,
@@ -362,13 +534,17 @@ class _Filters extends StatelessWidget {
     required this.matches,
     required this.onChanged,
     required this.onMatches,
+    required this.onLikes,
   });
   final String type;
   final String genre;
   final int maxMinutes;
-  final int matches;
+
+  /// null : hors ligne (les matchs se calculent sur l'hôte).
+  final int? matches;
   final void Function({String? type, String? genre, int? maxMinutes}) onChanged;
   final VoidCallback onMatches;
+  final VoidCallback onLikes;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -411,10 +587,16 @@ class _Filters extends StatelessWidget {
         avatar: const Icon(Icons.timer_outlined, size: 18),
         onSelected: (on) => onChanged(maxMinutes: on ? 120 : 0),
       ),
+      if (matches != null)
+        ActionChip(
+          avatar: const Icon(Icons.favorite, size: 18, color: AppColors.redText),
+          label: Text(matches == 0 ? 'Vos matchs' : 'Vos matchs ($matches)'),
+          onPressed: onMatches,
+        ),
       ActionChip(
-        avatar: const Icon(Icons.favorite, size: 18, color: AppColors.redText),
-        label: Text(matches == 0 ? 'Vos matchs' : 'Vos matchs ($matches)'),
-        onPressed: onMatches,
+        avatar: const Icon(Icons.thumb_up_alt_outlined, size: 18),
+        label: const Text('Mes likes'),
+        onPressed: onLikes,
       ),
     ],
   );

@@ -370,7 +370,8 @@ class _SettingsPageState extends State<SettingsPage> {
               _section('Diagnostic', [
                 const Text(
                   'Si l\'app se ferme ou qu\'une vidéo ne se lance pas, copie le journal et envoie-le : '
-                  'il explique ce qui s\'est passé. Il reste sur l\'appareil.',
+                  'il explique ce qui s\'est passé. Quand le salon est ouvert, le journal de l\'autre appareil '
+                  'arrive aussi tout seul sur le PC de l\'hôte (ci-dessous).',
                   style: TextStyle(color: AppColors.textDim, fontSize: 13),
                 ),
                 const SizedBox(height: 10),
@@ -403,6 +404,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
+                _ReceivedDiagnostics(room: widget.room),
               ]),
               _section('Avancé', [
                 // Vérifié pendant la saisie : un port invalide n'est jamais enregistré.
@@ -525,4 +527,39 @@ class _SettingsPageState extends State<SettingsPage> {
     final segs = uri.pathSegments.map((s) => s.length > 12 ? '${s.substring(0, 4)}…' : s).join('/');
     return '${uri.host}/$segs';
   }
+}
+
+/// Hôte : journaux envoyés par l'autre appareil (ex. le téléphone ou le PC
+/// de l'invitée), à copier sans rien lui demander.
+class _ReceivedDiagnostics extends StatelessWidget {
+  const _ReceivedDiagnostics({required this.room});
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<({String name, File file})>>(
+    future: room.receivedDiagnostics(),
+    builder: (context, snap) {
+      final list = snap.data ?? const [];
+      if (list.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: Space.md),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            for (final d in list)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.phone_android),
+                label: Text('Copier le journal de ${d.name}'),
+                onPressed: () async {
+                  final text = await d.file.readAsString();
+                  await Clipboard.setData(ClipboardData(text: text));
+                  notify('Journal de ${d.name} copié.');
+                },
+              ),
+          ],
+        ),
+      );
+    },
+  );
 }

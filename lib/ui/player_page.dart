@@ -14,6 +14,7 @@ import 'chat_view.dart';
 import 'episode_end_page.dart' show EpisodeEndPage, gameEpisode;
 import 'theme.dart';
 import 'xray_panel.dart';
+import '../services/track_fallback.dart' show isImageSubtitle;
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.room});
@@ -351,8 +352,10 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
             const Spacer(),
+            // En salon et en pause : QUI a mis pause, en grand, au-dessus du
+            // bouton lecture (au centre de l'écran, sur PC comme sur téléphone).
+            _PausedBy(room: room, withButton: !Platform.isAndroid),
             if (Platform.isAndroid) ...[
-              _PausedBy(room: room),
               const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -376,13 +379,11 @@ class _PlayerPageState extends State<PlayerPage> {
               ),
             ],
             const Spacer(),
-            // Juste au-dessus de la barre : qui a mis en pause (à gauche, au-dessus
-            // du bouton pause) et le bouton pour noter (à droite).
+            // Juste au-dessus de la barre, à droite : le bouton pour noter.
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  if (!Platform.isAndroid) _PausedBy(room: room),
                   const Spacer(),
                   _RateButton(room: room),
                 ],
@@ -478,7 +479,9 @@ class _PlayerPageState extends State<PlayerPage> {
             for (final t in tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'))
               ListTile(
                 leading: Icon(t.id == current.subtitle.id ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                title: Text(_trackName(t.title, t.language, t.id)),
+                title: Text(
+                  '${_trackName(t.title, t.language, t.id)}${isImageSubtitle(t.codec) ? ' · en image (non affichés)' : ''}',
+                ),
                 onTap: () {
                   player.setSubtitleTrack(t);
                   Navigator.pop(context);
@@ -633,10 +636,15 @@ class _RateButtonState extends State<_RateButton> {
   }
 }
 
-/// « Mis en pause par Léa » / « par toi », au-dessus du bouton pause.
+/// « Léa — a mis pause » en grand, au-dessus du bouton lecture.
+/// [withButton] : ajoute un grand bouton lecture dessous (PC, où le bouton
+/// habituel est petit, en bas à gauche).
 class _PausedBy extends StatelessWidget {
-  const _PausedBy({required this.room});
+  const _PausedBy({required this.room, this.withButton = false});
   final RoomController room;
+  final bool withButton;
+
+  static const _shadow = [Shadow(color: Colors.black87, blurRadius: 16)];
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -647,19 +655,34 @@ class _PausedBy extends StatelessWidget {
       if (!room.inRoom || s.playing || who == null || s.waitingFor != null) {
         return const SizedBox.shrink();
       }
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.pause_circle_filled, color: Colors.white70, size: 18),
-            const SizedBox(width: 6),
-            Text(
-              'Mis en pause par ${who == room.myName ? 'toi' : who}',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-            ),
-          ],
+      final me = who == room.myName;
+      final big = MediaQuery.sizeOf(context).width >= 600;
+      return Semantics(
+        liveRegion: true,
+        label: me ? 'Tu as mis pause' : '$who a mis pause',
+        child: ExcludeSemantics(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                me ? 'Toi' : who,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: big ? 56 : 40,
+                  fontWeight: FontWeight.w900,
+                  height: 1.05,
+                  shadows: _shadow,
+                ),
+              ),
+              Text(
+                me ? 'as mis pause' : 'a mis pause',
+                style: TextStyle(color: Colors.white70, fontSize: big ? 20 : 16, shadows: _shadow),
+              ),
+              if (withButton) ...[const SizedBox(height: Space.md), _PlayButton(room: room, size: 72)],
+            ],
+          ),
         ),
       );
     },

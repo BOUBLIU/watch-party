@@ -308,21 +308,105 @@ class SwipeRules {
   Map<String, dynamic> vote(String me, String metaId, SwipeChoice choice) {
     if (!engine.data.players.containsKey(me)) throw GameError('Joueur inconnu.');
     if (!_s.cards.containsKey(metaId)) throw GameError('Titre inconnu.');
-    (_s.votes[metaId] ??= {})[me] = SwipeVote(choice, _now);
+    final match = _record(me, metaId, choice, _now);
+    // Un vote seul ne change rien à l'écran de l'autre : sauvegardé plus tard.
+    match ? engine.onChange() : engine.onQuietChange();
+    return {'match': match};
+  }
+
+  bool _record(String me, String metaId, SwipeChoice choice, int at) {
+    (_s.votes[metaId] ??= {})[me] = SwipeVote(choice, at);
     final other = _other(me);
     final theirs = other == null ? null : _s.votes[metaId]?[other];
-    if (choice.positive && (theirs?.choice.positive ?? false) && !_matched().contains(metaId)) {
-      final m = SwipeMatch(metaId: metaId, at: _now);
-      _s.matches.add(m);
-      for (final p in [me, ?other]) {
-        engine.onEvent(p, {'kind': 'swipeMatch', 'match': _matchView(m, p)});
-      }
-      engine.onChange();
-      return {'match': true};
+    if (!choice.positive || !(theirs?.choice.positive ?? false) || _matched().contains(metaId)) return false;
+    final m = SwipeMatch(metaId: metaId, at: _now);
+    _s.matches.add(m);
+    for (final p in [me, ?other]) {
+      engine.onEvent(p, {'kind': 'swipeMatch', 'match': _matchView(m, p)});
     }
-    // Un vote seul ne change rien à l'écran de l'autre : sauvegardé plus tard.
-    engine.onQuietChange();
-    return {'match': false};
+    return true;
+  }
+
+  /// Votes faits hors ligne (l'appareil n'était pas connecté au PC de l'hôte),
+  /// envoyés d'un coup à la reconnexion. Chaque vote apporte sa carte : le
+  /// paquet a pu être reconstruit entre-temps. L'autre est prévenu·e qu'il y a
+  /// des cartes à rattraper, sans savoir lesquelles ni comment elles ont été votées.
+  Map<String, dynamic> voteBatch(String me, List<Object?> votes) {
+    if (!engine.data.players.containsKey(me)) throw GameError('Joueur inconnu.');
+    var count = 0, matches = 0;
+    final oldest = _now - GameConfig.swipeOfflineMaxDays * Duration.millisecondsPerDay;
+    for (final v in votes.whereType<Map>().take(GameConfig.swipeOfflineMax)) {
+      final id = v['metaId'];
+      final choice = SwipeChoice.parse(v['choice']);
+      if (id is! String || !id.startsWith('tt') || choice == null) continue;
+      if (!_s.cards.containsKey(id)) {
+        final card = _cleanCard(v['card']);
+        if (card == null) continue;
+        _s.cards[id] = card;
+      }
+      final at = ((v['at'] as num?)?.toInt() ?? _now).clamp(oldest, _now);
+      // Déjà voté depuis (en ligne, plus récent) : on garde le plus récent.
+      final previous = _s.votes[id]?[me];
+      if (previous != null && previous.at > at) continue;
+      if (_record(me, id, choice, at)) matches++;
+      count++;
+    }
+    if (count > 0) {
+      for (final o in engine.othersOf(me)) {
+        engine.notify(
+          o,
+          '${engine.nameOf(me)} a swipé $count titre${count > 1 ? 's' : ''} hors ligne : à ton tour dans l\'onglet Swipe !',
+        );
+      }
+    }
+    matches > 0 ? engine.onChange() : engine.onQuietChange();
+    return {'count': count, 'matches': matches};
+  }
+
+  /// Carte envoyée par un appareil : seuls les champs connus, bornés.
+  static Map<String, dynamic>? _cleanCard(Object? c) {
+    if (c is! Map || c['name'] is! String) return null;
+    String? str(String k, [int max = 300]) {
+      final v = c[k];
+      return v is String && v.isNotEmpty ? (v.length > max ? v.substring(0, max) : v) : null;
+    }
+
+    return {
+      'type': c['type'] == 'series' ? 'series' : 'movie',
+      'name': str('name', 200),
+      'poster': ?str('poster'),
+      'background': ?str('background'),
+      'description': ?str('description', 1200),
+      if (c['year'] is num) 'year': (c['year'] as num).toInt(),
+      if (c['runtime'] is num) 'runtime': (c['runtime'] as num).toInt(),
+      if (c['rating'] is num) 'rating': (c['rating'] as num).toDouble(),
+      if (c['genres'] is List)
+        'genres': [
+          for (final g in (c['genres'] as List).take(6))
+            if (g is String) g,
+        ],
+    };
+  }
+
+  /// Mes « oui » et « coup de cœur », du plus récent au plus ancien. Les votes
+  /// restent secrets : chacun ne voit que les siens.
+  List<Map<String, dynamic>> likes(String me) {
+    final matched = _matched();
+    final watched = _watchedTogether();
+    final mine =
+        _s.votes.entries.where((e) => (e.value[me]?.choice.positive ?? false) && _s.cards.containsKey(e.key)).toList()
+          ..sort((a, b) => b.value[me]!.at.compareTo(a.value[me]!.at));
+    return [
+      for (final e in mine.take(GameConfig.swipeLikesMax))
+        {
+          ...?_s.cards[e.key],
+          'id': e.key,
+          'love': e.value[me]!.choice == SwipeChoice.love,
+          'at': e.value[me]!.at,
+          if (matched.contains(e.key)) 'match': true,
+          if (watched.contains(e.key)) 'watched': true,
+        }..remove('reason'),
+    ];
   }
 
   /// Annule mon dernier vote sur ce titre, tant qu'il n'a pas fait de match.

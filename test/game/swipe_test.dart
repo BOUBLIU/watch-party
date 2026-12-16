@@ -144,6 +144,83 @@ void main() {
     });
   });
 
+  group('hors ligne et mes likes', () {
+    test('votes hors ligne : enregistrés avec leur date, match annoncé, l\'autre prévenu·e', () {
+      pool(['tt1', 'tt2', 'tt3']);
+      g.swipe.vote(a, 'tt1', SwipeChoice.yes);
+      final at = clock.t - 3600 * 1000;
+      final r = g.swipe.voteBatch(b, [
+        {'metaId': 'tt1', 'choice': 'love', 'at': at},
+        {'metaId': 'tt2', 'choice': 'no', 'at': at},
+        {'metaId': 'tt3', 'choice': 'yes', 'at': at},
+      ]);
+      expect(r, {'count': 3, 'matches': 1});
+      expect(g.data.swipe.votes['tt2']![b]!.at, at);
+      expect(events.where((e) => e.$2['kind'] == 'swipeMatch').length, 2);
+      final notices = events.where((e) => e.$2['kind'] == 'notice').toList();
+      expect(notices.single.$1, a);
+      expect(notices.single.$2['text'], contains('3 titres'));
+      expect(notices.single.$2['text'], isNot(contains('Titre')), reason: 'les choix restent secrets');
+    });
+
+    test('carte disparue du paquet : recréée depuis la carte envoyée', () {
+      final r = g.swipe.voteBatch(b, [
+        {
+          'metaId': 'tt9',
+          'choice': 'yes',
+          'card': {'name': 'Hors ligne', 'type': 'series', 'year': 2020, 'evil': 'x'},
+        },
+        {'metaId': 'tt8', 'choice': 'yes'},
+        {
+          'metaId': 'bad',
+          'choice': 'yes',
+          'card': {'name': 'x'},
+        },
+      ]);
+      expect(r['count'], 1);
+      expect(g.data.swipe.cards['tt9'], {'type': 'series', 'name': 'Hors ligne', 'year': 2020});
+    });
+
+    test('un vote plus récent fait en ligne n\'est pas écrasé', () {
+      pool(['tt1']);
+      g.swipe.vote(b, 'tt1', SwipeChoice.no);
+      g.swipe.voteBatch(b, [
+        {'metaId': 'tt1', 'choice': 'yes', 'at': clock.t - 1000},
+      ]);
+      expect(g.data.swipe.votes['tt1']![b]!.choice, SwipeChoice.no);
+    });
+
+    test('date dans le futur ramenée à maintenant', () {
+      pool(['tt1']);
+      g.swipe.voteBatch(b, [
+        {'metaId': 'tt1', 'choice': 'yes', 'at': clock.t + 999999},
+      ]);
+      expect(g.data.swipe.votes['tt1']![b]!.at, clock.t);
+    });
+
+    test('mes likes : les miens seulement, du plus récent au plus ancien', () {
+      pool(['tt1', 'tt2', 'tt3', 'tt4']);
+      g.swipe.vote(a, 'tt1', SwipeChoice.yes);
+      clock.t += 1000;
+      g.swipe.vote(a, 'tt2', SwipeChoice.love);
+      g.swipe.vote(a, 'tt3', SwipeChoice.no);
+      g.swipe.vote(b, 'tt4', SwipeChoice.love);
+      g.swipe.vote(b, 'tt1', SwipeChoice.yes);
+      final mine = g.swipe.likes(a);
+      expect(mine.map((l) => l['id']), ['tt2', 'tt1']);
+      expect(mine.first['love'], isTrue);
+      expect(mine.last['match'], isTrue);
+      expect(g.swipe.likes(b).map((l) => l['id']), ['tt1', 'tt4']);
+    });
+
+    test('paquet hors ligne plus grand via l\'API', () async {
+      pool([for (var i = 0; i < 90; i++) 'tt$i']);
+      final api = GameApi(g);
+      final r = await api.handle(a, 'swipeDeck', {'limit': 500}, together: false) as Map;
+      expect((r['cards'] as List).length, GameConfig.swipeOfflineDeck);
+    });
+  });
+
   group('paquet', () {
     test('ordre commun, sans les titres votés, vus ensemble ou déjà matchés', () {
       pool(['tt1', 'tt2', 'tt3', 'tt4']);

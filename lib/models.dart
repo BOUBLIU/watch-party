@@ -302,6 +302,18 @@ class StreamSource {
 
   bool get playable => url != null;
 
+  /// Au format des addons Stremio (relu par [fromJson]).
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'description': description,
+    'url': ?url,
+    'infoHash': ?infoHash,
+    if (httpHeaders != null)
+      'behaviorHints': {
+        'proxyHeaders': {'request': httpHeaders},
+      },
+  };
+
   static StreamSource? fromJson(String addonName, Object? json) {
     if (json is! Map) return null;
     final url = json['url'];

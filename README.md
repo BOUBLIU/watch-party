@@ -48,6 +48,17 @@ Si les deux appareils n'ont pas la même version du salon, ils refusent de se co
 
 L'URL contient ta clé TorBox. Elle reste **uniquement sur ton appareil** et n'est jamais envoyée à l'invité : celui-ci reçoit seulement le lien de lecture du film.
 
+**L'invité·e n'a pas besoin d'addon** : quand le salon est ouvert, c'est le PC de l'hôte qui cherche les sources pour elle (avec ton addon). Son propre addon ne sert que si elle regarde seule, sans salon.
+
+### Tout est gardé sur le PC de l'hôte
+
+L'appareil de l'invité·e stocke et calcule le moins possible :
+
+- **Sources** cherchées par le PC de l'hôte (voir plus haut).
+- **« Reprendre » et « Ma liste »** : une copie est sauvegardée sur le PC de l'hôte (`choupiflix-sauvegarde-….json`) à chaque changement. Si son appareil est réinitialisé ou l'app réinstallée, tout revient à la connexion suivante. Elle garde une petite copie locale pour regarder hors connexion.
+- **Journal de diagnostic** : envoyé tout seul au PC de l'hôte quand le salon est ouvert. Réglages → Diagnostic → **Copier le journal de …** sur le PC de l'hôte, sans rien lui demander.
+- Jeu, votes du swipe, fiches TMDB, X-Ray : déjà calculés et gardés sur le PC de l'hôte.
+
 ## 2. Se connecter à distance : Tailscale (recommandé)
 
 Tailscale crée un réseau privé chiffré entre vos deux appareils, sans rien configurer sur la box. C'est gratuit.
@@ -112,6 +123,8 @@ Chacun de son côté, on fait défiler des cartes de films et de séries : **←
 - **Match 💞** quand vous dites oui (ou coup de cœur) tous les deux : une pop-up chez vous deux, avec « Regarder maintenant » ou « Plus tard » (le titre va dans la rangée « Vos matchs » de l'Accueil). Les matchs arrivés pendant votre absence s'annoncent à l'ouverture.
 - **Les cartes sont classées selon vos goûts à deux** (voir plus bas). Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
 - **Filtres** (à chacun les siens) : films ou séries, genre, moins de 2 h.
+- **Mes likes** : la liste de tes Oui et Coups de cœur (toi seul·e la vois), avec « Match » quand l'autre a dit oui aussi.
+- **Swiper sans connexion** : l'appareil garde les 80 prochaines cartes. Sans salon (PC de l'hôte éteint, pas de réseau…), on continue à swiper ; les votes partent tout seuls à la connexion suivante, les matchs s'annoncent à ce moment-là et l'autre reçoit « … a swipé N titres hors ligne : à ton tour ! » (sans savoir lesquels ni comment).
 - **Stats → Swipe** : taux de match, matchs regardés, votes de chacun, et « Vos goûts à deux ».
 
 #### L'algo : comment les cartes sont choisies
@@ -130,7 +143,9 @@ Sans clé TMDB, l'algo apprend seulement vos genres préférés à partir des ca
 
 Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
 
-Sur la fiche d'un film ou d'une série, le bouton **X-Ray** montre qui joue dedans (toute la distribution pour une série), sans lancer la vidéo.
+Sur la fiche d'un film ou d'une série, le X-Ray est affiché **à droite** (sous le résumé sur téléphone) : **durée** (par épisode pour une série, avec le nombre de saisons et d'épisodes), réalisateur ou créateurs, notes, sortie, genres et toute la distribution, sans lancer la vidéo. Le fond de la fiche prend la **couleur dominante de l'affiche**.
+
+En salon, quand quelqu'un met pause, **son prénom s'affiche en grand** au-dessus du bouton lecture.
 
 Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.org → Paramètres → API, puis Choupiflix → Réglages → X-Ray → coller la clé → **Vérifier**. L'invité·e profite du X-Ray sans rien configurer (les infos passent par le PC de l'hôte, la clé ne quitte pas son PC). Désactivable dans Réglages → X-Ray.
 
@@ -148,6 +163,14 @@ Réglages → **Mode test** → *Activer le mode test*. L'appareil ouvre un salo
 Avec un seul compte TorBox, il arrive que TorBox refuse une 2ᵉ lecture depuis une autre IP. L'app bascule alors **automatiquement** sur le relais : le PC de l'hôte télécharge le film et le renvoie à l'invité.
 
 Tu peux aussi forcer le relais : lecteur → icône sous-titres → **Lire via le PC de l'hôte**, ou dans Réglages. Le relais demande environ **8 à 15 Mb/s en upload** chez l'hôte pour du 1080p, et davantage pour la 4K.
+
+Corrections automatiques du lecteur :
+
+- **Son illisible** (TrueHD de certains Blu-ray) : passage tout seul à une autre piste audio, dans la même langue si possible.
+- **Sous-titres en image** (PGS de Blu-ray, non gérés par le lecteur) : passage à d'autres sous-titres dans la même langue, sinon désactivés. Ils sont signalés « en image » dans la liste des pistes.
+- **Casque ou enceinte changé** (Windows) : le son est rechargé au lieu de couper.
+- **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis un message pour choisir une autre source.
+- **Reconnexion au salon** (Wi-Fi qui saute) : la vidéo n'est plus rechargée depuis le début, on se recale juste.
 
 ## Développement
 
