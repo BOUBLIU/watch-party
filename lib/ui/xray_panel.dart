@@ -215,9 +215,22 @@ String formatMinutes(int minutes) {
 /// résumé sur téléphone) : durée, réalisation, note, puis la distribution.
 /// Sans clé TMDB, on affiche au moins ce que donne le catalogue.
 class XRayDetails extends StatefulWidget {
-  const XRayDetails({super.key, required this.room, required this.meta, this.runtime});
+  const XRayDetails({
+    super.key,
+    required this.room,
+    required this.meta,
+    this.runtime,
+    this.rating,
+    this.showOverview = false,
+  });
   final RoomController room;
   final MetaItem meta;
+
+  /// Note TMDB connue (carte du swipe), en attendant la fiche.
+  final double? rating;
+
+  /// Affiche aussi le résumé (swipe : la carte n'en montre qu'un bout).
+  final bool showOverview;
 
   /// Durée connue par le catalogue (minutes), en attendant TMDB.
   final int? runtime;
@@ -285,12 +298,13 @@ class _XRayDetailsState extends State<XRayDetails> {
             ),
           if (info != null && info.directors.isNotEmpty)
             _fact(series ? 'Créée par' : 'Réalisé par', info.directors.take(3).join(', ')),
-          if (info?.rating != null && info!.rating! > 0)
-            _fact('Note TMDB', '★ ${info.rating!.toStringAsFixed(1)} / 10'),
+          if ((info?.rating ?? widget.rating) case final r? when r > 0)
+            _fact('Note TMDB', '★ ${r.toStringAsFixed(1)} / 10'),
           if (m.imdbRating != null) _fact('Note IMDb', '★ ${m.imdbRating} / 10'),
           if (m.releaseInfo != null) _fact(series ? 'Diffusion' : 'Sortie', m.releaseInfo!),
           if (m.genres.isNotEmpty) _fact('Genres', m.genres.take(4).join(', ')),
         ];
+        final overview = widget.showOverview ? (info?.overview ?? m.description) : null;
         final cast = info?.cast ?? const <CastMember>[];
         final shown = _allCast ? cast : cast.take(_castShown).toList();
         String? note;
@@ -310,6 +324,10 @@ class _XRayDetailsState extends State<XRayDetails> {
               style: TextStyle(color: AppColors.redText, fontWeight: FontWeight.w900, letterSpacing: 2),
             ),
             const SizedBox(height: Space.md),
+            if (overview != null && overview.isNotEmpty) ...[
+              Text(overview, style: const TextStyle(fontSize: 14.5, height: 1.45)),
+              const SizedBox(height: Space.lg),
+            ],
             ...facts,
             if (snap.connectionState != ConnectionState.done)
               const Padding(

@@ -11,6 +11,7 @@ import '../models.dart';
 import '../room_controller.dart';
 import 'components.dart';
 import 'detail_page.dart';
+import 'poster_color.dart';
 import 'room_page.dart';
 import 'theme.dart';
 import 'xray_panel.dart';
@@ -60,6 +61,7 @@ MetaItem cardItem(Map card) => MetaItem(
   background: card['background'] as String?,
   description: card['description'] as String?,
   releaseInfo: card['year']?.toString(),
+  genres: [for (final g in (card['genres'] as List?) ?? const []) swipeGenres[g] ?? '$g'],
 );
 
 /// Mode swipe : chacun vote de son côté ; deux « oui », c'est un match.
@@ -297,37 +299,100 @@ class _SwipePageState extends State<SwipePage> {
     final swipe = (view?['swipe'] as Map?) ?? const {};
     final matches = ((swipe['matches'] as List?) ?? const []).cast<Map>();
     final waiting = room.swipeOffline.queue.length;
+    final current = _cards.firstOrNull;
+    _watchTint(current);
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final tint = _tint ?? AppColors.background;
+    final buttons = _Buttons(
+      enabled: _cards.isNotEmpty,
+      canUndo: _history.isNotEmpty,
+      onChoice: (c) => _deck.currentState?.swipe(c),
+      onUndo: _undo,
+    );
     return Focus(
       focusNode: _focus,
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(Space.lg, top, Space.lg, Space.md),
-        child: Column(
-          children: [
-            _Filters(
-              type: _type,
-              genre: _genre,
-              maxMinutes: _maxMinutes,
-              matches: offline ? null : matches.length,
-              onChanged: _setFilters,
-              onMatches: () => _showMatches(context, matches),
-              onLikes: () => _showLikes(context),
+      // Fond : la couleur dominante de l'affiche de la carte en cours.
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 500),
+        curve: Motion.curve,
+        color: tint,
+        child: _Shade(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(Space.lg, top, Space.lg, Space.md),
+            child: Column(
+              children: [
+                _Filters(
+                  type: _type,
+                  genre: _genre,
+                  maxMinutes: _maxMinutes,
+                  matches: offline ? null : matches.length,
+                  onChanged: _setFilters,
+                  onMatches: () => _showMatches(context, matches),
+                  onLikes: () => _showLikes(context),
+                ),
+                if (offline) ...[const SizedBox(height: Space.sm), _OfflineBanner(waiting: waiting)],
+                const SizedBox(height: Space.md),
+                if (wide && current != null)
+                  // Grand écran : le X-Ray de la carte en cours à droite, pour
+                  // savoir à quoi on dit oui (résumé, durée, réalisateur, acteurs).
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Expanded(child: _body()),
+                              const SizedBox(height: Space.md),
+                              buttons,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: Space.xl),
+                        SizedBox(
+                          width: MediaQuery.sizeOf(context).width >= 1300 ? 440 : 380,
+                          child: SingleChildScrollView(
+                            child: XRayDetails(
+                              key: ValueKey(current['id']),
+                              room: room,
+                              meta: cardItem(current),
+                              runtime: (current['runtime'] as num?)?.toInt(),
+                              rating: (current['rating'] as num?)?.toDouble(),
+                              showOverview: true,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  Expanded(child: _body()),
+                  const SizedBox(height: Space.md),
+                  buttons,
+                ],
+              ],
             ),
-            if (offline) ...[const SizedBox(height: Space.sm), _OfflineBanner(waiting: waiting)],
-            const SizedBox(height: Space.md),
-            Expanded(child: _body()),
-            const SizedBox(height: Space.md),
-            _Buttons(
-              enabled: _cards.isNotEmpty,
-              canUndo: _history.isNotEmpty,
-              onChoice: (c) => _deck.currentState?.swipe(c),
-              onUndo: _undo,
-            ),
-          ],
+          ),
         ),
       ),
     );
+  }
+
+  Color? _tint;
+  String? _tintFor;
+
+  /// Charge la couleur de l'affiche quand la carte du dessus change.
+  void _watchTint(Map<String, dynamic>? card) {
+    final id = card?['id'] as String?;
+    if (id == _tintFor) return;
+    _tintFor = id;
+    final poster = card?['poster'] as String?;
+    posterColor(poster).then((c) {
+      if (!mounted || _tintFor != id) return;
+      setState(() => _tint = c == null ? null : backgroundTint(c));
+    });
   }
 
   Widget _body() {
@@ -988,6 +1053,31 @@ class MatchDialog extends StatelessWidget {
           );
         },
       ),
+    ],
+  );
+}
+
+/// Assombrit doucement le bas du fond teinté (le texte reste lisible).
+class _Shade extends StatelessWidget {
+  const _Shade({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      const IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x00000000), Color(0x40000000), Color(0x80000000)],
+            ),
+          ),
+        ),
+      ),
+      child,
     ],
   );
 }

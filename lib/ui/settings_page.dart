@@ -363,6 +363,21 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: const TextStyle(color: AppColors.textDim, fontSize: 12),
                 ),
               ]),
+              _section('Lancement', [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Animation au lancement'),
+                  subtitle: const Text('Les deux choupis sous leur plaid, 3 secondes. Un clic la passe.'),
+                  value: settings.launchAnimation,
+                  onChanged: (v) => setState(() => settings.launchAnimation = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Avec le son'),
+                  value: settings.launchSound,
+                  onChanged: settings.launchAnimation ? (v) => setState(() => settings.launchSound = v) : null,
+                ),
+              ]),
               _section('Mode test', [
                 ListenableBuilder(listenable: widget.room, builder: (context, _) => _testSection(context)),
               ]),

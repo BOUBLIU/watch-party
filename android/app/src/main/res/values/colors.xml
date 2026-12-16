@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#212745</color>
+    <!-- Fond de l'animation de lancement (le même bleu nuit que la vidéo). -->
+    <color name="launch_background">#191F3A</color>
 </resources>

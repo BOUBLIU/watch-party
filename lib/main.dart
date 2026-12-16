@@ -9,6 +9,7 @@ import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
 import 'ui/components.dart';
+import 'ui/launch_animation.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/shell.dart';
 import 'ui/test_banner.dart';
@@ -63,10 +64,13 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       theme: buildTheme(),
-      builder: (context, child) => UndoShortcut(
-        child: UpdateFrame(
-          room: widget.room,
-          child: TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => LaunchAnimation(
+        settings: widget.room.settings,
+        child: UndoShortcut(
+          child: UpdateFrame(
+            room: widget.room,
+            child: TestModeFrame(room: widget.room, child: child ?? const SizedBox.shrink()),
+          ),
         ),
       ),
       home: _onboarded

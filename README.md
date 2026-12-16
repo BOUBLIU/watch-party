@@ -119,6 +119,8 @@ Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôt
 
 Chacun de son côté, on fait défiler des cartes de films et de séries : **← Non**, **→ Oui**, **↑ Coup de cœur**, **↓ Déjà vu** (au clavier, en glissant la carte ou avec les boutons ; Ctrl+Z annule). Un clic sur la carte ouvre le X-Ray (résumé, distribution).
 
+Sur PC (fenêtre assez large), la **fiche X-Ray de la carte du dessus est affichée à droite** : résumé, durée, note, sortie, genres et distribution, pour savoir ce qu'on swipe. Le fond prend la **couleur dominante de l'affiche** et change à chaque carte. Sur téléphone, un appui sur la carte ouvre le X-Ray.
+
 - **Les votes sont secrets** : ils restent sur le PC de l'hôte, l'autre ne les voit jamais.
 - **Match 💞** quand vous dites oui (ou coup de cœur) tous les deux : une pop-up chez vous deux, avec « Regarder maintenant » ou « Plus tard » (le titre va dans la rangée « Vos matchs » de l'Accueil). Les matchs arrivés pendant votre absence s'annoncent à l'ouverture.
 - **Les cartes sont classées selon vos goûts à deux** (voir plus bas). Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
@@ -148,6 +150,10 @@ Sur la fiche d'un film ou d'une série, le X-Ray est affiché **à droite** (sou
 En salon, quand quelqu'un met pause, **son prénom s'affiche en grand** au-dessus du bouton lecture.
 
 Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.org → Paramètres → API, puis Choupiflix → Réglages → X-Ray → coller la clé → **Vérifier**. L'invité·e profite du X-Ray sans rien configurer (les infos passent par le PC de l'hôte, la clé ne quitte pas son PC). Désactivable dans Réglages → X-Ray.
+
+### Animation de lancement
+
+À l'ouverture de l'app, une courte animation (environ 3 s) avec les deux mascottes et le logo. Un clic, un appui ou une touche la passe. Réglages → **Lancement** : *Animation au lancement* et *Avec le son*.
 
 ### Mode test (essayer sans toucher à vos vraies données)
 

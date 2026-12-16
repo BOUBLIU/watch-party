@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Écran de lancement : les deux choupis sur fond bleu nuit. -->
+<!-- Écran de lancement : le bleu nuit de l'animation, qui démarre juste après. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/ic_launcher_background" />
-    <item>
-        <bitmap android:gravity="center" android:src="@drawable/launch_image" />
-    </item>
+    <item android:drawable="@color/launch_background" />
 </layer-list>

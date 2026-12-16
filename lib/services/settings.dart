@@ -144,6 +144,12 @@ class Settings {
   set tmdbKey(String v) => _prefs.setString('tmdbKey', v.trim());
 
   /// Afficher le X-Ray quand on met en pause.
+  /// Animation des choupis au lancement de l'app, avec ou sans le son.
+  bool get launchAnimation => _prefs.getBool('launchAnimation') ?? true;
+  set launchAnimation(bool v) => _prefs.setBool('launchAnimation', v);
+  bool get launchSound => _prefs.getBool('launchSound') ?? true;
+  set launchSound(bool v) => _prefs.setBool('launchSound', v);
+
   bool get xrayOnPause => _prefs.getBool('xrayOnPause') ?? true;
   set xrayOnPause(bool v) => _prefs.setBool('xrayOnPause', v);
 
