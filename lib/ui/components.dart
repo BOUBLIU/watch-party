@@ -357,3 +357,27 @@ EdgeInsets contentPadding(BuildContext context, {double max = 820, double top = 
   final h = ((w - max) / 2).clamp(Space.lg, double.infinity);
   return EdgeInsets.fromLTRB(h, top, h, bottom);
 }
+
+// ------------------------------------------------------------ Logo
+
+/// Les deux choupis sous leur plaid, suivis (ou non) du nom en toutes lettres.
+class ChoupiflixLogo extends StatelessWidget {
+  const ChoupiflixLogo({super.key, this.height = 38, this.wordmark = true});
+  final double height;
+  final bool wordmark;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Image.asset('assets/logo/mark.png', height: height, filterQuality: FilterQuality.medium),
+      if (wordmark) ...[
+        SizedBox(width: height * 0.22),
+        Padding(
+          padding: EdgeInsets.only(top: height * 0.12),
+          child: Image.asset('assets/logo/wordmark.png', height: height * 0.62, filterQuality: FilterQuality.medium),
+        ),
+      ],
+    ],
+  );
+}

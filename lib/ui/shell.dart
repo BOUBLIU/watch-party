@@ -8,6 +8,7 @@ import '../room_controller.dart';
 import '../services/diag.dart';
 import '../services/tailscale.dart';
 import 'browse_view.dart';
+import 'components.dart' show ChoupiflixLogo;
 import 'detail_page.dart';
 import 'together_page.dart';
 import 'home_view.dart';
@@ -305,15 +306,7 @@ class _TopBar extends StatelessWidget {
             header: true,
             label: 'Choupiflix',
             child: ExcludeSemantics(
-              child: Text(
-                compact ? 'C' : 'CHOUPIFLIX',
-                style: const TextStyle(
-                  color: AppColors.red,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 24,
-                  letterSpacing: 1,
-                ),
-              ),
+              child: ChoupiflixLogo(height: compact ? 30 : 38, wordmark: !compact),
             ),
           ),
           if (!compact) ...[

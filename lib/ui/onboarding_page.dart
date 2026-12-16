@@ -65,10 +65,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'CHOUPIFLIX',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: AppColors.red, fontWeight: FontWeight.w900, fontSize: 34, letterSpacing: 2),
+                Semantics(
+                  header: true,
+                  label: 'Choupiflix',
+                  child: ExcludeSemantics(
+                    child: Image.asset('assets/logo/logo.png', height: 200, filterQuality: FilterQuality.medium),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 const Text(
