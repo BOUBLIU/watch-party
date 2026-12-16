@@ -115,7 +115,7 @@ void main() {
   });
 
   test('le script Windows attend l\'app, garde une copie et la relance', () {
-    expect(windowsUpdateScript, contains('Wait-Process -Id \$AppPid'));
+    expect(windowsUpdateScript, contains('Get-Process -Id \$AppPid'));
     expect(windowsUpdateScript, contains('choupiflix-previous-version'));
     expect(windowsUpdateScript, contains('Start-Process'));
     // Windows PowerShell lit les scripts sans BOM en ANSI : pas d'accents.

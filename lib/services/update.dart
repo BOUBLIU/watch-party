@@ -138,8 +138,23 @@ class UpdateService extends ChangeNotifier {
 
   void start() {
     if (!enabled) return;
+    if (Platform.isWindows) unawaited(Future(removeLeftovers));
     Timer(const Duration(seconds: 8), check);
     _timer = Timer.periodic(const Duration(hours: 3), (_) => check());
+  }
+
+  /// Supprime les fichiers mis de côté par le script de mise à jour
+  /// (`*.choupiflix-old`, encore utilisés pendant l'installation).
+  static void removeLeftovers() {
+    try {
+      final appDir = File(Platform.resolvedExecutable).parent;
+      for (final f in appDir.listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.choupiflix-old')) continue;
+        try {
+          f.deleteSync();
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   Future<void> check() async {
@@ -337,11 +352,13 @@ class _DigestSink implements Sink<Digest> {
 const windowsUpdateScript = r'''
 param([int]$AppPid, [string]$Source, [string]$Target, [string]$Exe)
 $log = Join-Path $env:TEMP 'choupiflix-update.log'
-function Log($m) { Add-Content -Path $log -Value ("{0:u} {1}" -f (Get-Date), $m) }
+function Log($m) { Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $m) }
 $exePath = Join-Path $Target $Exe
+Log "Update: $Source -> $Target"
 Log "Waiting for Choupiflix ($AppPid) to exit"
-try { Wait-Process -Id $AppPid -Timeout 30 -ErrorAction Stop } catch { Log "Still running after 30 s" }
-# Any other Choupiflix still running from this folder (stuck window, second copy)
+$app = Get-Process -Id $AppPid -ErrorAction SilentlyContinue
+if ($app -and -not $app.WaitForExit(30000)) { Log 'Still running after 30 s' }
+# Any other Choupiflix still running from this folder (hidden window, second copy)
 # keeps the files locked: close it.
 for ($i = 1; $i -le 10; $i++) {
   $others = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath })
@@ -351,28 +368,56 @@ for ($i = 1; $i -le 10; $i++) {
   Start-Sleep -Seconds 1
 }
 Start-Sleep -Seconds 1
-$backup = Join-Path $env:TEMP 'choupiflix-previous-version'
-try {
-  if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
-  Copy-Item -Path $Target -Destination $backup -Recurse -Force -ErrorAction Stop
-  $ok = $false
-  for ($i = 1; $i -le 10 -and -not $ok; $i++) {
-    try {
-      Copy-Item -Path (Join-Path $Source '*') -Destination $Target -Recurse -Force -ErrorAction Stop
-      $ok = $true
-    } catch {
-      Log "Attempt ${i}: $_"
-      Start-Sleep -Seconds 2
+
+# Copies every file of $From into $To. A file that cannot be overwritten (still
+# in use, antivirus scan...) is renamed aside first: Windows allows renaming a
+# file in use. The leftovers (*.choupiflix-old) are deleted by the app.
+function Copy-Tree($From, $To) {
+  $root = (Get-Item -LiteralPath $From).FullName.TrimEnd('\', '/')
+  foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {
+    $dest = Join-Path $To $f.FullName.Substring($root.Length).TrimStart('\', '/')
+    $dir = Split-Path -Parent $dest
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $done = $false
+    for ($i = 1; $i -le 6 -and -not $done; $i++) {
+      try {
+        Copy-Item -LiteralPath $f.FullName -Destination $dest -Force -ErrorAction Stop
+        $done = $true
+      } catch {
+        Log "Attempt ${i} for ${dest}: $_"
+        try {
+          if (Test-Path -LiteralPath $dest) {
+            $aside = '{0}.{1}.choupiflix-old' -f (Split-Path -Leaf $dest), [DateTime]::Now.Ticks
+            Rename-Item -LiteralPath $dest -NewName $aside -Force -ErrorAction Stop
+            Log "Renamed aside: $dest"
+          }
+        } catch { Log "Rename failed: $_" }
+        Start-Sleep -Seconds 2
+      }
     }
-  }
-  if (-not $ok) { throw 'copy failed' }
-  Log 'Files replaced'
-} catch {
-  Log "Update failed: $_ - restoring previous version"
-  if (Test-Path $backup) {
-    Copy-Item -Path (Join-Path $backup '*') -Destination $Target -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $done) { throw "cannot write $dest" }
   }
 }
-Start-Process -FilePath $exePath -WorkingDirectory $Target
-Remove-Item $Source -Recurse -Force -ErrorAction SilentlyContinue
+
+$backup = Join-Path $env:TEMP 'choupiflix-previous-version'
+$saved = $false
+try {
+  if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop }
+  Copy-Tree $Target $backup
+  $saved = $true
+} catch { Log "Backup failed: $_" }
+try {
+  Copy-Tree $Source $Target
+  Log 'Files replaced'
+} catch {
+  Log "Update failed: $_"
+  if ($saved) {
+    Log 'Restoring previous version'
+    try { Copy-Tree $backup $Target } catch { Log "Restore failed: $_" }
+  }
+}
+# Normal window: without it, the app may start hidden like this script.
+Start-Process -FilePath $exePath -WorkingDirectory $Target -WindowStyle Normal
+Log 'Choupiflix started'
+Remove-Item -LiteralPath $Source -Recurse -Force -ErrorAction SilentlyContinue
 ''';

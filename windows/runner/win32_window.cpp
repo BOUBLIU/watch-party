@@ -150,7 +150,14 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  ShowWindow(window_handle_, SW_SHOWNORMAL);
+  // The first ShowWindow call follows the launcher's settings: an app started
+  // by a hidden process (the update script) would stay invisible. Show again.
+  if (!IsWindowVisible(window_handle_)) {
+    ShowWindow(window_handle_, SW_SHOWNORMAL);
+  }
+  SetForegroundWindow(window_handle_);
+  return IsWindowVisible(window_handle_);
 }
 
 // static
