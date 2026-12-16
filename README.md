@@ -30,8 +30,10 @@ Toutes les 3 heures, Choupiflix regarde s'il existe une nouvelle version. Si oui
 
 - **Mettre à jour** : le fichier est téléchargé puis vérifié (taille et empreinte SHA-256).
   - **Android** : l'installeur du système s'ouvre, il suffit de confirmer. La première fois, Android demande d'autoriser « Installer des applis inconnues » pour Choupiflix.
-  - **Windows** : Choupiflix se ferme, remplace ses fichiers et redémarre tout seul (moins d'une minute). Si la copie échoue, l'ancienne version est remise en place. Le journal est dans `%TEMP%\choupiflix-update.log`.
+  - **Windows** : Choupiflix se ferme, remplace ses fichiers et redémarre tout seul (moins d'une minute). Si la copie échoue, l'ancienne version est remise en place. Le journal est dans `%TEMP%\choupiflix-update.log`. Une autre copie de Choupiflix restée ouverte (ou bloquée sans fenêtre) est fermée avant la copie, et le journal est recopié dans le diagnostic si l'installation échoue.
 - **Plus tard** : cette version ne sera plus proposée en fenêtre, mais reste disponible dans **Réglages → Mise à jour**.
+
+Sur Windows, Choupiflix ne s'ouvre qu'**une seule fois** : relancer l'app ramène la fenêtre déjà ouverte au premier plan.
 
 La fenêtre n'apparaît **jamais pendant une vidéo**. Sur le PC de l'hôte, elle prévient que l'invité·e sera déconnecté·e le temps du redémarrage (puis se reconnectera tout·e seul·e). Tes données (points, notes, réglages, « Reprendre ») ne sont pas touchées.
 

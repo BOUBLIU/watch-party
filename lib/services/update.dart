@@ -169,9 +169,24 @@ class UpdateService extends ChangeNotifier {
     final pending = settings.pendingUpdate;
     if (pending == 0 || !enabled) return null;
     settings.pendingUpdate = 0;
+    if (installedBuild < pending) _logInstallerTrace();
     return installedBuild >= pending
         ? 'Choupiflix est à jour (version $installedBuild).'
         : 'La mise à jour n\'a pas pu s\'installer. Tu peux réessayer depuis Réglages → Mise à jour.';
+  }
+
+  /// Recopie la fin du journal du script d'installation Windows dans le diagnostic.
+  void _logInstallerTrace() {
+    Diag.log('Mise à jour : la version $installedBuild est toujours là, échec de l\'installation');
+    if (!Platform.isWindows) return;
+    try {
+      final log = File('${Directory.systemTemp.path}${Platform.pathSeparator}choupiflix-update.log');
+      if (!log.existsSync()) return;
+      final lines = log.readAsLinesSync();
+      for (final l in lines.skip(lines.length > 15 ? lines.length - 15 : 0)) {
+        Diag.log('Mise à jour (script) : $l');
+      }
+    } catch (_) {}
   }
 
   /// Télécharge, vérifie, puis lance l'installation.
@@ -275,23 +290,28 @@ class UpdateService extends ChangeNotifier {
     }
     final script = File('$tmp${Platform.pathSeparator}choupiflix-update.ps1')..writeAsStringSync(windowsUpdateScript);
     await beforeExit?.call();
-    await Process.start('powershell.exe', [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-WindowStyle',
-      'Hidden',
-      '-File',
-      script.path,
-      '-AppPid',
-      '$pid',
-      '-Source',
-      staging.path,
-      '-Target',
-      appDir.path,
-      '-Exe',
-      name,
-    ], mode: ProcessStartMode.detached);
+    await Process.start(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        script.path,
+        '-AppPid',
+        '$pid',
+        '-Source',
+        staging.path,
+        '-Target',
+        appDir.path,
+        '-Exe',
+        name,
+      ],
+      workingDirectory: tmp,
+      mode: ProcessStartMode.detached,
+    );
     Diag.log('Mise à jour : fermeture pour installer la version $build');
     exit(0);
   }
@@ -318,15 +338,25 @@ const windowsUpdateScript = r'''
 param([int]$AppPid, [string]$Source, [string]$Target, [string]$Exe)
 $log = Join-Path $env:TEMP 'choupiflix-update.log'
 function Log($m) { Add-Content -Path $log -Value ("{0:u} {1}" -f (Get-Date), $m) }
+$exePath = Join-Path $Target $Exe
 Log "Waiting for Choupiflix ($AppPid) to exit"
-try { Wait-Process -Id $AppPid -Timeout 60 -ErrorAction Stop } catch {}
+try { Wait-Process -Id $AppPid -Timeout 30 -ErrorAction Stop } catch { Log "Still running after 30 s" }
+# Any other Choupiflix still running from this folder (stuck window, second copy)
+# keeps the files locked: close it.
+for ($i = 1; $i -le 10; $i++) {
+  $others = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exePath })
+  if ($others.Count -eq 0) { break }
+  Log ("Closing {0} running copy(ies): {1}" -f $others.Count, (($others | ForEach-Object { $_.Id }) -join ', '))
+  $others | Stop-Process -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
+}
 Start-Sleep -Seconds 1
 $backup = Join-Path $env:TEMP 'choupiflix-previous-version'
 try {
   if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
   Copy-Item -Path $Target -Destination $backup -Recurse -Force -ErrorAction Stop
   $ok = $false
-  for ($i = 1; $i -le 5 -and -not $ok; $i++) {
+  for ($i = 1; $i -le 10 -and -not $ok; $i++) {
     try {
       Copy-Item -Path (Join-Path $Source '*') -Destination $Target -Recurse -Force -ErrorAction Stop
       $ok = $true
@@ -343,6 +373,6 @@ try {
     Copy-Item -Path (Join-Path $backup '*') -Destination $Target -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
-Start-Process -FilePath (Join-Path $Target $Exe) -WorkingDirectory $Target
+Start-Process -FilePath $exePath -WorkingDirectory $Target
 Remove-Item $Source -Recurse -Force -ErrorAction SilentlyContinue
 ''';
