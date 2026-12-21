@@ -118,8 +118,42 @@ void main() {
     expect(windowsUpdateScript, contains('Get-Process -Id \$AppPid'));
     expect(windowsUpdateScript, contains('choupiflix-previous-version'));
     expect(windowsUpdateScript, contains('Start-Process'));
+    expect(windowsUpdateScript, contains('Start-Transcript'));
+    expect(windowsUpdateScript, contains('Log-Lockers'));
     // Windows PowerShell lit les scripts sans BOM en ANSI : pas d'accents.
     expect(windowsUpdateScript.runes.every((r) => r < 128), isTrue);
+  });
+
+  group('journal de l\'installation Windows', () {
+    test('garde la dernière tentative et les erreurs de PowerShell', () {
+      const log =
+          '=== Choupiflix 20 -> 23, 2026-12-16T16:54:55, app pid 1, C:\\App\n'
+          '2026-12-16 16:54:56Z Script started\n'
+          '=== Choupiflix 24 -> 26, 2026-12-19T14:38:52, app pid 2, C:\\App\n'
+          '2026-12-19 14:38:53Z Script started\n'
+          '2026-12-19 14:38:58Z Attempt 1 for C:\\App\\data\\app.so: [IOException 0x80070020] used by another process\n';
+      const transcript = 'PS> début\nCopy-Item : Access to the path is denied.\nAu caractère Ligne:12\nrien\n';
+      final r = UpdateService.installerReport(log, transcript);
+      expect(r.first, startsWith('=== Choupiflix 24 -> 26'));
+      expect(r.where((l) => l.contains('20 -> 23')), isEmpty);
+      expect(r, contains(contains('0x80070020')));
+      expect(r, contains('PowerShell : Copy-Item : Access to the path is denied.'));
+      expect(r, contains('PowerShell : Au caractère Ligne:12'));
+      expect(r.where((l) => l.contains('rien')), isEmpty);
+    });
+
+    test('dit quand le script ne s\'est jamais lancé', () {
+      expect(UpdateService.installerReport(null, null).single, contains('introuvable'));
+      final r = UpdateService.installerReport('=== Choupiflix 24 -> 26, x\n', null);
+      expect(r.last, contains('jamais lancé'));
+    });
+
+    test('lit l\'UTF-8, l\'UTF-16 et l\'ANSI', () {
+      expect(UpdateService.decodeText([0xEF, 0xBB, 0xBF, ...utf8.encode('Thé')]), 'Thé');
+      expect(UpdateService.decodeText([0xFF, 0xFE, 0x54, 0, 0xE9, 0]), 'Té');
+      // ANSI (é = 0xE9) : illisible en UTF-8, mais pas d'exception.
+      expect(UpdateService.decodeText([0x54, 0xE9]), startsWith('T'));
+    });
   });
 
   group('versions du salon', () {

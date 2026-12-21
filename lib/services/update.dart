@@ -190,18 +190,73 @@ class UpdateService extends ChangeNotifier {
         : 'La mise à jour n\'a pas pu s\'installer. Tu peux réessayer depuis Réglages → Mise à jour.';
   }
 
-  /// Recopie la fin du journal du script d'installation Windows dans le diagnostic.
+  /// Journal du script d'installation Windows (dans %TEMP%).
+  static File get scriptLog => File('${Directory.systemTemp.path}${Platform.pathSeparator}choupiflix-update.log');
+
+  /// Tout ce que PowerShell a affiché (erreurs comprises) pendant l'installation.
+  static File get scriptTranscript =>
+      File('${Directory.systemTemp.path}${Platform.pathSeparator}choupiflix-update-transcript.txt');
+
+  /// Début d'une tentative dans [scriptLog], écrit par l'app juste avant de lancer le script.
+  static const runHeader = '=== Choupiflix';
+
+  /// Recopie dans le diagnostic ce que le script a fait lors de la dernière
+  /// tentative, pour savoir à quelle étape l'installation a échoué.
   void _logInstallerTrace() {
     Diag.log('Mise à jour : la version $installedBuild est toujours là, échec de l\'installation');
     if (!Platform.isWindows) return;
+    for (final line in installerReport(readText(scriptLog), readText(scriptTranscript))) {
+      Diag.log('Mise à jour (script) : $line');
+    }
+  }
+
+  /// Lit un fichier texte quel que soit son encodage (UTF-8, UTF-16 de
+  /// PowerShell, ou ANSI) ; null s'il n'existe pas ou est illisible.
+  static String? readText(File f) {
     try {
-      final log = File('${Directory.systemTemp.path}${Platform.pathSeparator}choupiflix-update.log');
-      if (!log.existsSync()) return;
-      final lines = log.readAsLinesSync();
-      for (final l in lines.skip(lines.length > 15 ? lines.length - 15 : 0)) {
-        Diag.log('Mise à jour (script) : $l');
+      if (!f.existsSync()) return null;
+      return decodeText(f.readAsBytesSync());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String decodeText(List<int> b) {
+    if (b.length >= 2 && b[0] == 0xFF && b[1] == 0xFE) {
+      return String.fromCharCodes([for (var i = 2; i + 1 < b.length; i += 2) b[i] | (b[i + 1] << 8)]);
+    }
+    final start = b.length >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF ? 3 : 0;
+    return utf8.decode(b.sublist(start), allowMalformed: true);
+  }
+
+  /// Lignes à recopier : celles de la dernière tentative du journal, puis les
+  /// erreurs affichées par PowerShell. Dit aussi clairement si le script ne
+  /// s'est jamais lancé.
+  static List<String> installerReport(String? log, String? transcript, {int max = 60}) {
+    if (log == null) {
+      return ['aucun journal (%TEMP%\\choupiflix-update.log introuvable) : le script ne s\'est pas lancé'];
+    }
+    final lines = const LineSplitter().convert(log).where((l) => l.trim().isNotEmpty).toList();
+    final start = lines.lastIndexWhere((l) => l.startsWith(runHeader));
+    final run = start < 0 ? lines : lines.sublist(start);
+    final out = <String>[...run.skip(run.length > max ? run.length - max : 0)];
+    if (start >= 0 && run.length == 1) {
+      out.add('le script ne s\'est jamais lancé : PowerShell bloqué (antivirus, stratégie de l\'ordinateur) ?');
+    }
+    if (transcript != null) {
+      final errors = const LineSplitter()
+          .convert(transcript)
+          .map((l) => l.trim())
+          .where(
+            (l) =>
+                RegExp(r'error|exception|denied|refus|cannot|impossible|line:|ligne', caseSensitive: false).hasMatch(l),
+          )
+          .toList();
+      for (final e in errors.skip(errors.length > 20 ? errors.length - 20 : 0)) {
+        out.add('PowerShell : $e');
       }
-    } catch (_) {}
+    }
+    return out;
   }
 
   /// Télécharge, vérifie, puis lance l'installation.
@@ -303,31 +358,52 @@ class UpdateService extends ChangeNotifier {
     if (!File('${staging.path}${Platform.pathSeparator}$name').existsSync()) {
       throw UpdateError('Le paquet de mise à jour ne contient pas $name.');
     }
+    final files = staging.listSync(recursive: true).whereType<File>().length;
+    Diag.log('Mise à jour : app dans ${appDir.path}');
+    Diag.log('Mise à jour : version $build décompressée dans ${staging.path} ($files fichiers)');
     final script = File('$tmp${Platform.pathSeparator}choupiflix-update.ps1')..writeAsStringSync(windowsUpdateScript);
+    final args = [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-File',
+      script.path,
+      '-AppPid',
+      '$pid',
+      '-Source',
+      staging.path,
+      '-Target',
+      appDir.path,
+      '-Exe',
+      name,
+    ];
+    // Début de tentative dans le journal du script : au prochain démarrage, on
+    // saura si le script s'est lancé, et jusqu'où il est allé.
+    try {
+      scriptLog.writeAsStringSync(
+        '$runHeader $installedBuild -> $build, ${DateTime.now().toIso8601String().substring(0, 19)}, '
+        'app pid $pid, ${appDir.path}\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+      if (scriptTranscript.existsSync()) scriptTranscript.deleteSync();
+    } catch (e) {
+      Diag.log('Mise à jour : journal du script impossible à écrire ($e)');
+    }
     await beforeExit?.call();
-    await Process.start(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        script.path,
-        '-AppPid',
-        '$pid',
-        '-Source',
-        staging.path,
-        '-Target',
-        appDir.path,
-        '-Exe',
-        name,
-      ],
-      workingDirectory: tmp,
-      mode: ProcessStartMode.detached,
-    );
-    Diag.log('Mise à jour : fermeture pour installer la version $build');
+    final Process ps;
+    try {
+      ps = await Process.start('powershell.exe', args, workingDirectory: tmp, mode: ProcessStartMode.detached);
+    } catch (e) {
+      Diag.log('Mise à jour : PowerShell impossible à lancer ($e)');
+      throw UpdateError(
+        'Impossible de lancer l\'installation (PowerShell refusé). '
+        'Télécharge la nouvelle version depuis la page GitHub.',
+      );
+    }
+    Diag.log('Mise à jour : PowerShell lancé (pid ${ps.pid}), fermeture pour installer la version $build');
     exit(0);
   }
 
@@ -352,12 +428,25 @@ class _DigestSink implements Sink<Digest> {
 const windowsUpdateScript = r'''
 param([int]$AppPid, [string]$Source, [string]$Target, [string]$Exe)
 $log = Join-Path $env:TEMP 'choupiflix-update.log'
-function Log($m) { Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $m) }
+function Log($m) { Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $m) -Encoding UTF8 }
+function Err($e) {
+  $x = $e.Exception
+  if ($x -eq $null) { return "$e" }
+  return ('[{0} 0x{1:X8}] {2}' -f $x.GetType().Name, $x.HResult, $x.Message)
+}
+# Any error not handled below is written to the log with its line.
+trap { Log ('Unexpected error at line {0}: {1}' -f $_.InvocationInfo.ScriptLineNumber, (Err $_)); continue }
+try { Start-Transcript -LiteralPath (Join-Path $env:TEMP 'choupiflix-update-transcript.txt') -Force | Out-Null } catch {}
 $exePath = Join-Path $Target $Exe
+Log ('Script started: PowerShell {0}, user {1}, pid {2}' -f $PSVersionTable.PSVersion, $env:USERNAME, $PID)
 Log "Update: $Source -> $Target"
+Log ('Source has {0} files, exe present: {1}; target exe present: {2}' -f @(Get-ChildItem -LiteralPath $Source -Recurse -File -Force -ErrorAction SilentlyContinue).Count, (Test-Path -LiteralPath (Join-Path $Source $Exe)), (Test-Path -LiteralPath $exePath))
+
 Log "Waiting for Choupiflix ($AppPid) to exit"
 $app = Get-Process -Id $AppPid -ErrorAction SilentlyContinue
-if ($app -and -not $app.WaitForExit(30000)) { Log 'Still running after 30 s' }
+if (-not $app) { Log 'Choupiflix already closed' }
+elseif (-not $app.WaitForExit(30000)) { Log 'Still running after 30 s' }
+else { Log 'Choupiflix closed' }
 # Any other Choupiflix still running from this folder (hidden window, second copy)
 # keeps the files locked: close it.
 for ($i = 1; $i -le 10; $i++) {
@@ -369,11 +458,24 @@ for ($i = 1; $i -le 10; $i++) {
 }
 Start-Sleep -Seconds 1
 
+# Which running programs have files of the app open (to explain a locked file).
+function Log-Lockers {
+  $found = $false
+  foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+    try {
+      $mods = @($p.Modules | Where-Object { $_.FileName -and $_.FileName.StartsWith($Target, [StringComparison]::OrdinalIgnoreCase) })
+      if ($mods.Count -gt 0) { Log ('In use by {0} (pid {1}): {2}' -f $p.ProcessName, $p.Id, $mods[0].FileName); $found = $true }
+    } catch {}
+  }
+  if (-not $found) { Log 'No program has the app files loaded (antivirus or cloud sync may hold them)' }
+}
+
 # Copies every file of $From into $To. A file that cannot be overwritten (still
 # in use, antivirus scan...) is renamed aside first: Windows allows renaming a
 # file in use. The leftovers (*.choupiflix-old) are deleted by the app.
 function Copy-Tree($From, $To) {
   $root = (Get-Item -LiteralPath $From).FullName.TrimEnd('\', '/')
+  $count = 0
   foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {
     $dest = Join-Path $To $f.FullName.Substring($root.Length).TrimStart('\', '/')
     $dir = Split-Path -Parent $dest
@@ -384,19 +486,22 @@ function Copy-Tree($From, $To) {
         Copy-Item -LiteralPath $f.FullName -Destination $dest -Force -ErrorAction Stop
         $done = $true
       } catch {
-        Log "Attempt ${i} for ${dest}: $_"
+        Log "Attempt ${i} for ${dest}: $(Err $_)"
+        if ($i -eq 1) { Log-Lockers }
         try {
           if (Test-Path -LiteralPath $dest) {
             $aside = '{0}.{1}.choupiflix-old' -f (Split-Path -Leaf $dest), [DateTime]::Now.Ticks
             Rename-Item -LiteralPath $dest -NewName $aside -Force -ErrorAction Stop
             Log "Renamed aside: $dest"
           }
-        } catch { Log "Rename failed: $_" }
+        } catch { Log "Rename failed: $(Err $_)" }
         Start-Sleep -Seconds 2
       }
     }
     if (-not $done) { throw "cannot write $dest" }
+    $count++
   }
+  Log "Copied $count files to $To"
 }
 
 $backup = Join-Path $env:TEMP 'choupiflix-previous-version'
@@ -405,19 +510,22 @@ try {
   if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction Stop }
   Copy-Tree $Target $backup
   $saved = $true
-} catch { Log "Backup failed: $_" }
+} catch { Log "Backup failed (installing anyway): $(Err $_)" }
 try {
   Copy-Tree $Source $Target
   Log 'Files replaced'
 } catch {
-  Log "Update failed: $_"
+  Log "Update failed: $(Err $_)"
   if ($saved) {
     Log 'Restoring previous version'
-    try { Copy-Tree $backup $Target } catch { Log "Restore failed: $_" }
+    try { Copy-Tree $backup $Target } catch { Log "Restore failed: $(Err $_)" }
   }
 }
 # Normal window: without it, the app may start hidden like this script.
-Start-Process -FilePath $exePath -WorkingDirectory $Target -WindowStyle Normal
-Log 'Choupiflix started'
+try {
+  $p = Start-Process -FilePath $exePath -WorkingDirectory $Target -WindowStyle Normal -PassThru -ErrorAction Stop
+  Log "Choupiflix started (pid $($p.Id))"
+} catch { Log "Could not start Choupiflix: $(Err $_)" }
 Remove-Item -LiteralPath $Source -Recurse -Force -ErrorAction SilentlyContinue
+try { Stop-Transcript | Out-Null } catch {}
 ''';
