@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
-import '../room_controller.dart';
-import '../services/tmdb.dart';
-import 'detail_page.dart';
-import 'theme.dart';
-import 'widgets.dart';
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../../services/tmdb.dart';
+import '../catalog/detail_page.dart';
+import '../common/theme.dart';
+import '../common/widgets.dart';
 
 /// Panneau X-Ray : à la pause, en haut à gauche de la vidéo. Infos de la scène
 /// (épisode / film), puis les acteurs ; un clic ouvre la fiche de l'acteur.

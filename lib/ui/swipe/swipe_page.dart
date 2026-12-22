@@ -4,17 +4,17 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../game/engine.dart' show GameError;
-import '../game/model.dart' show SwipeChoice;
-import '../game/swipe.dart' show SwipeFilters;
-import '../models.dart';
-import '../room_controller.dart';
-import 'components.dart';
-import 'detail_page.dart';
-import 'poster_color.dart';
-import 'room_page.dart';
-import 'theme.dart';
-import 'xray_panel.dart';
+import '../../game/engine.dart' show GameError;
+import '../../game/model.dart' show SwipeChoice;
+import '../../game/swipe.dart' show SwipeFilters;
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../common/components.dart';
+import '../catalog/detail_page.dart';
+import '../common/poster_color.dart';
+import '../room/room_page.dart';
+import '../common/theme.dart';
+import '../player/xray_panel.dart';
 
 /// Genres du catalogue → libellés affichés.
 const swipeGenres = {

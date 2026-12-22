@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../game/config.dart';
-import '../game/engine.dart';
-import '../room_controller.dart';
-import 'components.dart';
-import 'theme.dart';
-import 'widgets.dart';
+import '../../game/config.dart';
+import '../../game/engine.dart';
+import '../../room_controller.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
+import '../common/widgets.dart';
 
 Map<String, dynamic>? pactFor(RoomController room, String metaId) {
   for (final p in (room.gameView.value?['pacts'] as List? ?? const [])) {

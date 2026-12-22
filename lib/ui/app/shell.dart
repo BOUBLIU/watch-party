@@ -2,22 +2,22 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../main.dart';
-import '../models.dart';
-import '../room_controller.dart';
-import '../services/diag.dart';
-import '../services/tailscale.dart';
-import 'browse_view.dart';
-import 'components.dart' show ChoupiflixLogo;
-import 'detail_page.dart';
-import 'together_page.dart';
-import 'home_view.dart';
-import 'pact_ui.dart' show PactInviteDialog;
-import 'player_page.dart';
-import 'room_page.dart';
-import 'settings_page.dart';
-import 'swipe_page.dart';
-import 'theme.dart';
+import '../../main.dart';
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../../services/diag.dart';
+import '../../services/tailscale.dart';
+import '../catalog/browse_view.dart';
+import '../common/components.dart' show ChoupiflixLogo;
+import '../catalog/detail_page.dart';
+import '../game/together_page.dart';
+import '../catalog/home_view.dart';
+import '../game/pact_ui.dart' show PactInviteDialog;
+import '../player/player_page.dart';
+import '../room/room_page.dart';
+import '../settings/settings_page.dart';
+import '../swipe/swipe_page.dart';
+import '../common/theme.dart';
 
 /// Écran principal : Accueil, Films, Séries, Ma liste, Recherche.
 class Shell extends StatefulWidget {

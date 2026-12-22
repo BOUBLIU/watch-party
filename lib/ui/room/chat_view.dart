@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../room_controller.dart';
+import '../../room_controller.dart';
 
 /// Chat du salon, utilisé dans l'onglet Salon et à côté du lecteur.
 class ChatView extends StatefulWidget {

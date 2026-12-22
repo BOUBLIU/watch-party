@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../game/engine.dart' show GameError;
-import '../room_controller.dart';
+import '../../game/engine.dart' show GameError;
+import '../../room_controller.dart';
 import 'bets_widgets.dart';
-import 'components.dart';
+import '../common/components.dart';
 import 'frise_tab.dart';
-import 'room_page.dart';
+import '../room/room_page.dart';
 import 'shop_tab.dart';
 import 'stats_tabs.dart';
-import 'theme.dart';
+import '../common/theme.dart';
 
 /// Espace « Nous » : frise de ce qu'on a vu (notes et commentaires), paris,
 /// boutique, stats, souvenirs et points.

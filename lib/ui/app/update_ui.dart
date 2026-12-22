@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../main.dart' show navigatorKey;
-import '../room_controller.dart';
-import '../services/update.dart';
-import 'components.dart';
-import 'theme.dart';
+import '../../main.dart' show navigatorKey;
+import '../../room_controller.dart';
+import '../../services/update.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
 
 /// Propose la mise à jour au bon moment (jamais pendant une vidéo) et affiche
 /// un bandeau quand les deux appareils n'ont pas la même version du salon.

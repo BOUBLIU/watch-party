@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
-import '../room_controller.dart';
-import '../services/library.dart';
-import 'components.dart';
-import 'swipe_page.dart' show cardItem;
-import 'theme.dart';
-import 'widgets.dart';
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../../services/library.dart';
+import '../common/components.dart';
+import '../swipe/swipe_page.dart' show cardItem;
+import '../common/theme.dart';
+import '../common/widgets.dart';
 
 typedef OpenItem = void Function(MetaItem item, {bool autoPlay});
 

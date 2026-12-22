@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../room_controller.dart';
-import '../services/settings.dart';
-import '../services/tailscale.dart';
+import '../../room_controller.dart';
+import '../../services/settings.dart';
+import '../../services/tailscale.dart';
 import 'chat_view.dart';
-import 'theme.dart';
+import '../common/theme.dart';
 
 /// « Regarder ensemble » : état du salon, invitation, membres et discussion.
 class RoomPage extends StatelessWidget {

@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:watch_party/ui/poster_color.dart';
+import 'package:watch_party/ui/common/poster_color.dart';
 
 Uint8List _image(List<(int, int, int, int)> parts) {
   final out = <int>[];

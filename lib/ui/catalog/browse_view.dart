@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
-import '../room_controller.dart';
+import '../../models.dart';
+import '../../room_controller.dart';
 import 'home_view.dart';
-import 'components.dart';
-import 'theme.dart';
-import 'widgets.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
+import '../common/widgets.dart';
 
 /// Grille d'affiches qui s'adapte à la largeur.
 class PosterGrid extends StatelessWidget {

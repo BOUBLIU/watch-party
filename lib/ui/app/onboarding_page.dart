@@ -1,9 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../room_controller.dart';
-import '../services/settings.dart';
-import 'theme.dart';
+import '../../room_controller.dart';
+import '../../services/settings.dart';
+import '../common/theme.dart';
 
 /// Premier lancement : prénom + « c'est mon PC (j'accueille) » ou « je rejoins ».
 /// Ensuite, plus rien à faire : l'app ouvre / rejoint le salon toute seule.

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:watch_party/ui/player_controls.dart';
+import 'package:watch_party/ui/player/player_controls.dart';
 
 Widget wrap(Widget child) => MaterialApp(
   home: Scaffold(body: Center(child: child)),

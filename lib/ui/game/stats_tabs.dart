@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
-import '../room_controller.dart';
-import 'detail_page.dart';
-import 'components.dart';
-import '../game/config.dart';
-import 'swipe_page.dart' show swipeGenres;
-import 'theme.dart';
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../catalog/detail_page.dart';
+import '../common/components.dart';
+import '../../game/config.dart';
+import '../swipe/swipe_page.dart' show swipeGenres;
+import '../common/theme.dart';
 import 'together_page.dart' show formatDate;
 
 String _hours(num h) => h >= 10

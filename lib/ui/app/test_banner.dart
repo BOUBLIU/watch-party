@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../room_controller.dart';
-import 'theme.dart';
+import '../../room_controller.dart';
+import '../common/theme.dart';
 
 /// Bandeau visible sur tous les écrans tant que le mode test est actif :
 /// on ne peut pas oublier qu'on n'est pas dans le vrai salon.

@@ -7,18 +7,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../models.dart';
-import '../room_controller.dart';
-import '../game/config.dart';
-import '../game/engine.dart' show GameError;
-import 'chat_view.dart';
-import 'episode_end_page.dart' show EpisodeEndPage, gameEpisode;
-import 'pact_ui.dart' show pactAllowsSolo;
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../../game/config.dart';
+import '../../game/engine.dart' show GameError;
+import '../room/chat_view.dart';
+import '../game/episode_end_page.dart' show EpisodeEndPage, gameEpisode;
+import '../game/pact_ui.dart' show pactAllowsSolo;
 import 'player_controls.dart';
-import 'theme.dart';
+import '../common/theme.dart';
 import 'xray_panel.dart';
-import '../services/pip.dart';
-import '../services/track_fallback.dart' show isImageSubtitle;
+import '../../services/pip.dart';
+import '../../services/track_fallback.dart' show isImageSubtitle;
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.room});

@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-import '../services/diag.dart';
-import '../services/settings.dart';
+import '../../services/diag.dart';
+import '../../services/settings.dart';
 
 /// Fond de l'animation (le bleu nuit de la vidéo, bords compris) : le même
 /// sur l'écran de lancement Android, pour un passage sans saut.

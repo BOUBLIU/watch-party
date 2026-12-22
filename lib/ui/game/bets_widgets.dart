@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../game/config.dart';
-import '../game/engine.dart';
-import '../room_controller.dart';
+import '../../game/config.dart';
+import '../../game/engine.dart';
+import '../../room_controller.dart';
 import 'episode_end_page.dart' show playerName;
-import 'components.dart';
-import 'theme.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
 
 String _odds(Object? v) => '×${((v as num?) ?? 1).toStringAsFixed(1).replaceAll('.', ',')}';
 

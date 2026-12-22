@@ -1,20 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
-import '../room_controller.dart';
-import '../services/episodes.dart';
-import '../services/library.dart';
-import '../services/source_picker.dart';
-import '../services/swipe_sources.dart';
-import 'pact_ui.dart';
-import 'poster_color.dart';
-import 'settings_page.dart';
-import 'shell.dart';
+import '../../models.dart';
+import '../../room_controller.dart';
+import '../../services/episodes.dart';
+import '../../services/library.dart';
+import '../../services/source_picker.dart';
+import '../../services/swipe_sources.dart';
+import '../game/pact_ui.dart';
+import '../common/poster_color.dart';
+import '../settings/settings_page.dart';
+import '../app/shell.dart';
 import 'source_sheet.dart';
-import 'components.dart';
-import 'theme.dart';
-import 'widgets.dart';
-import 'xray_panel.dart' show formatMinutes;
+import '../common/components.dart';
+import '../common/theme.dart';
+import '../common/widgets.dart';
+import '../player/xray_panel.dart' show formatMinutes;
 
 /// Fiche d'un film ou d'une série.
 ///

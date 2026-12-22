@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../game/config.dart';
-import '../game/engine.dart';
-import '../room_controller.dart';
+import '../../game/config.dart';
+import '../../game/engine.dart';
+import '../../room_controller.dart';
 import 'bets_widgets.dart';
-import 'components.dart';
-import 'theme.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
 
 /// Écran de fin d'épisode ou de film (ouvert avec le bouton « Noter ») :
 /// (résultats des paris), note sur 5 à l'aveugle, puis vos paris sur

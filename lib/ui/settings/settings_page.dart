@@ -3,20 +3,20 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../main.dart' show appVersion;
-import '../game/engine.dart' show GameError;
-import '../game/store.dart' show GameBackup;
-import '../room_controller.dart';
-import '../services/addons.dart';
-import '../services/diag.dart';
+import '../../main.dart' show appVersion;
+import '../../game/engine.dart' show GameError;
+import '../../game/store.dart' show GameBackup;
+import '../../room_controller.dart';
+import '../../services/addons.dart';
+import '../../services/diag.dart';
 
 import 'package:flutter/services.dart';
 
-import '../services/settings.dart';
-import '../services/source_picker.dart';
-import 'components.dart';
-import 'theme.dart';
-import 'update_ui.dart';
+import '../../services/settings.dart';
+import '../../services/source_picker.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
+import '../app/update_ui.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.room});

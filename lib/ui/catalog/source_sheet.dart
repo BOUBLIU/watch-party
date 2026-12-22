@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../models.dart';
-import '../services/library.dart';
-import '../services/source_picker.dart';
-import 'components.dart';
-import 'theme.dart';
-import 'widgets.dart';
+import '../../models.dart';
+import '../../services/library.dart';
+import '../../services/source_picker.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
+import '../common/widgets.dart';
 
 /// Feuille « Choisir la source », pour un film ou pour n'importe quel épisode
 /// d'une série.

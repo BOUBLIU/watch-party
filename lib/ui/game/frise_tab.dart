@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../room_controller.dart';
+import '../../room_controller.dart';
 import 'episode_end_page.dart';
-import 'components.dart';
-import 'theme.dart';
-import 'widgets.dart';
+import '../common/components.dart';
+import '../common/theme.dart';
+import '../common/widgets.dart';
 
 const _months = [
   'Janvier',
