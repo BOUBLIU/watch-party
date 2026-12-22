@@ -315,6 +315,14 @@ extension RoomConnection on RoomController {
       case 'nextCancel':
         final v = msg['videoId'];
         if (v is String) _nextCancelledFor = v;
+      case 'nextHold':
+        final v = msg['videoId'], by = msg['by'];
+        if (v is! String || by is! String) return;
+        if (_nextHoldsFor != v) {
+          _nextHoldsFor = v;
+          _nextHolds.clear();
+        }
+        msg['hold'] == true ? _nextHolds.add(by) : _nextHolds.remove(by);
       case 'reaction':
         _reactions.add(((msg['from'] as String?) ?? '', (msg['emoji'] as String?) ?? ''));
     }

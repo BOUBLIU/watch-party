@@ -21,9 +21,28 @@ class GameBackup {
 ///   (jamais écrasé), la dernière copie lisible est rechargée et [warning]
 ///   l'explique ;
 /// - export / import d'un fichier.
+///
+/// [keepCopies] faux (mode test) : ni copie datée, ni rechargement depuis une
+/// copie — le mode test ne touche jamais aux sauvegardes de votre historique.
+/// [isForeign] : reconnaît une copie qui n'est pas de ce jeu (par exemple des
+/// données de test arrivées là par une ancienne version) ; elle est mise de
+/// côté sous un autre nom au lieu d'être rechargée.
 class GameStore {
-  GameStore(this.file, {DateTime Function()? clock}) : _now = clock ?? DateTime.now;
+  GameStore(this.file, {DateTime Function()? clock, this.keepCopies = true, this.isForeign})
+    : _now = clock ?? DateTime.now,
+      _stem = _stemOf(file);
   final File file;
+  final bool keepCopies;
+  final bool Function(GameData data)? isForeign;
+
+  /// Nom du fichier sans `.json` (`choupiflix-jeu`) : préfixe des copies.
+  final String _stem;
+
+  static String _stemOf(File f) {
+    final name = f.uri.pathSegments.last;
+    return name.endsWith('.json') ? name.substring(0, name.length - 5) : name;
+  }
+
   final DateTime Function() _now;
   Timer? _pending;
 
@@ -37,7 +56,10 @@ class GameStore {
   /// alors en faire une copie datée.
   bool _loadedOk = false;
 
-  Directory get backupDir => Directory('${file.parent.path}/choupiflix-jeu-sauvegardes');
+  /// Jour de la dernière copie datée vérifiée (une seule fois par jour).
+  String? _backupDay;
+
+  Directory get backupDir => Directory('${file.parent.path}/$_stem-sauvegardes');
 
   static String _day(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -45,7 +67,7 @@ class GameStore {
   static String _stamp(DateTime d) =>
       '${_day(d)}_${d.hour.toString().padLeft(2, '0')}${d.minute.toString().padLeft(2, '0')}${d.second.toString().padLeft(2, '0')}';
 
-  static final _backupName = RegExp(r'^choupiflix-jeu-(\d{4})-(\d{2})-(\d{2})\.json$');
+  late final _backupName = RegExp('^${RegExp.escape(_stem)}-(\\d{4})-(\\d{2})-(\\d{2})\\.json\$');
 
   /// Lit [f] ; lève une exception si le fichier n'est pas une sauvegarde du jeu.
   static GameData read(File f) {
@@ -59,6 +81,7 @@ class GameStore {
   /// Copies datées, la plus récente d'abord.
   List<GameBackup> backups() {
     final out = <GameBackup>[];
+    if (!keepCopies) return out;
     try {
       if (!backupDir.existsSync()) return out;
       for (final f in backupDir.listSync().whereType<File>()) {
@@ -74,6 +97,7 @@ class GameStore {
   GameData load() {
     warning = null;
     _loadedOk = false;
+    if (keepCopies) _dropForeign();
     if (!file.existsSync()) {
       // Premier lancement… ou fichier disparu : une copie datée peut le remplacer.
       final restored = _fromBackups();
@@ -94,7 +118,7 @@ class GameStore {
       // Fichier illisible : mis de côté sous un nom daté (jamais écrasé).
       String kept = '';
       try {
-        final aside = File('${file.parent.path}/choupiflix-jeu-illisible-${_stamp(_now())}.json');
+        final aside = File('${file.parent.path}/$_stem-illisible-${_stamp(_now())}.json');
         file.renameSync(aside.path);
         kept = aside.uri.pathSegments.last;
       } catch (_) {}
@@ -115,11 +139,38 @@ class GameStore {
 
   (GameData, DateTime)? _fromBackups() {
     for (final b in backups()) {
+      GameData data;
       try {
-        return (read(b.file), b.date);
-      } catch (_) {}
+        data = read(b.file);
+      } catch (_) {
+        continue;
+      }
+      if (isForeign?.call(data) ?? false) {
+        _setAside(b.file);
+        continue;
+      }
+      return (data, b.date);
     }
     return null;
+  }
+
+  /// Copie étrangère (données de test) : renommée pour ne plus jamais être
+  /// rechargée ni compter parmi les copies gardées. Rien n'est effacé.
+  void _setAside(File f) {
+    try {
+      final name = f.uri.pathSegments.last.replaceFirst('$_stem-', '$_stem-pas-a-vous-');
+      f.renameSync('${f.parent.path}/$name');
+    } catch (_) {}
+  }
+
+  /// Met de côté les copies étrangères parmi les copies datées.
+  void _dropForeign() {
+    if (isForeign == null) return;
+    for (final b in backups()) {
+      try {
+        if (isForeign!(read(b.file))) _setAside(b.file);
+      } catch (_) {}
+    }
   }
 
   static String _fr(DateTime d) =>
@@ -159,9 +210,21 @@ class GameStore {
   /// Avant la première écriture du jour : copie datée du fichier actuel (s'il
   /// a été lu sans problème), puis on ne garde que les [keepBackups] dernières.
   void _dailyBackup() {
-    if (!_loadedOk || !file.existsSync()) return;
-    final today = File('${backupDir.path}/choupiflix-jeu-${_day(_now())}.json');
-    if (today.existsSync()) return;
+    if (!keepCopies || !_loadedOk || !file.existsSync()) return;
+    final day = _day(_now());
+    if (_backupDay == day) return; // déjà fait aujourd'hui
+    final today = File('${backupDir.path}/$_stem-$day.json');
+    _backupDay = day;
+    if (today.existsSync()) {
+      // Copie du jour écrite par autre chose que ce jeu (ancienne version en
+      // mode test) : remplacée par la bonne.
+      try {
+        if (!(isForeign?.call(read(today)) ?? false)) return;
+        _setAside(today);
+      } catch (_) {
+        return;
+      }
+    }
     backupDir.createSync(recursive: true);
     file.copySync(today.path);
     final all = backups();

@@ -199,6 +199,10 @@ class RoomController extends ChangeNotifier {
   int _loadedVersion = -1;
   bool _opening = false;
 
+  /// Une ouverture qui n'a rien donné au bout de ce temps est abandonnée
+  /// (lien mort) : autre source, ou relais pour l'invité·e.
+  static const openLimit = Duration(seconds: 25);
+
   /// Média chargé dans le lecteur local.
   MediaInfo? current;
   bool usingRelay = false;
@@ -225,6 +229,12 @@ class RoomController extends ChangeNotifier {
 
   /// Compte à rebours de l'épisode suivant annulé pour cette vidéo.
   String? _nextCancelledFor;
+
+  /// Compte à rebours de l'épisode suivant retenu : par cet appareil (écran
+  /// « Noter » ouvert) et, en salon, par qui (noms) pour la vidéo [_nextHoldsFor].
+  bool _localNextHold = false;
+  final _nextHolds = <String>{};
+  String? _nextHoldsFor;
 
   // ------------------------------------------------- Réglages de lecture
 

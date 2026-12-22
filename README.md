@@ -65,7 +65,7 @@ L'appareil de l'invité·e stocke et calcule le moins possible :
 - **« Reprendre » et « Ma liste »** : une copie est sauvegardée sur le PC de l'hôte (`choupiflix-sauvegarde-….json`) à chaque changement. Si son appareil est réinitialisé ou l'app réinstallée, tout revient à la connexion suivante. Elle garde une petite copie locale pour regarder hors connexion.
 - **Journal de diagnostic** : envoyé tout seul au PC de l'hôte quand le salon est ouvert. Réglages → Diagnostic → **Copier le journal de …** sur le PC de l'hôte, sans rien lui demander.
 - Jeu, votes du swipe, fiches TMDB, X-Ray : déjà calculés et gardés sur le PC de l'hôte.
-- **Historique du jeu** (`choupiflix-jeu.json`) : une copie datée par jour dans `choupiflix-jeu-sauvegardes/` (les 7 derniers jours). Si le fichier est abîmé, il est mis de côté sous un nom daté (jamais écrasé), la dernière copie lisible est rechargée et un message le dit. Réglages → **Sauvegardes du jeu** : exporter (dans Téléchargements) ou revenir à une sauvegarde (l'historique actuel est gardé à côté).
+- **Historique du jeu** (`choupiflix-jeu.json`) : une copie datée par jour dans `choupiflix-jeu-sauvegardes/` (les 7 derniers jours). Si le fichier est abîmé, il est mis de côté sous un nom daté (jamais écrasé), la dernière copie lisible est rechargée et un message le dit. Réglages → **Sauvegardes du jeu** : exporter (dans Téléchargements) ou revenir à une sauvegarde (l'historique actuel est gardé à côté). Le mode test a son propre fichier et ne fait aucune copie : il ne touche jamais à ces sauvegardes.
 
 ## 2. Se connecter à distance : Tailscale (recommandé)
 
@@ -100,12 +100,12 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
    Tu peux régler la qualité dans les Réglages, ou choisir une source à la main avec **Sources** sur la fiche.
    - **Série** : chaque épisode de la fiche a son bouton **Sources**. Dans la fenêtre des sources, sur PC, les saisons et tous les épisodes sont à gauche et les sources de l'épisode choisi à droite ; sur téléphone, saisons et épisodes sont en pastilles. La version choisie (même équipe de publication) passe en priorité pour les épisodes suivants (« Même version »).
    - Chaque source affiche sa qualité, sa langue, si elle est instantanée, sa taille et le nom exact du fichier.
-2. Le film s'ouvre **chez vous deux** et **démarre tout seul dès que vous l'avez ouvert tous les deux** (pas de clic en plus). Si l'un appuie sur Lecture pendant que l'autre charge encore, le salon l'attend. Chacun peut ensuite mettre en pause, reprendre ou avancer : l'autre suit.
+2. Le film s'ouvre **chez vous deux** et **démarre tout seul dès que vous l'avez ouvert tous les deux** (pas de clic en plus). Si l'un appuie sur Lecture pendant que l'autre charge encore, le salon l'attend. Au bout de 45 s (20 s en cours de film), il part sans celui qui charge encore, mais jamais si personne n'est prêt. Chacun peut ensuite mettre en pause, reprendre ou avancer : l'autre suit.
 3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
 4. En pause, « **Mis en pause par …** » s'affiche au-dessus du bouton pause.
-5. **Fin d'épisode** : « Épisode suivant dans 10 s » avec **Maintenant** et **Annuler** (pour vous deux). La source du suivant est cherchée à l'avance, dans la même version.
+5. **Fin d'épisode** : « Épisode suivant dans 10 s » avec **Maintenant** et **Annuler** (pour vous deux). Le compte s'arrête en pause et tant que l'un de vous a l'écran « Noter » ouvert. La source du suivant est cherchée à l'avance, dans la même version.
 6. **Pistes et réglages** (icône sous-titres) : décalage des sous-titres et du son (par 0,1 s ou 0,5 s, touche le chiffre pour revenir à 0), taille des sous-titres. Le volume et la taille sont gardés d'une fois à l'autre.
-7. **Image dans l'image** (bouton dans le lecteur) : sur PC, la fenêtre devient petite, en bas à droite, au premier plan (double-clic ou « Agrandir » pour revenir) ; sur Android, en quittant l'app pendant la lecture. Sur Android, les commandes de lecture apparaissent aussi sur l'écran verrouillé et dans les notifications (Android 13+ demande l'autorisation une fois).
+7. **Image dans l'image** (bouton dans le lecteur) : sur PC, comme dans Firefox, la vidéo seule dans une petite fenêtre sans barre, au premier plan, en bas à droite ; on la fait glisser pour la déplacer, on tire un bord pour l'agrandir (le format est gardé) ; au survol : reculer de 10 s, lecture/pause, avancer de 10 s, progression et « Agrandir » (ou double-clic). Sur Android : en quittant l'app pendant la lecture, ou avec le bouton ; la petite fenêtre a aussi reculer/avancer de 10 s. Sur Android, les commandes de lecture apparaissent aussi sur l'écran verrouillé et dans les notifications (Android 13+ demande l'autorisation une fois).
 
 **Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série. Sur la fiche, **Recommencer** repart du début.
 
@@ -188,7 +188,7 @@ Corrections automatiques du lecteur :
 - **Son illisible** (TrueHD de certains Blu-ray) : passage tout seul à une autre piste audio, dans la même langue si possible.
 - **Sous-titres en image** (PGS de Blu-ray, non gérés par le lecteur) : passage à d'autres sous-titres dans la même langue, sinon désactivés. Ils sont signalés « en image » dans la liste des pistes.
 - **Casque ou enceinte changé** (Windows) : le son est rechargé au lieu de couper.
-- **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis passage automatique à la source suivante (même version si possible), au même endroit, pour vous deux. Aussi pour une vidéo bloquée en chargement 90 s ou coupée en route. Au plus 3 changements par vidéo.
+- **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis passage automatique à la source suivante (même version si possible), au même endroit, pour vous deux. Aussi pour une vidéo bloquée en chargement 90 s ou coupée en route. Au plus 3 changements par vidéo. Un lien qui ne donne rien en 25 s est abandonné tout de suite (relais pour l'invité·e, autre source pour l'hôte).
 - **Reconnexion au salon** (Wi-Fi qui saute) : la vidéo n'est plus rechargée depuis le début, on se recale juste.
 
 ## Développement

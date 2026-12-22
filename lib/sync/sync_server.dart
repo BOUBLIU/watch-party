@@ -32,6 +32,9 @@ class SyncServer {
     this.hostServices,
     bool Function(InternetAddress address)? isHostAddress,
     Future<String> Function(String url, Map<String, String>? headers)? resolveLink,
+    this.waitLimit = maxWait,
+    this.startWaitLimit = maxStartWait,
+    this.recheck = recheckWait,
   }) : code = code ?? generateCode(),
        _isHostAddress = isHostAddress ?? ((a) => a.isLoopback),
        _resolveLink = resolveLink ?? ((url, headers) => LinkSecrets.follow(url, headers: headers)) {
@@ -67,6 +70,10 @@ class SyncServer {
   /// Lien réel du média en cours quand il ne peut pas être partagé (l'autre
   /// appareil passe alors par le relais). Jamais envoyé hors de ce PC.
   ({String url, Map<String, String>? headers})? _private;
+
+  /// Source de la vidéo en cours telle que choisie dans la liste (lien de
+  /// l'addon), avant d'être suivie jusqu'au lien final.
+  ({String url, Map<String, String>? headers})? _origin;
   int _loadSeq = 0;
 
   /// Un appareil d'une autre version a été refusé : (son prénom, son protocole).
@@ -203,6 +210,13 @@ class SyncServer {
   /// Au lancement d'une vidéo : attente maximale que tout le monde l'ait ouverte.
   static const maxStartWait = Duration(seconds: 45);
 
+  /// Personne n'est prêt à la fin de l'attente : on revérifie à ce rythme.
+  static const recheckWait = Duration(seconds: 5);
+
+  /// Attentes de ce salon ([maxWait], [maxStartWait], [recheckWait] ; plus
+  /// courtes dans les tests).
+  final Duration waitLimit, startWaitLimit, recheck;
+
   /// Petit délai avant la reprise, pour que l'ordre arrive partout avant de démarrer.
   static const resumeLeadMs = 400;
 
@@ -321,6 +335,8 @@ class SyncServer {
   void _detach(_Client client) {
     if (!_clients.remove(client)) return;
     if (client.name != null) {
+      final held = client.nextHold;
+      if (held != null) _broadcast({'type': 'nextHold', 'videoId': held, 'hold': false, 'by': client.name});
       _system('${client.name} est parti·e');
       _broadcastMembers();
       _maybeResume();
@@ -344,8 +360,7 @@ class SyncServer {
       by: _state.by,
       waitingFor: c.name,
     );
-    _waitTimer?.cancel();
-    _waitTimer = Timer(maxWait, () => _resume());
+    _armWait(waitLimit);
     _broadcastState();
   }
 
@@ -401,9 +416,26 @@ class SyncServer {
       by: by,
       waitingFor: waiting.first.name,
     );
-    _waitTimer?.cancel();
-    _waitTimer = Timer(wait, () => _resume());
+    _armWait(wait);
     _broadcastState();
+  }
+
+  void _armWait(Duration wait) {
+    _waitTimer?.cancel();
+    _waitTimer = Timer(wait, _waitExpired);
+  }
+
+  /// Fin de l'attente : on repart sans ceux qui chargent encore… sauf si
+  /// personne n'est prêt (le film n'avance jamais sans personne devant) : on
+  /// revérifie alors toutes les [recheckWait], et on repart dès que quelqu'un est prêt.
+  void _waitExpired() {
+    if (!_autoPaused) return;
+    final named = _clients.where((c) => c.name != null).length;
+    if (named > 0 && _loading().length >= named) {
+      _waitTimer = Timer(recheck, _waitExpired);
+      return;
+    }
+    _resume();
   }
 
   void _resume() {
@@ -487,7 +519,7 @@ class SyncServer {
         // Lecture demandée alors que quelqu'un ouvre encore la vidéo : on
         // l'attend, puis tout le monde démarre ensemble.
         if (type == 'play' && _loading().isNotEmpty) {
-          _startWhenReady(pos < 0 ? 0 : pos, c.name, maxWait);
+          _startWhenReady(pos < 0 ? 0 : pos, c.name, waitLimit);
           return;
         }
         _state = PlaybackState(
@@ -523,6 +555,13 @@ class SyncServer {
       case 'nextCancel':
         // « Pas d'épisode suivant » : le compte à rebours s'arrête chez tout le monde.
         _broadcast({'type': 'nextCancel', 'videoId': msg['videoId'], 'by': c.name});
+      case 'nextHold':
+        // Quelqu'un note l'épisode : le compte à rebours attend chez tout le monde.
+        final v = msg['videoId'];
+        if (v is! String) return;
+        final hold = msg['hold'] == true;
+        c.nextHold = hold ? v : null;
+        _broadcast({'type': 'nextHold', 'videoId': v, 'hold': hold, 'by': c.name});
       case 'reaction':
         final emoji = (msg['emoji'] as String?) ?? '';
         if (emoji.isEmpty || emoji.length > 8) return;
@@ -541,8 +580,16 @@ class SyncServer {
   /// L'état tel que [c] le reçoit : le lien réel seulement pour ce PC.
   Map<String, dynamic> _stateFor(_Client c) {
     final json = _state.toJson();
-    final p = _private, m = _state.media;
-    if (p != null && m != null && c.local) json['media'] = m.withSource(p.url, p.headers).toJson();
+    final p = _private, m = _state.media, o = _origin;
+    if (m == null) return json;
+    // La source d'origine, sous la forme de la liste des sources de cet
+    // appareil : lien de l'addon pour ce PC, référence pour les autres.
+    final origin = o == null ? null : (c.local ? o.url : links.hide(o.url, o.headers));
+    if (p != null && c.local) {
+      json['media'] = m.withSource(p.url, p.headers, origin: origin).toJson();
+    } else if (origin != null) {
+      json['media'] = m.withSource(m.url, m.httpHeaders, origin: origin).toJson();
+    }
     return json;
   }
 
@@ -589,6 +636,7 @@ class SyncServer {
       url = p.url;
       headers = p.headers;
     }
+    final origin = (url: url, headers: headers);
     if (LinkSecrets.hasSecret(url, headers)) {
       String? finalUrl;
       try {
@@ -607,6 +655,7 @@ class SyncServer {
     if (c.name == null || !_clients.contains(c)) return;
     _cancelWait();
     _private = private;
+    _origin = origin;
     final shared = media.withSource(url, headers);
     _state = PlaybackState(
       media: shared,
@@ -620,7 +669,7 @@ class SyncServer {
     // Lancer l'épisode suivant ferme les paris qui le concernent.
     if (shared.videoId != null) game?.episodeLaunched(shared.videoId!);
     if (autoplay) {
-      _startWhenReady(position, c.name, maxStartWait);
+      _startWhenReady(position, c.name, startWaitLimit);
     } else {
       _broadcastState();
     }
@@ -730,6 +779,9 @@ class _Client {
   String? name;
   bool host = false;
   bool buffering = false;
+
+  /// Vidéo dont cet appareil retient le compte à rebours de l'épisode suivant.
+  String? nextHold;
 
   void send(Map<String, dynamic> msg) => sendRaw(jsonEncode(msg));
 

@@ -164,53 +164,124 @@ class _PlayerPageState extends State<PlayerPage> {
     await Pip.enter(width: player.state.width ?? 16, height: player.state.height ?? 9);
   }
 
-  /// Image dans l'image : la vidéo seule. Sur PC, au survol : lecture/pause et
-  /// « Agrandir ».
-  Widget _pipView() => MouseRegion(
-    onEnter: (_) => setState(() => _pipHover = true),
-    onExit: (_) => setState(() => _pipHover = false),
-    child: GestureDetector(
-      onDoubleTap: Platform.isWindows ? Pip.exit : null,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ValueListenableBuilder<double>(
-            valueListenable: room.subtitleScale,
-            builder: (context, scale, _) => Video(
-              controller: room.video,
-              controls: NoVideoControls,
-              pauseUponEnteringBackgroundMode: false,
-              subtitleViewConfiguration: SubtitleViewConfiguration(
-                style: TextStyle(
-                  fontSize: 30 * scale,
-                  color: Colors.white,
-                  shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+  /// Image dans l'image : la vidéo seule.
+  /// Sur PC, comme Firefox : pas de barre de titre ; on fait glisser la vidéo
+  /// pour la déplacer, on tire un bord pour l'agrandir ; au survol : reculer
+  /// de 10 s, lecture/pause, avancer de 10 s, « Agrandir » et la progression.
+  /// Sur Android, les boutons sont ceux du système (mêmes actions).
+  Widget _pipView() {
+    final pc = Platform.isWindows;
+    final video = ValueListenableBuilder<double>(
+      valueListenable: room.subtitleScale,
+      builder: (context, scale, _) => Video(
+        controller: room.video,
+        controls: NoVideoControls,
+        pauseUponEnteringBackgroundMode: false,
+        subtitleViewConfiguration: SubtitleViewConfiguration(
+          style: TextStyle(
+            fontSize: 30 * scale,
+            color: Colors.white,
+            shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+          ),
+        ),
+      ),
+    );
+    if (!pc) return video;
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _pipHover = true),
+        onHover: (_) {
+          if (!_pipHover) setState(() => _pipHover = true);
+        },
+        onExit: (_) => setState(() => _pipHover = false),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: (_) => Pip.dragMove(),
+              onDoubleTap: Pip.exit,
+              child: MouseRegion(cursor: SystemMouseCursors.move, child: video),
+            ),
+            if (_pipHover) ...[
+              const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.black54, Colors.black12, Colors.black54],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          if (Platform.isWindows && _pipHover)
-            Container(
-              color: Colors.black38,
-              child: Center(
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton(
+                  tooltip: 'Agrandir (double-clic)',
+                  icon: const Icon(Icons.open_in_full, color: Colors.white, size: 20),
+                  onPressed: Pip.exit,
+                ),
+              ),
+              Center(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    IconButton(
+                      tooltip: 'Reculer de 10 s (←)',
+                      iconSize: 30,
+                      icon: const Icon(Icons.replay_10, color: Colors.white),
+                      onPressed: () => room.seekBy(-10),
+                    ),
+                    const SizedBox(width: 6),
                     _PlayButton(room: room, size: 40),
-                    const SizedBox(width: 12),
-                    IconButton.filledTonal(
-                      tooltip: 'Agrandir',
-                      icon: const Icon(Icons.open_in_full),
-                      onPressed: Pip.exit,
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: 'Avancer de 10 s (→)',
+                      iconSize: 30,
+                      icon: const Icon(Icons.forward_10, color: Colors.white),
+                      onPressed: () => room.seekBy(10),
                     ),
                   ],
                 ),
               ),
-            ),
-        ],
+              Positioned(left: 10, right: 10, bottom: 8, child: _PipProgress(player: player)),
+            ],
+            // Bords et coins : on tire pour agrandir ou rétrécir.
+            for (final (h, v) in const [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)])
+              _resizeHandle(h, v),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _resizeHandle(int h, int v) {
+    const edge = 6.0, corner = 14.0;
+    final cursor = switch ((h, v)) {
+      (0, _) => SystemMouseCursors.resizeUpDown,
+      (_, 0) => SystemMouseCursors.resizeLeftRight,
+      (-1, -1) || (1, 1) => SystemMouseCursors.resizeUpLeftDownRight,
+      _ => SystemMouseCursors.resizeUpRightDownLeft,
+    };
+    final isCorner = h != 0 && v != 0;
+    return Positioned(
+      left: h == 1 ? null : (h == -1 ? 0 : (isCorner ? null : corner)),
+      right: h == -1 ? null : (h == 1 ? 0 : (isCorner ? null : corner)),
+      top: v == 1 ? null : (v == -1 ? 0 : corner),
+      bottom: v == -1 ? null : (v == 1 ? 0 : corner),
+      width: h == 0 ? null : (isCorner ? corner : edge),
+      height: v == 0 ? null : (isCorner ? corner : edge),
+      child: MouseRegion(
+        cursor: cursor,
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onPanStart: (_) => Pip.dragResize(h, v)),
+      ),
+    );
+  }
 
   void _showReaction(String from, String emoji) {
     if (!mounted) return;
@@ -686,11 +757,18 @@ class _RateButtonState extends State<_RateButton> {
         );
         return;
       }
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => EpisodeEndPage(room: room, episodeKey: key),
-        ),
-      );
+      // Pendant qu'on note, l'épisode suivant attend (chez tout le monde) :
+      // il ne doit pas se lancer derrière cet écran ni fermer les paris.
+      room.holdNextCountdown(true);
+      try {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => EpisodeEndPage(room: room, episodeKey: key),
+          ),
+        );
+      } finally {
+        room.holdNextCountdown(false);
+      }
     } on GameError catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
@@ -787,7 +865,11 @@ class _NextCountdown extends StatefulWidget {
 
 class _NextCountdownState extends State<_NextCountdown> {
   Timer? _tick;
-  DateTime? _since;
+
+  /// Temps écoulé du compte (n'avance pas en pause ni pendant qu'on note).
+  Duration? _elapsed;
+  DateTime _lastTick = DateTime.now();
+  bool _held = false;
   String? _for;
   bool _launching = false;
 
@@ -808,17 +890,20 @@ class _NextCountdownState extends State<_NextCountdown> {
   void _update() {
     if (!mounted) return;
     final id = room.current?.videoId;
+    final now = DateTime.now();
+    final step = now.difference(_lastTick);
+    _lastTick = now;
     if (id != _for) {
       _for = id;
-      _since = null;
+      _elapsed = null;
       _launching = false;
     }
     if (!room.nextCountdownDue) {
-      if (_since != null) setState(() => _since = null);
+      if (_elapsed != null) setState(() => _elapsed = null);
       return;
     }
-    _since ??= DateTime.now();
-    final elapsed = DateTime.now().difference(_since!);
+    _held = room.nextCountdownHeld;
+    final elapsed = _elapsed = _elapsed == null ? Duration.zero : (_held ? _elapsed! : _elapsed! + step);
     // L'hôte (ou seul·e) lance à 0 ; l'invité·e seulement si rien n'est venu 4 s après.
     final limit = RoomSources.nextCountdown + (room.launchesNext ? Duration.zero : const Duration(seconds: 4));
     if (elapsed >= limit && !_launching) {
@@ -847,14 +932,15 @@ class _NextCountdownState extends State<_NextCountdown> {
 
   @override
   Widget build(BuildContext context) {
-    final since = _since;
-    if (since == null) return const SizedBox.shrink();
+    final elapsed = _elapsed;
+    if (elapsed == null) return const SizedBox.shrink();
     final total = RoomSources.nextCountdown.inMilliseconds;
-    final left = (total - DateTime.now().difference(since).inMilliseconds).clamp(0, total);
+    final left = (total - elapsed.inMilliseconds).clamp(0, total);
     return NextEpisodeCard(
       secondsLeft: (left / 1000).ceil(),
       progress: 1 - left / total,
       label: room.current?.nextLabel,
+      paused: _held,
       launching: _launching,
       onNow: _go,
       onCancel: room.cancelNextCountdown,
@@ -977,6 +1063,41 @@ class _PausedBy extends StatelessWidget {
               if (withButton) ...[const SizedBox(height: Space.md), _PlayButton(room: room, size: 72)],
             ],
           ),
+        ),
+      );
+    },
+  );
+}
+
+/// Petite fenêtre : barre de progression fine et temps.
+class _PipProgress extends StatelessWidget {
+  const _PipProgress({required this.player});
+  final Player player;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<Duration>(
+    stream: player.stream.position,
+    builder: (_, _) {
+      final pos = player.state.position, total = player.state.duration;
+      final value = total.inMilliseconds > 0 ? pos.inMilliseconds / total.inMilliseconds : 0.0;
+      return IgnorePointer(
+        child: Row(
+          children: [
+            Text(formatDuration(pos), style: const TextStyle(color: Colors.white, fontSize: 11)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: value.clamp(0.0, 1.0),
+                  minHeight: 3,
+                  backgroundColor: Colors.white24,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(formatDuration(total), style: const TextStyle(color: Colors.white, fontSize: 11)),
+          ],
         ),
       );
     },

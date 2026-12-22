@@ -31,14 +31,18 @@ extension RoomSources on RoomController {
     final pos = _localPosition;
     if (d > 0 && !player.state.buffering && pos > 1) _lastGood = (video: m.videoId ?? m.url, position: pos);
 
-    final stuck = player.state.buffering && (watching || player.state.playing);
+    // Pas encore ouverte (lien mort, seul·e) : abandon au bout de 25 s ;
+    // ouverte mais bloquée en chargement : au bout de 90 s.
+    final notOpen = player.state.duration == Duration.zero;
+    final stuck = (player.state.buffering || notOpen) && (watching || player.state.playing);
+    final limit = notOpen ? RoomController.openLimit.inMilliseconds : _stallLimitMs;
     if (!stuck) {
       _stalledSince = 0;
     } else if (_stalledSince == 0) {
       _stalledSince = _now();
-    } else if (_now() - _stalledSince > _stallLimitMs && _canSwitchSource) {
+    } else if (_now() - _stalledSince > limit && _canSwitchSource) {
       _stalledSince = 0;
-      unawaited(_switchSource('bloquée depuis 90 s'));
+      unawaited(_switchSource(notOpen ? 'pas ouverte après 25 s' : 'bloquée depuis 90 s'));
     }
 
     final next = m.nextVideoId;
@@ -84,7 +88,7 @@ extension RoomSources on RoomController {
       onNotice?.call('La source ne répond pas. Choisis-en une autre sur la fiche (bouton « Sources »).');
       return false;
     }
-    final tried = _triedSources.putIfAbsent(id, () => <String>{})..add(m.url);
+    final tried = _triedSources.putIfAbsent(id, () => <String>{})..add(m.sourceKey);
     if (tried.length > _maxSourceSwitches) {
       Diag.log('Source : $why, ${tried.length - 1} sources essayées, on s\'arrête');
       onNotice?.call(
@@ -106,11 +110,15 @@ extension RoomSources on RoomController {
           ? null
           : replacementSource(
               res.streams,
-              failedUrl: m.url,
+              failedUrl: m.sourceKey,
               tried: tried,
               pref: settings.quality,
               frenchFirst: settings.frenchFirst,
-              preferGroup: m.metaId == null || type != 'series' ? null : settings.sourceGroup(m.metaId!),
+              // Même version : celle choisie pour la série, sinon celle du lien lu
+              // (le lien final garde le nom du fichier).
+              preferGroup:
+                  (m.metaId == null || type != 'series' ? null : settings.sourceGroup(m.metaId!)) ??
+                  SourcePicker.groupFromUrl(m.url),
             );
       if (next == null) {
         Diag.log('Source : aucune autre source');
@@ -118,7 +126,7 @@ extension RoomSources on RoomController {
         return false;
       }
       Diag.log('Source : passage à ${SourcePicker.release(next)} (à ${at.round()} s)');
-      final media = m.withSource(next.url!, next.httpHeaders);
+      final media = m.withSource(next.url!, next.httpHeaders, origin: next.url);
       if (inRoom) {
         // Le serveur relance la vidéo chez tout le monde, au même endroit, et
         // reprend dès que tout le monde l'a ouverte (sauf si on était en pause).
@@ -177,7 +185,10 @@ extension RoomSources on RoomController {
               frenchFirst: settings.frenchFirst,
               // La version qui lit bien en ce moment d'abord (elle a pu changer
               // automatiquement), sinon celle choisie sur la fiche.
-              preferGroup: SourcePicker.groupFromUrl(m.url) ?? settings.sourceGroup(meta.id),
+              preferGroup:
+                  SourcePicker.groupFromUrl(m.url) ??
+                  SourcePicker.groupFromUrl(m.sourceKey) ??
+                  settings.sourceGroup(meta.id),
             );
       if (ranked.isEmpty) throw StateError('aucune source');
       final media = mediaFor(meta, ranked.first, nextId, ep);
@@ -226,6 +237,24 @@ extension RoomSources on RoomController {
     if (_nextCancelledFor == (m.videoId ?? m.url)) return false;
     final left = d - player.state.position;
     return player.state.completed || left <= nextCountdown;
+  }
+
+  /// Compte à rebours arrêté pour l'instant : vidéo en pause, ou écran
+  /// « Noter » ouvert ici ou chez l'autre (il reprend ensuite où il en était).
+  bool get nextCountdownHeld {
+    final m = current;
+    if (m == null) return false;
+    if (!player.state.playing && !player.state.completed) return true;
+    if (_localNextHold) return true;
+    return inRoom && _nextHoldsFor == (m.videoId ?? m.url) && _nextHolds.isNotEmpty;
+  }
+
+  /// Retient (ou relâche) le compte à rebours pendant qu'on note, pour tout le salon.
+  void holdNextCountdown(bool hold) {
+    final m = current;
+    _localNextHold = hold;
+    if (m != null && inRoom) _client?.send({'type': 'nextHold', 'videoId': m.videoId ?? m.url, 'hold': hold});
+    _notify();
   }
 
   /// « Pas maintenant » : arrête le compte à rebours, pour tout le salon.

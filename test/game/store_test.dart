@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/game/engine.dart';
+import 'package:watch_party/game/model.dart';
 import 'package:watch_party/game/store.dart';
 
 void main() {
@@ -84,5 +85,59 @@ void main() {
 
     final junk = File('${dir.path}/autre.json')..writeAsStringSync('{"x": 1}');
     expect(() => s.import(junk), throwsFormatException);
+  });
+
+  test('mode test : jamais de copie datée ni de rechargement de votre historique', () {
+    today = DateTime(2026, 12, 1, 20);
+    var real = store();
+    final e = engine(real)..ensurePlayer('a', 'Boub');
+    real.saveNow(e.data);
+    today = DateTime(2026, 12, 2, 20);
+    real = store();
+    real.saveNow(engine(real).data); // copie datée du 02/12 (vraies données)
+
+    final testFile = File('${dir.path}/choupiflix-jeu-test.json');
+    var t = GameStore(testFile, clock: () => today, keepCopies: false);
+    final te = GameEngine(data: t.load())..ensurePlayer('test-moi', 'Moi (test)');
+    today = DateTime(2026, 12, 3, 20);
+    t.saveNow(te.data);
+    t.saveNow(te.data);
+    // « Effacer les données de test » : on repart de zéro, pas de votre historique.
+    t.delete();
+    t = GameStore(testFile, clock: () => today, keepCopies: false);
+    expect(t.load().players, isEmpty);
+    expect(t.warning, isNull);
+    // Les copies de l'historique n'ont pas bougé.
+    expect(real.backups().map((b) => b.date), [DateTime(2026, 12, 2)]);
+    expect(Directory('${dir.path}/choupiflix-jeu-test-sauvegardes').existsSync(), isFalse);
+  });
+
+  test('copie de test laissée par une ancienne version : mise de côté, jamais rechargée', () {
+    bool foreign(d) => d.players.containsKey('test-moi');
+    today = DateTime(2026, 12, 1, 20);
+    var real = GameStore(File('${dir.path}/choupiflix-jeu.json'), clock: () => today, isForeign: foreign);
+    final e = GameEngine(data: real.load())..ensurePlayer('a', 'Boub');
+    real.saveNow(e.data);
+    today = DateTime(2026, 12, 2, 20);
+    real.saveNow(e.data); // copie du 02/12 : vraie
+    // Ancienne version : la copie du 03/12 contient les données de test.
+    final polluted = File('${dir.path}/choupiflix-jeu-sauvegardes/choupiflix-jeu-2026-12-03.json');
+    real.export(
+      GameData()
+        ..players['test-moi'] = (GameEngine(data: GameData())..ensurePlayer('test-moi', 'T')).data.players['test-moi']!,
+      polluted,
+    );
+    File('${dir.path}/choupiflix-jeu.json').deleteSync();
+
+    today = DateTime(2026, 12, 4, 20);
+    real = GameStore(File('${dir.path}/choupiflix-jeu.json'), clock: () => today, isForeign: foreign);
+    final back = real.load();
+    expect(back.players.keys, ['a']);
+    expect(real.warning, contains('02/12/2026'));
+    expect(polluted.existsSync(), isFalse);
+    expect(
+      File('${dir.path}/choupiflix-jeu-sauvegardes/choupiflix-jeu-pas-a-vous-2026-12-03.json').existsSync(),
+      isTrue,
+    );
   });
 }

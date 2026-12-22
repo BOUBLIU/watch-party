@@ -29,7 +29,7 @@ extension RoomTestMode on RoomController {
     if (wasOn) await leave();
     if (_testStore == null) {
       final dir = await getApplicationSupportDirectory();
-      _testStore = GameStore(File('${dir.path}/choupiflix-jeu-test.json'));
+      _testStore = GameStore(File('${dir.path}/choupiflix-jeu-test.json'), keepCopies: false);
     }
     _testStore!.delete();
     _testEngine = null;
@@ -44,7 +44,7 @@ extension RoomTestMode on RoomController {
     try {
       if (_testEngine == null) {
         final dir = await getApplicationSupportDirectory();
-        final store = _testStore ?? GameStore(File('${dir.path}/choupiflix-jeu-test.json'));
+        final store = _testStore ?? GameStore(File('${dir.path}/choupiflix-jeu-test.json'), keepCopies: false);
         _testStore = store;
         _testEngine = GameEngine(data: store.load());
       }

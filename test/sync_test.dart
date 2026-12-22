@@ -258,13 +258,20 @@ void main() {
 
     // L'hôte lance la source : l'invitée reçoit le lien final, sans la clé.
     var gs = stateWhere(guest, (s) => s.media != null);
+    var hs = stateWhere(host, (s) => s.media != null);
     host.send({'type': 'load', 'media': MediaInfo(title: 'Film', url: resolve).toJson(), 'autoplay': false});
-    expect((await gs).media!.url, finalUrl);
+    final gm = (await gs).media!;
+    expect(gm.url, finalUrl);
+    // Chacun reconnaît la source d'origine dans SA liste des sources (pour ne
+    // pas la reprendre si elle lâche) : le lien de l'addon chez l'hôte, la
+    // référence chez l'invitée.
+    expect((await hs).media!.sourceKey, resolve);
+    expect(gm.sourceKey, server.links.hide(resolve, null));
 
     // Lien final impossible à obtenir sans clé : l'invitée passe par le relais.
     finalUrl = resolve;
     gs = stateWhere(guest, (s) => s.version == 2);
-    final hs = stateWhere(host, (s) => s.version == 2);
+    hs = stateWhere(host, (s) => s.version == 2);
     host.send({'type': 'load', 'media': MediaInfo(title: 'Film', url: resolve).toJson(), 'autoplay': false});
     expect((await gs).media!.url, LinkSecrets.relayOnly);
     expect((await hs).media!.url, resolve, reason: 'l\'hôte garde le vrai lien');
@@ -279,6 +286,58 @@ void main() {
 
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(seen.where((m) => m.contains(key)), isEmpty);
+    await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('épisode suivant retenu pendant qu\'on note, relâché si elle part', () async {
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+    var held = nextOf(host, 'nextHold');
+    guest.send({'type': 'nextHold', 'videoId': 'tt1:1:1', 'hold': true});
+    var m = await held;
+    expect((m['by'], m['hold'], m['videoId']), ('Léa', true, 'tt1:1:1'));
+    held = nextOf(host, 'nextHold');
+    await guest.close();
+    m = await held;
+    expect((m['by'], m['hold']), ('Léa', false));
+    await host.close();
+  });
+
+  test('fin de l\'attente : le film ne repart jamais si tout le monde charge encore', () async {
+    await server.stop();
+    server = SyncServer(
+      waitLimit: const Duration(milliseconds: 200),
+      startWaitLimit: const Duration(milliseconds: 200),
+      recheck: const Duration(milliseconds: 100),
+    );
+    await server.start(port: 0);
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+
+    final waiting = stateWhere(host, (s) => s.waitingFor != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson()});
+    final v = (await waiting).version;
+    // Les deux ouvrent encore la vidéo, bien après la fin de l'attente : rien ne part.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(server.state.playing, isFalse);
+    expect(server.state.position, 0);
+
+    // L'hôte est prêt : à la fin de l'attente suivante, on repart sans celle qui charge.
+    final go = stateWhere(host, (s) => s.playing);
+    host.send({'type': 'ready', 'version': v});
+    await go;
     await Future.wait([host.close(), guest.close()]);
   });
 

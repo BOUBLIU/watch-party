@@ -19,6 +19,7 @@ class MediaInfo {
     this.nextVideoId,
     this.nextLabel,
     this.isFinale = false,
+    this.origin,
   });
 
   /// Titre affiché (ex. « Dune — S01E02 »).
@@ -52,8 +53,17 @@ class MediaInfo {
   final String? nextLabel;
   final bool isFinale;
 
+  /// La source telle qu'elle apparaît dans la liste des sources de cet
+  /// appareil (lien de l'addon sur le PC de l'hôte, référence chez l'invité·e),
+  /// alors que [url] est le lien final réellement lu. Sert à reconnaître la
+  /// source qui vient de lâcher pour ne pas la reprendre.
+  final String? origin;
+
+  /// Lien qui identifie la source dans la liste des sources.
+  String get sourceKey => origin ?? url;
+
   /// Même vidéo, lue depuis une autre source.
-  MediaInfo withSource(String url, Map<String, String>? headers) => MediaInfo(
+  MediaInfo withSource(String url, Map<String, String>? headers, {String? origin}) => MediaInfo(
     title: title,
     url: url,
     poster: poster,
@@ -69,6 +79,7 @@ class MediaInfo {
     nextVideoId: nextVideoId,
     nextLabel: nextLabel,
     isFinale: isFinale,
+    origin: origin,
   );
 
   Map<String, dynamic> toJson() => {
@@ -87,6 +98,7 @@ class MediaInfo {
     if (nextVideoId != null) 'nextVideoId': nextVideoId,
     if (nextLabel != null) 'nextLabel': nextLabel,
     if (isFinale) 'isFinale': true,
+    if (origin != null) 'origin': origin,
   };
 
   static MediaInfo? fromJson(Object? json) {
@@ -110,6 +122,7 @@ class MediaInfo {
       nextVideoId: json['nextVideoId'] as String?,
       nextLabel: json['nextLabel'] as String?,
       isFinale: json['isFinale'] == true,
+      origin: json['origin'] as String?,
     );
   }
 }

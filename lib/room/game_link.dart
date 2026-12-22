@@ -4,7 +4,12 @@ part of '../room_controller.dart';
 extension RoomGame on RoomController {
   Future<GameEngine> _loadEngine() async {
     final dir = await getApplicationSupportDirectory();
-    final store = GameStore(File('${dir.path}/choupiflix-jeu.json'));
+    final store = GameStore(
+      File('${dir.path}/choupiflix-jeu.json'),
+      // Une copie contenant les joueurs du mode test n'est pas votre historique.
+      isForeign: (d) =>
+          d.players.containsKey(RoomController.testMeId) || d.players.containsKey(RoomController.testPartnerId),
+    );
     final engine = GameEngine(data: store.load());
     _store = store;
     if (store.warning != null) {

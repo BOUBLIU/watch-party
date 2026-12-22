@@ -165,26 +165,38 @@ extension RoomPlayback on RoomController {
       return;
     }
     _openRunning = true;
+    var timedOut = false;
     try {
       do {
         _openAgain = false;
         _openFailed = false;
+        timedOut = false;
         final m = current!;
         Diag.log('Ouverture : ${m.title} (${usingRelay ? 'relais' : 'direct'}, ${isHost ? 'hôte' : 'invité'})');
         try {
           final start = _expected();
-          await player.open(
-            Media(
-              _urlFor(m),
-              httpHeaders: usingRelay || _relayOnly(m) ? null : m.httpHeaders,
-              start: start > 1 ? RoomController._dur(start) : null,
-            ),
-            play: false,
-          );
-          // Attend que la vidéo soit prête (ou qu'une nouvelle ouverture soit demandée).
-          for (var i = 0; i < 600 && player.state.duration == Duration.zero && !_openAgain && !_openFailed; i++) {
+          final deadline = DateTime.now().add(RoomController.openLimit);
+          await player
+              .open(
+                Media(
+                  _urlFor(m),
+                  httpHeaders: usingRelay || _relayOnly(m) ? null : m.httpHeaders,
+                  start: start > 1 ? RoomController._dur(start) : null,
+                ),
+                play: false,
+              )
+              .timeout(RoomController.openLimit);
+          // Attend que la vidéo soit prête (ou qu'une nouvelle ouverture soit
+          // demandée), au plus [RoomController.openLimit] en tout.
+          while (player.state.duration == Duration.zero &&
+              !_openAgain &&
+              !_openFailed &&
+              DateTime.now().isBefore(deadline)) {
             await Future<void>.delayed(const Duration(milliseconds: 100));
           }
+          timedOut = player.state.duration == Duration.zero && !_openAgain && !_openFailed;
+        } on TimeoutException {
+          timedOut = !_openAgain;
         } catch (e) {
           Diag.log('Ouverture impossible : $e');
         }
@@ -194,6 +206,23 @@ extension RoomPlayback on RoomController {
       _opening = false;
     }
     _notify();
+    // Lien mort (rien au bout de 25 s) : on n'insiste pas.
+    if (timedOut && current != null) {
+      final m = current!;
+      Diag.log('Ouverture : rien après ${RoomController.openLimit.inSeconds} s, on abandonne ce lien');
+      if (inRoom && !isHost && !usingRelay) {
+        // Le lien direct ne répond pas chez l'invité·e : on passe par le PC de l'hôte.
+        usingRelay = true;
+        _loadedVersion = -1;
+        unawaited(_openRemote(m, keepSource: true));
+        return;
+      }
+      // Pas de nouvel essai du même lien : directement une autre source.
+      _openRetries = 2;
+      _openFailed = false;
+      _openFailure(m);
+      return;
+    }
     // Le lien n'a pas pu s'ouvrir pendant le chargement : nouvel essai, puis autre source.
     if (_openFailed && current != null) {
       _openFailed = false;

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -40,6 +41,9 @@ class MainActivity : FlutterActivity() {
     private var pipRatio = Rational(16, 9)
     private var pipChannel: MethodChannel? = null
 
+    /** Lecture en cours : choisit le bouton Pause ou Lecture de la petite fenêtre. */
+    private var pipPlaying = true
+
     private fun pipSupported(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -56,8 +60,27 @@ class MainActivity : FlutterActivity() {
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipAction(icon: Int, label: String, name: String, code: Int): RemoteAction {
+        val intent = Intent(MEDIA_ACTION).setPackage(packageName).putExtra("action", name)
+        val pending = PendingIntent.getBroadcast(
+            this, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return RemoteAction(Icon.createWithResource(this, icon), label, label, pending)
+    }
+
+    /** Boutons de la petite fenêtre : reculer de 10 s, lecture/pause, avancer de 10 s. */
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipActions(): List<RemoteAction> = listOf(
+        pipAction(android.R.drawable.ic_media_rew, "Reculer de 10 s", "rewind", 11),
+        if (pipPlaying) pipAction(android.R.drawable.ic_media_pause, "Pause", "pause", 12)
+        else pipAction(android.R.drawable.ic_media_play, "Lecture", "play", 13),
+        pipAction(android.R.drawable.ic_media_ff, "Avancer de 10 s", "forward", 14),
+    )
+
+    @RequiresApi(Build.VERSION_CODES.O)
     private fun pipParams(): PictureInPictureParams {
-        val builder = PictureInPictureParams.Builder().setAspectRatio(pipRatio)
+        ensureReceiver()
+        val builder = PictureInPictureParams.Builder().setAspectRatio(pipRatio).setActions(pipActions())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(pipAllowed)
             builder.setSeamlessResizeEnabled(true)
@@ -102,6 +125,15 @@ class MainActivity : FlutterActivity() {
             val action = intent?.getStringExtra("action") ?: return
             mediaChannel?.invokeMethod("action", mapOf("action" to action))
         }
+    }
+
+    /** Reçoit les boutons de la notification et de la petite fenêtre. */
+    private fun ensureReceiver() {
+        if (receiverRegistered) return
+        ContextCompat.registerReceiver(
+            this, actionReceiver, IntentFilter(MEDIA_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        receiverRegistered = true
     }
 
     private fun sendAction(action: String, position: Long? = null) {
@@ -160,6 +192,13 @@ class MainActivity : FlutterActivity() {
                 .build()
         )
         postNotification(s, title, subtitle, playing, hasNext)
+        if (playing != pipPlaying) {
+            pipPlaying = playing
+            try {
+                applyPip()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun canNotify(): Boolean =
@@ -175,12 +214,7 @@ class MainActivity : FlutterActivity() {
                 NotificationChannel(CHANNEL_ID, "Lecture en cours", NotificationManager.IMPORTANCE_LOW)
             )
         }
-        if (!receiverRegistered) {
-            ContextCompat.registerReceiver(
-                this, actionReceiver, IntentFilter(MEDIA_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            receiverRegistered = true
-        }
+        ensureReceiver()
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),

@@ -10,6 +10,7 @@ class NextEpisodeCard extends StatelessWidget {
     required this.onCancel,
     this.label,
     this.launching = false,
+    this.paused = false,
   });
 
   final int secondsLeft;
@@ -18,6 +19,9 @@ class NextEpisodeCard extends StatelessWidget {
   final double progress;
   final String? label;
   final bool launching;
+
+  /// Compte arrêté (vidéo en pause, ou quelqu'un note l'épisode).
+  final bool paused;
   final VoidCallback onNow;
   final VoidCallback onCancel;
 
@@ -35,7 +39,11 @@ class NextEpisodeCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                launching ? 'Lancement…' : 'Épisode suivant dans $secondsLeft s',
+                launching
+                    ? 'Lancement…'
+                    : paused
+                    ? 'Épisode suivant · en attente'
+                    : 'Épisode suivant dans $secondsLeft s',
                 style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
               ),
               if (label != null)

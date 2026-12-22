@@ -73,4 +73,12 @@ void main() {
     expect(find.text('0 s'), findsOneWidget);
     expect(DelayStepper.format(-1.25), '−1,25 s');
   });
+
+  testWidgets('carte en attente (pause, ou quelqu\'un note) : pas de compte affiché', (tester) async {
+    await tester.pumpWidget(
+      wrap(NextEpisodeCard(secondsLeft: 6, progress: 0.4, paused: true, onNow: () {}, onCancel: () {})),
+    );
+    expect(find.text('Épisode suivant · en attente'), findsOneWidget);
+    expect(find.text('Maintenant'), findsOneWidget);
+  });
 }
