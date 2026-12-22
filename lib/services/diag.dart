@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -26,11 +27,7 @@ class Diag {
     try {
       final dir = await getApplicationSupportDirectory();
       final file = File('${dir.path}/diagnostic.log');
-      if (file.existsSync() && file.lengthSync() > _maxBytes) {
-        // On garde la fin du journal.
-        final text = file.readAsStringSync();
-        file.writeAsStringSync(text.substring(text.length - _maxBytes ~/ 2));
-      }
+      if (file.existsSync() && file.lengthSync() > _maxBytes) _trim(file);
       _file = file;
       _marker = File('${dir.path}/playing.marker');
       crashedLastTime = _marker!.existsSync();
@@ -68,11 +65,21 @@ class Diag {
       if (f == null) return;
       f.writeAsStringSync(line, mode: FileMode.append, flush: true);
       // Plafond vérifié aussi pendant la session (pas seulement au démarrage).
-      if (++_writes % 100 == 0 && f.lengthSync() > _maxBytes) {
-        final text = f.readAsStringSync();
-        f.writeAsStringSync(text.substring(text.length - _maxBytes ~/ 2));
-      }
+      if (++_writes % 100 == 0 && f.lengthSync() > _maxBytes) _trim(f);
     } catch (_) {}
+  }
+
+  /// Lit le journal même si une ligne a été coupée en plein caractère
+  /// (app fermée brutalement pendant une écriture).
+  static String _readText(File f) => utf8.decode(f.readAsBytesSync(), allowMalformed: true);
+
+  /// Ne garde que la fin du journal, à partir d'un début de ligne.
+  static void _trim(File f) {
+    final text = _readText(f);
+    var tail = text.substring(text.length - _maxBytes ~/ 2);
+    final nl = tail.indexOf('\n');
+    if (nl >= 0) tail = tail.substring(nl + 1);
+    f.writeAsStringSync(tail);
   }
 
   /// À appeler à l'ouverture / fermeture du lecteur.
@@ -88,7 +95,8 @@ class Diag {
 
   static String read() {
     try {
-      return _file?.readAsStringSync() ?? '';
+      final f = _file;
+      return f == null || !f.existsSync() ? '' : _readText(f);
     } catch (_) {
       return '';
     }

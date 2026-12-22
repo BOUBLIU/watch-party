@@ -31,4 +31,14 @@ void main() {
     expect('Under-run'.allMatches(text).length, 1);
     expect(text, contains('répété 4999 fois'));
   });
+
+  test('journal abîmé (caractère coupé) : toujours lisible et réduit', () {
+    file.writeAsBytesSync([...List.filled(300 * 1024, 0x61), 0x0A, 0xC3]);
+    Diag.useFile(file);
+    for (var i = 0; i < 100; i++) {
+      Diag.log('ligne $i');
+    }
+    expect(file.lengthSync(), lessThan(220 * 1024));
+    expect(Diag.read(), contains('ligne 99'));
+  });
 }

@@ -29,9 +29,22 @@ void main() {
     final again = make();
     expect(again.queue.map((v) => v['metaId']), ['tt1', 'tt2']);
     expect(again.queue.first['card'], {'type': 'movie', 'name': 'Ttt1'}, reason: 'sans id ni raison');
+    final sending = again.queue;
     again.enqueue(card('tt3'), SwipeChoice.yes, 12);
-    again.sent(2);
+    again.sent(sending);
     expect(again.queue.map((v) => v['metaId']), ['tt3'], reason: 'le vote arrivé pendant l\'envoi reste');
+  });
+
+  test('envoi : un vote annulé puis refait pendant l\'envoi n\'est pas perdu', () {
+    final o = make()..saveDeck([card('tt1'), card('tt2')]);
+    o.enqueue(card('tt1'), SwipeChoice.yes, 10);
+    o.enqueue(card('tt2'), SwipeChoice.no, 11);
+    final sending = o.queue;
+    // Pendant l'envoi : tt1 annulé puis revoté autrement.
+    o.unqueue('tt1');
+    o.enqueue(card('tt1'), SwipeChoice.love, 13);
+    o.sent(sending);
+    expect(o.queue.map((v) => '${v['metaId']}:${v['choice']}'), ['tt1:love']);
   });
 
   test('filtres appliqués hors ligne', () {

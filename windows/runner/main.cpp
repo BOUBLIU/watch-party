@@ -5,6 +5,7 @@
 #include <tlhelp32.h>
 
 #include <string>
+#include <wchar.h>
 
 #include "flutter_window.h"
 #include "utils.h"
@@ -68,7 +69,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
-  if (!HandleOtherInstance()) return EXIT_SUCCESS;
+  // Update mode: the new version, started from the temporary folder, installs
+  // itself while the old one exits. No window is shown (the Dart side never
+  // starts the interface), and the single-instance check must not stop it.
+  const bool installing =
+      command_line != nullptr && ::wcsstr(command_line, L"--choupiflix-install") != nullptr;
+  if (!installing && !HandleOtherInstance()) return EXIT_SUCCESS;
 
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 

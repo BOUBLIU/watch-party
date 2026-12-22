@@ -193,7 +193,7 @@ class _DetailPageState extends State<DetailPage> {
 
   Future<void> _play(MetaItem meta, _Target t) async {
     if (_busy != null) return;
-    if (!await _pactOk(meta, t.videoId, t.episode)) return;
+    if (!await _pactOk(meta, t.videoId, t.episode) || !mounted) return;
     setState(() => _busy = t.videoId);
     try {
       final ranked = await _findSources(meta, t.videoId);

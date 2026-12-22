@@ -137,25 +137,44 @@ class Library extends ChangeNotifier {
   static const finishedAt = 0.92;
 
   void _load() {
-    try {
-      final e = jsonDecode(_prefs.getString('${_prefix}lib.entries') ?? '{}') as Map;
+    // Chaque partie est lue à part : une donnée abîmée ne fait pas perdre les
+    // autres (sinon la sauvegarde suivante les effacerait).
+    void part(String key, void Function(Object? json) read) {
+      try {
+        final raw = _prefs.getString('$_prefix$key');
+        if (raw != null) read(jsonDecode(raw));
+      } catch (_) {}
+    }
+
+    part('lib.entries', (e) {
+      if (e is! Map) return;
       for (final v in e.values) {
         final entry = WatchEntry.fromJson(v);
         if (entry != null) _entries[entry.metaId] = entry;
       }
-      final ep = jsonDecode(_prefs.getString('${_prefix}lib.episodes') ?? '{}') as Map;
-      ep.forEach((k, v) => _episodes[k.toString()] = (v as num).toDouble());
-      final l = jsonDecode(_prefs.getString('${_prefix}lib.myList') ?? '[]') as List;
+    });
+    part('lib.episodes', (ep) {
+      if (ep is! Map) return;
+      ep.forEach((k, v) {
+        if (v is num) _episodes[k.toString()] = v.toDouble();
+      });
+    });
+    part('lib.myList', (l) {
+      if (l is! List) return;
       for (final m in l) {
         final item = MetaItem.fromJson(m);
         if (item != null) _myList[item.id] = item;
       }
-      final r = jsonDecode(_prefs.getString('${_prefix}lib.removed') ?? '{}') as Map;
-      r.forEach((k, v) => _removed[k.toString()] = (v as num).toInt());
+    });
+    part('lib.removed', (r) {
+      if (r is! Map) return;
+      r.forEach((k, v) {
+        if (v is num) _removed[k.toString()] = v.toInt();
+      });
+    });
+    try {
       _myListAt = _prefs.getInt('${_prefix}lib.myListAt') ?? 0;
-    } catch (_) {
-      // Données corrompues : on repart de zéro plutôt que de planter.
-    }
+    } catch (_) {}
   }
 
   Timer? _saveTimer;

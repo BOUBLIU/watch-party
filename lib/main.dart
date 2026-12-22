@@ -8,6 +8,7 @@ import 'room_controller.dart';
 import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
+import 'services/windows_installer.dart';
 import 'ui/components.dart';
 import 'ui/launch_animation.dart';
 import 'ui/onboarding_page.dart';
@@ -16,7 +17,10 @@ import 'ui/test_banner.dart';
 import 'ui/update_ui.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  // Mode installation d'une mise à jour (Windows) : pas d'interface.
+  final install = Platform.isWindows ? InstallArgs.parse(args) : null;
+  if (install != null) await runWindowsInstall(install);
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await Diag.init();

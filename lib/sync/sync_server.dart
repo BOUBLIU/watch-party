@@ -195,10 +195,13 @@ class SyncServer {
   Future<void> stop() async {
     _waitTimer?.cancel();
     _gameTimer?.cancel();
-    for (final c in List.of(_clients)) {
-      await c.socket.close(WebSocketStatus.goingAway, 'Salon fermé');
-    }
+    // Tous en même temps, et sans attendre un appareil qui ne répond plus :
+    // fermer le salon (avant une mise à jour…) ne doit jamais rester bloqué.
+    final closing = [for (final c in _clients) c.socket.close(WebSocketStatus.goingAway, 'Salon fermé')];
     _clients.clear();
+    try {
+      await Future.wait(closing).timeout(const Duration(seconds: 2));
+    } catch (_) {}
     _relayClient?.close(force: true);
     _relayClient = null;
     await _http?.close(force: true);

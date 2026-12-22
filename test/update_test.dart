@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch_party/services/settings.dart';
 import 'package:watch_party/services/update.dart';
+import 'package:watch_party/services/windows_installer.dart';
 import 'package:watch_party/sync/protocol.dart';
 import 'package:watch_party/sync/sync_server.dart';
 
@@ -114,14 +115,90 @@ void main() {
     });
   });
 
-  test('le script Windows attend l\'app, garde une copie et la relance', () {
-    expect(windowsUpdateScript, contains('Get-Process -Id \$AppPid'));
-    expect(windowsUpdateScript, contains('choupiflix-previous-version'));
-    expect(windowsUpdateScript, contains('Start-Process'));
-    expect(windowsUpdateScript, contains('Start-Transcript'));
-    expect(windowsUpdateScript, contains('Log-Lockers'));
-    // Windows PowerShell lit les scripts sans BOM en ANSI : pas d'accents.
-    expect(windowsUpdateScript.runes.every((r) => r < 128), isTrue);
+  group('installeur Windows intégré', () {
+    late Directory root;
+    late Directory source, target, backup;
+    final logs = <String>[];
+    void log(String m) => logs.add(m);
+    File f(Directory d, String rel) => File('${d.path}/$rel');
+
+    setUp(() {
+      logs.clear();
+      root = Directory.systemTemp.createTempSync('install');
+      source = Directory('${root.path}/nouvelle')..createSync();
+      target = Directory('${root.path}/app')..createSync();
+      backup = Directory('${root.path}/copie');
+      f(source, 'Choupiflix.exe').writeAsStringSync('v2');
+      f(source, 'data/app.so')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('v2');
+      f(source, 'data/nouveau.dat').writeAsStringSync('v2');
+      f(target, 'Choupiflix.exe').writeAsStringSync('v1');
+      f(target, 'data/app.so')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('v1');
+      f(target, 'mes-notes.txt').writeAsStringSync('à moi');
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    test('arguments transmis d\'une version à l\'autre (contrat fixe)', () {
+      final a = InstallArgs(pid: 42, target: r'C:\Users\Léa\Choupiflix', build: 28);
+      expect(a.toArgs().first, '--choupiflix-install');
+      final back = InstallArgs.parse(a.toArgs())!;
+      expect((back.pid, back.target, back.build), (42, r'C:\Users\Léa\Choupiflix', 28));
+      expect(InstallArgs.parse(const []), isNull);
+      expect(InstallArgs.parse(const ['--autre']), isNull);
+      expect(InstallArgs.parse(const ['--choupiflix-install', '--pid', 'x', '--target', 'C:']), isNull);
+    });
+
+    test('remplace les fichiers, ne touche à rien d\'autre, garde une copie', () async {
+      final ok = await replaceFiles(source: source, target: target, backup: backup, log: log);
+      expect(ok, isTrue);
+      expect(f(target, 'Choupiflix.exe').readAsStringSync(), 'v2');
+      expect(f(target, 'data/app.so').readAsStringSync(), 'v2');
+      expect(f(target, 'data/nouveau.dat').readAsStringSync(), 'v2');
+      expect(f(target, 'mes-notes.txt').readAsStringSync(), 'à moi');
+      // Copie : seulement les fichiers remplacés.
+      expect(f(backup, 'Choupiflix.exe').readAsStringSync(), 'v1');
+      expect(f(backup, 'mes-notes.txt').existsSync(), isFalse);
+      expect(logs, contains(startsWith('Copied 3 files')));
+    });
+
+    test('échec de la copie : l\'ancienne version est remise en place', () async {
+      // Un dossier à la place d'un fichier : impossible à écraser ou renommer à temps.
+      f(source, 'zz-bloque').writeAsStringSync('v2');
+      Directory('${target.path}/zz-bloque/dedans').createSync(recursive: true);
+      final ok = await replaceFiles(
+        source: source,
+        target: target,
+        backup: backup,
+        log: log,
+        attempts: 1,
+        pause: Duration.zero,
+      );
+      expect(ok, isFalse);
+      expect(f(target, 'Choupiflix.exe').readAsStringSync(), 'v1');
+      expect(f(target, 'data/app.so').readAsStringSync(), 'v1');
+      expect(logs, contains('Restoring previous version'));
+    });
+
+    test('ménage : fichiers mis de côté et téléchargements déjà installés', () async {
+      f(target, 'Choupiflix.exe.1$leftoverSuffix').writeAsStringSync('x');
+      f(target, 'data/app.so.2$leftoverSuffix').writeAsStringSync('x');
+      final ailleurs = f(target, 'autre/fichier.3$leftoverSuffix')..createSync(recursive: true);
+      await UpdateService.removeLeftovers(target);
+      expect(f(target, 'Choupiflix.exe.1$leftoverSuffix').existsSync(), isFalse);
+      expect(f(target, 'data/app.so.2$leftoverSuffix').existsSync(), isFalse);
+      // Hors de l'exe et de data : jamais parcouru.
+      expect(ailleurs.existsSync(), isTrue);
+
+      final dl = Directory('${root.path}/updates')..createSync();
+      for (final n in ['choupiflix-27.apk', 'choupiflix-28.zip', 'choupiflix-29.apk', 'autre.apk']) {
+        f(dl, n).writeAsStringSync('x');
+      }
+      await UpdateService.removeDownloads(dl, 28);
+      expect(dl.listSync().map((e) => e.uri.pathSegments.last).toSet(), {'choupiflix-29.apk', 'autre.apk'});
+    });
   });
 
   group('journal de l\'installation Windows', () {
@@ -142,10 +219,10 @@ void main() {
       expect(r.where((l) => l.contains('rien')), isEmpty);
     });
 
-    test('dit quand le script ne s\'est jamais lancé', () {
+    test('dit quand l\'installation ne s\'est jamais lancée', () {
       expect(UpdateService.installerReport(null, null).single, contains('introuvable'));
       final r = UpdateService.installerReport('=== Choupiflix 24 -> 26, x\n', null);
-      expect(r.last, contains('jamais lancé'));
+      expect(r.last, contains('jamais lancée'));
     });
 
     test('lit l\'UTF-8, l\'UTF-16 et l\'ANSI', () {

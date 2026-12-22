@@ -17,6 +17,18 @@ Future<Library> _fresh() async {
 
 void main() {
   group('bibliothèque sauvegardée sur l\'hôte', () {
+    test('donnée abîmée : le reste de la bibliothèque est gardé', () async {
+      SharedPreferences.setMockInitialValues({
+        'lib.entries': '{pas du json',
+        'lib.myList': '[{"id":"tt2","type":"movie","name":"Deux"}]',
+        'lib.episodes': '{"tt1": "oups", "tt3": 0.5}',
+      });
+      final lib = await Library.load();
+      expect(lib.myList.map((m) => m.id), ['tt2']);
+      expect(lib.episodeProgress('tt3'), 0.5);
+      expect(lib.episodeProgress('tt1'), isNull);
+    });
+
     test('appareil réinstallé : tout revient', () async {
       final old = await _fresh();
       old.record(_movie('tt1'), 1200, 6000);

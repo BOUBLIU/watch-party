@@ -117,10 +117,13 @@ class SwipeOffline extends ChangeNotifier {
     return true;
   }
 
-  /// Les [count] premiers votes ont été reçus par l'hôte.
-  void sent(int count) {
+  /// Ces votes ont été reçus par l'hôte.
+  void sent(List<Map<String, dynamic>> votes) {
     _ensure();
-    _queue.removeRange(0, count.clamp(0, _queue.length));
+    // Par identité (film + moment du vote) : un vote fait pendant l'envoi,
+    // ou un vote annulé entre-temps, n'est jamais perdu ni compté deux fois.
+    final done = {for (final v in votes) '${v['metaId']}@${v['at']}'};
+    _queue.removeWhere((v) => done.contains('${v['metaId']}@${v['at']}'));
     final queued = _queuedIds;
     _deck.removeWhere((c) => queued.contains(c['id']));
     _save();

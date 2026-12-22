@@ -70,7 +70,6 @@ class RoomController extends ChangeNotifier {
   final addons = AddonService();
   Timer? _progressTimer;
 
-  /// X-Ray : TMDB en direct avec notre clé, sinon via le PC de l'hôte.
   // ---------------------------------------------------------------- Jeu
 
   /// Moteur du jeu : n'existe que sur l'hôte (le serveur du salon).
@@ -239,7 +238,6 @@ class RoomController extends ChangeNotifier {
     return null;
   }
 
-  /// Fin d'épisode (90 %) : prévient le serveur une seule fois par lancement.
   /// Vers la fin (90 %) d'un épisode ou d'un film : on l'enregistre comme vu
   /// (points, paris). Aucun écran ne s'ouvre : on note avec le bouton « Noter ».
   void _checkEpisodeEnd() {
@@ -292,6 +290,7 @@ class RoomController extends ChangeNotifier {
     return key;
   }
 
+  /// X-Ray : TMDB en direct avec notre clé, sinon via le PC de l'hôte.
   late final tmdb = Tmdb(key: () => settings.tmdbKey, relay: () => isHost ? null : _client?.tmdbRelay);
 
   /// Écart avec le salon : notifié à part, pour ne pas reconstruire tout
@@ -632,6 +631,7 @@ class RoomController extends ChangeNotifier {
         if (_client == client) {
           Diag.log('Salon : connexion perdue');
           _client = null;
+          _failPending();
           if (_server == null && versionGap != null) {
             _setStatus(RoomStatus.idle);
           } else if (_server != null) {
@@ -652,9 +652,21 @@ class RoomController extends ChangeNotifier {
     _setStatus(RoomStatus.connected);
   }
 
+  /// Connexion coupée : les demandes en attente échouent tout de suite, au
+  /// lieu d'attendre 20 s une réponse qui n'arrivera plus.
+  void _failPending() {
+    if (_replies.isEmpty) return;
+    final pending = List.of(_replies.values);
+    _replies.clear();
+    for (final c in pending) {
+      if (!c.isCompleted) c.completeError(GameError('Connexion au salon perdue.'));
+    }
+  }
+
   Future<void> _disconnectClient() async {
     final c = _client;
     _client = null;
+    _failPending();
     await _msgSub?.cancel();
     _msgSub = null;
     await c?.close();
@@ -1092,7 +1104,22 @@ class RoomController extends ChangeNotifier {
   /// - jusqu'à 1,5 s : ajuste la vitesse proportionnellement (au plus ±5 %),
   ///   ce qui rattrape sans coupure ni saut visible ;
   /// - au-delà : saut direct à la bonne position.
+  bool _correcting = false;
+
   Future<void> _correctDrift() async {
+    // Une correction (avance rapide…) peut durer plus de 0,5 s : jamais deux à la fois.
+    if (_correcting) return;
+    _correcting = true;
+    try {
+      await _correctDriftOnce();
+    } catch (e) {
+      Diag.log('Synchro : correction impossible ($e)');
+    } finally {
+      _correcting = false;
+    }
+  }
+
+  Future<void> _correctDriftOnce() async {
     if (!inRoom || !watching || _opening || current == null || remote.media == null) return;
     if (remote.version != _loadedVersion) return;
     if (player.state.buffering || player.state.duration == Duration.zero) {
@@ -1208,9 +1235,6 @@ class RoomController extends ChangeNotifier {
     return out;
   }
 
-  String? _sentList;
-
-  /// « Ma liste » de cet appareil, envoyée à l'hôte : elle alimente le swipe.
   // ------------------------------------------- Tout garder chez l'hôte
 
   /// Invité·e : le PC de l'hôte garde une copie de « Reprendre » / « Ma
@@ -1294,7 +1318,7 @@ class RoomController extends ChangeNotifier {
     if (queue.isNotEmpty) {
       try {
         final r = await game('swipeVoteBatch', {'votes': queue}) as Map;
-        swipeOffline.sent(queue.length);
+        swipeOffline.sent(queue);
         final n = (r['count'] as num?)?.toInt() ?? 0;
         Diag.log('Swipe : $n vote(s) hors ligne envoyé(s)');
         if (n > 0 && !isHost) onNotice?.call('Tes $n votes faits hors ligne ont été envoyés.');
@@ -1319,6 +1343,9 @@ class RoomController extends ChangeNotifier {
     }
   }
 
+  String? _sentList;
+
+  /// « Ma liste » de cet appareil, envoyée à l'hôte : elle alimente le swipe.
   void _syncMyList() {
     if (!inRoom || gameView.value == null) return;
     final items = [
@@ -1351,6 +1378,7 @@ class RoomController extends ChangeNotifier {
   @override
   void dispose() {
     library.removeListener(_syncMyList);
+    library.removeListener(_scheduleBackup);
     updates.dispose();
     _saveProgress();
     library.flush();
@@ -1362,6 +1390,11 @@ class RoomController extends ChangeNotifier {
     _retryTimer?.cancel();
     _scheduledStart?.cancel();
     _bufferingDebounce?.cancel();
+    _backupTimer?.cancel();
+    _diagTimer?.cancel();
+    _trackFix?.cancel();
+    _aoReload?.cancel();
+    _failPending();
     for (final s in _subs) {
       s.cancel();
     }
