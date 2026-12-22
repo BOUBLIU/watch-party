@@ -202,32 +202,27 @@ void main() {
   });
 
   group('journal de l\'installation Windows', () {
-    test('garde la dernière tentative et les erreurs de PowerShell', () {
+    test('garde la dernière tentative', () {
       const log =
-          '=== Choupiflix 20 -> 23, 2026-12-16T16:54:55, app pid 1, C:\\App\n'
-          '2026-12-16 16:54:56Z Script started\n'
-          '=== Choupiflix 24 -> 26, 2026-12-19T14:38:52, app pid 2, C:\\App\n'
-          '2026-12-19 14:38:53Z Script started\n'
-          '2026-12-19 14:38:58Z Attempt 1 for C:\\App\\data\\app.so: [IOException 0x80070020] used by another process\n';
-      const transcript = 'PS> début\nCopy-Item : Access to the path is denied.\nAu caractère Ligne:12\nrien\n';
-      final r = UpdateService.installerReport(log, transcript);
-      expect(r.first, startsWith('=== Choupiflix 24 -> 26'));
-      expect(r.where((l) => l.contains('20 -> 23')), isEmpty);
-      expect(r, contains(contains('0x80070020')));
-      expect(r, contains('PowerShell : Copy-Item : Access to the path is denied.'));
-      expect(r, contains('PowerShell : Au caractère Ligne:12'));
-      expect(r.where((l) => l.contains('rien')), isEmpty);
+          '=== Choupiflix 28 -> 29, 2026-12-22T07:30:08, app pid 1, C:\\App\n'
+          '2026-12-22T07:30:08 Installer started\n'
+          '=== Choupiflix 29 -> 30, 2026-12-23T10:00:00, app pid 2, C:\\App\n'
+          '2026-12-23T10:00:01 Installer started\n'
+          '2026-12-23T10:00:05 Attempt 1 for C:\\App\\data\\app.so: used by another process\n';
+      final r = UpdateService.installerReport(log);
+      expect(r.first, startsWith('=== Choupiflix 29 -> 30'));
+      expect(r.where((l) => l.contains('28 -> 29')), isEmpty);
+      expect(r, contains(contains('used by another process')));
     });
 
     test('dit quand l\'installation ne s\'est jamais lancée', () {
-      expect(UpdateService.installerReport(null, null).single, contains('introuvable'));
-      final r = UpdateService.installerReport('=== Choupiflix 24 -> 26, x\n', null);
+      expect(UpdateService.installerReport(null).single, contains('introuvable'));
+      final r = UpdateService.installerReport('=== Choupiflix 24 -> 26, x\n');
       expect(r.last, contains('jamais lancée'));
     });
 
-    test('lit l\'UTF-8, l\'UTF-16 et l\'ANSI', () {
+    test('lit l\'UTF-8, même abîmé', () {
       expect(UpdateService.decodeText([0xEF, 0xBB, 0xBF, ...utf8.encode('Thé')]), 'Thé');
-      expect(UpdateService.decodeText([0xFF, 0xFE, 0x54, 0, 0xE9, 0]), 'Té');
       // ANSI (é = 0xE9) : illisible en UTF-8, mais pas d'exception.
       expect(UpdateService.decodeText([0x54, 0xE9]), startsWith('T'));
     });

@@ -9,9 +9,11 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../models.dart';
 import '../room_controller.dart';
+import '../game/config.dart';
 import '../game/engine.dart' show GameError;
 import 'chat_view.dart';
 import 'episode_end_page.dart' show EpisodeEndPage, gameEpisode;
+import 'pact_ui.dart' show pactAllowsSolo;
 import 'theme.dart';
 import 'xray_panel.dart';
 import '../services/track_fallback.dart' show isImageSubtitle;
@@ -320,11 +322,15 @@ class _PlayerPageState extends State<PlayerPage> {
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),
                 Expanded(
-                  child: Text(
-                    room.current?.title ?? '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+                  // Suit le salon : l'épisode change sans quitter le lecteur.
+                  child: ListenableBuilder(
+                    listenable: room,
+                    builder: (context, _) => Text(
+                      room.current?.title ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+                    ),
                   ),
                 ),
                 _SyncBadge(room: room),
@@ -385,6 +391,8 @@ class _PlayerPageState extends State<PlayerPage> {
               child: Row(
                 children: [
                   const Spacer(),
+                  _NextEpisodeButton(room: room),
+                  const SizedBox(width: 8),
                   _RateButton(room: room),
                 ],
               ),
@@ -632,6 +640,73 @@ class _RateButtonState extends State<_RateButton> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// « Épisode suivant » : vers la fin d'un épisode de série. La source est
+/// cherchée à l'avance, le lancement est donc quasi immédiat (pour vous deux).
+class _NextEpisodeButton extends StatefulWidget {
+  const _NextEpisodeButton({required this.room});
+  final RoomController room;
+
+  @override
+  State<_NextEpisodeButton> createState() => _NextEpisodeButtonState();
+}
+
+class _NextEpisodeButtonState extends State<_NextEpisodeButton> {
+  bool _busy = false;
+
+  bool get _visible {
+    final room = widget.room;
+    final m = room.current;
+    final d = room.player.state.duration.inMilliseconds;
+    if (m?.nextVideoId == null || d <= 0) return false;
+    return room.player.state.position.inMilliseconds / d >= GameConfig.episodeEndFraction;
+  }
+
+  Future<void> _go() async {
+    final room = widget.room;
+    final m = room.current;
+    if (m == null || m.nextVideoId == null || m.metaId == null) return;
+    setState(() => _busy = true);
+    try {
+      final ok = await pactAllowsSolo(
+        context,
+        room,
+        metaId: m.metaId!,
+        videoId: m.nextVideoId!,
+        episodeLabel: m.nextLabel ?? 'Épisode suivant',
+      );
+      if (ok) await room.playNext();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = widget.room;
+    return StreamBuilder<Duration>(
+      stream: room.player.stream.position,
+      builder: (context, _) {
+        if (!_visible) return const SizedBox.shrink();
+        final label = room.current?.nextLabel;
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: FilledButton.icon(
+            onPressed: _busy ? null : _go,
+            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+            icon: _busy || room.preparingNext
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.skip_next_rounded),
+            label: Text(
+              label == null ? 'Épisode suivant' : 'Épisode suivant · $label',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        );
+      },
     );
   }
 }

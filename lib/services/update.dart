@@ -162,7 +162,9 @@ class UpdateService extends ChangeNotifier {
     try {
       await for (final e in Directory.systemTemp.list(followLinks: false)) {
         final base = e.uri.pathSegments.where((s) => s.isNotEmpty).last;
-        if (e is Directory && base.startsWith(stagingPrefix) || e is File && base == 'choupiflix-update.ps1') {
+        // Et les fichiers de l'ancien script d'installation (versions 27 et avant).
+        final oldScript = base == 'choupiflix-update.ps1' || base == 'choupiflix-update-transcript.txt';
+        if (e is Directory && base.startsWith(stagingPrefix) || e is File && oldScript) {
           try {
             await e.delete(recursive: true);
           } catch (_) {}
@@ -242,11 +244,6 @@ class UpdateService extends ChangeNotifier {
   /// Journal de l'installation Windows (dans %TEMP%), écrit par l'installeur.
   static File get scriptLog => installLogFile();
 
-  /// Ce que PowerShell affichait pendant l'installation (versions 27 et avant,
-  /// qui installaient avec un script : utile au passage vers l'installeur intégré).
-  static File get scriptTranscript =>
-      File('${Directory.systemTemp.path}${Platform.pathSeparator}choupiflix-update-transcript.txt');
-
   /// Début d'une tentative dans [scriptLog], écrit par l'app juste avant de lancer l'installation.
   static const runHeader = '=== Choupiflix';
 
@@ -255,13 +252,12 @@ class UpdateService extends ChangeNotifier {
   void _logInstallerTrace() {
     Diag.log('Mise à jour : la version $installedBuild est toujours là, échec de l\'installation');
     if (!Platform.isWindows) return;
-    for (final line in installerReport(readText(scriptLog), readText(scriptTranscript))) {
+    for (final line in installerReport(readText(scriptLog))) {
       Diag.log('Mise à jour (installation) : $line');
     }
   }
 
-  /// Lit un fichier texte quel que soit son encodage (UTF-8, UTF-16 de
-  /// PowerShell, ou ANSI) ; null s'il n'existe pas ou est illisible.
+  /// Lit le journal (UTF-8, même abîmé) ; null s'il n'existe pas ou est illisible.
   static String? readText(File f) {
     try {
       if (!f.existsSync()) return null;
@@ -272,17 +268,13 @@ class UpdateService extends ChangeNotifier {
   }
 
   static String decodeText(List<int> b) {
-    if (b.length >= 2 && b[0] == 0xFF && b[1] == 0xFE) {
-      return String.fromCharCodes([for (var i = 2; i + 1 < b.length; i += 2) b[i] | (b[i + 1] << 8)]);
-    }
     final start = b.length >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF ? 3 : 0;
     return utf8.decode(b.sublist(start), allowMalformed: true);
   }
 
-  /// Lignes à recopier : celles de la dernière tentative du journal, puis les
-  /// erreurs affichées par PowerShell (anciennes versions). Dit aussi
+  /// Lignes à recopier : celles de la dernière tentative du journal. Dit aussi
   /// clairement si l'installation ne s'est jamais lancée.
-  static List<String> installerReport(String? log, String? transcript, {int max = 60}) {
+  static List<String> installerReport(String? log, {int max = 60}) {
     if (log == null) {
       return ['aucun journal (%TEMP%\\choupiflix-update.log introuvable) : l\'installation ne s\'est pas lancée'];
     }
@@ -292,19 +284,6 @@ class UpdateService extends ChangeNotifier {
     final out = <String>[...run.skip(run.length > max ? run.length - max : 0)];
     if (start >= 0 && run.length == 1) {
       out.add('l\'installation ne s\'est jamais lancée : bloquée par l\'antivirus ?');
-    }
-    if (transcript != null) {
-      final errors = const LineSplitter()
-          .convert(transcript)
-          .map((l) => l.trim())
-          .where(
-            (l) =>
-                RegExp(r'error|exception|denied|refus|cannot|impossible|line:|ligne', caseSensitive: false).hasMatch(l),
-          )
-          .toList();
-      for (final e in errors.skip(errors.length > 20 ? errors.length - 20 : 0)) {
-        out.add('PowerShell : $e');
-      }
     }
     return out;
   }
@@ -418,7 +397,6 @@ class UpdateService extends ChangeNotifier {
         mode: FileMode.append,
         flush: true,
       );
-      if (scriptTranscript.existsSync()) scriptTranscript.deleteSync();
     } catch (e) {
       Diag.log('Mise à jour : journal d\'installation impossible à écrire ($e)');
     }

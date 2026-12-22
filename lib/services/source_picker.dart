@@ -67,6 +67,20 @@ class SourcePicker {
     return null;
   }
 
+  /// Équipe de publication d'après le lien de lecture (le nom du fichier est
+  /// à la fin : « …/Pride.And.Prejudice.E03.1080p.BluRay.x264-SADPANDA.mkv »).
+  static String? groupFromUrl(String url) {
+    try {
+      final segments = Uri.parse(url).pathSegments.where((s) => s.isNotEmpty);
+      if (segments.isEmpty) return null;
+      final name = Uri.decodeComponent(segments.last);
+      if (!RegExp(r'\.(mkv|mp4|avi|m4v|ts)$', caseSensitive: false).hasMatch(name)) return null;
+      return _group.firstMatch(name)?.group(1)?.toUpperCase();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Taille du fichier, en français (« 1,2 Go »), ou null.
   static String? size(StreamSource s) {
     final m = _size.firstMatch(s.description);

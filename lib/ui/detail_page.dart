@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../room_controller.dart';
+import '../services/episodes.dart';
 import '../services/library.dart';
 import '../services/source_picker.dart';
 import '../services/swipe_sources.dart';
@@ -98,11 +99,7 @@ class _DetailPageState extends State<DetailPage> {
     });
   }
 
-  List<MetaVideo> _episodes(MetaItem meta) =>
-      meta.videos.toList()
-        ..sort((a, b) => a.season != b.season ? a.season.compareTo(b.season) : a.episode.compareTo(b.episode));
-
-  String _episodeLabel(MetaVideo v) => 'S${v.season}:É${v.episode}${v.title != null ? ' · ${v.title}' : ''}';
+  List<MetaVideo> _episodes(MetaItem meta) => sortedEpisodes(meta);
 
   /// Film : reprendre ou lire. Série : reprendre l'épisode en cours, ou
   /// passer au suivant s'il est fini, ou commencer au premier.
@@ -136,32 +133,7 @@ class _DetailPageState extends State<DetailPage> {
     return _Target(videoId: v.id, label: 'Lecture S${v.season}:É${v.episode}', startAt: 0, episode: v);
   }
 
-  MediaInfo _media(MetaItem meta, StreamSource s, String videoId, MetaVideo? ep) => MediaInfo(
-    title: ep == null
-        ? meta.name
-        : '${meta.name} — S${ep.season.toString().padLeft(2, '0')}E${ep.episode.toString().padLeft(2, '0')}',
-    url: s.url!,
-    poster: meta.poster,
-    metaType: meta.type,
-    metaId: meta.id,
-    videoId: videoId,
-    httpHeaders: s.httpHeaders,
-    name: meta.name,
-    background: ep?.thumbnail ?? meta.background,
-    episodeLabel: ep == null ? null : _episodeLabel(ep),
-    season: ep?.season,
-    episode: ep?.episode,
-    nextVideoId: ep == null ? null : _next(meta, ep)?.id,
-    nextLabel: ep == null ? null : (_next(meta, ep) == null ? null : _episodeLabel(_next(meta, ep)!)),
-    isFinale: ep != null && ep.season > 0 && _next(meta, ep) == null,
-  );
-
-  /// Épisode suivant (après une fin de saison : le premier de la saison suivante).
-  MetaVideo? _next(MetaItem meta, MetaVideo ep) {
-    final eps = _episodes(meta).where((v) => v.season > 0).toList();
-    final i = eps.indexWhere((v) => v.id == ep.id);
-    return i >= 0 && i + 1 < eps.length ? eps[i + 1] : null;
-  }
+  MediaInfo _media(MetaItem meta, StreamSource s, String videoId, MetaVideo? ep) => mediaFor(meta, s, videoId, ep);
 
   Future<List<StreamSource>?> _findSources(MetaItem meta, String videoId) async {
     final res = await room.findStreams(meta.type, videoId);

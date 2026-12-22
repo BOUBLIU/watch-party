@@ -1,0 +1,342 @@
+part of '../room_controller.dart';
+
+/// Salon : créer, rejoindre, se reconnecter, et les messages reçus.
+extension RoomConnection on RoomController {
+  void _versionMismatch(int theirs, {String? peer}) {
+    versionGap = theirs > protocolVersion ? VersionGap.updateMine : VersionGap.updateOther;
+    versionPeer = peer;
+    Diag.log('Salon : versions différentes (moi $protocolVersion, l\'autre $theirs)');
+    if (_server == null) {
+      // Inutile de réessayer en boucle : rien ne changera avant une mise à jour.
+      _autoRetry = false;
+      _retryTimer?.cancel();
+      error = versionGap == VersionGap.updateMine
+          ? 'Le PC de l\'hôte a une version plus récente : mets Choupiflix à jour pour rejoindre le salon.'
+          : 'Le PC de l\'hôte a une version plus ancienne : il doit mettre Choupiflix à jour.';
+    }
+    _notify();
+  }
+
+  Future<HostServices> _hostServices() async =>
+      hostServices ??= HostServices(dir: await getApplicationSupportDirectory(), addonUrls: () => settings.addons);
+
+  /// Journaux de diagnostic reçus des autres appareils.
+  Future<List<({String name, File file})>> receivedDiagnostics() async => (await _hostServices()).diagnostics();
+
+  Future<MetaCache> _metaCacheFile() async {
+    final dir = await getApplicationSupportDirectory();
+    return _metaCache ??= MetaCache(File('${dir.path}/choupiflix-meta.json'));
+  }
+
+  /// Crée un salon sur cet appareil (le serveur tourne dans l'app).
+  Future<void> host() async {
+    if (testMode) return _startTest();
+    await leave();
+    _setStatus(RoomStatus.connecting);
+    try {
+      _engine ??= await _loadEngine();
+      final engine = _engine!;
+      final store = _store!;
+      engine.onChange = () {};
+      final server = SyncServer(
+        code: settings.roomCode,
+        tmdbKey: () => settings.tmdbKey,
+        game: engine,
+        metaCache: await _metaCacheFile(),
+        hostServices: await _hostServices(),
+      )..onVersionMismatch = (name, protocol) => _versionMismatch(protocol, peer: name);
+      // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
+      _wireSaves(engine, store);
+      await server.start(port: settings.port);
+      _server = server;
+      await _connect('127.0.0.1', server.port!, server.code, isHost: true);
+    } on SocketException catch (e) {
+      await leave();
+      error =
+          'Impossible d\'ouvrir le port ${settings.port} (${e.osError?.message ?? e.message}). '
+          'Change de port dans les réglages.';
+      _notify();
+    } catch (e) {
+      await leave();
+      error = 'Impossible de créer le salon : $e';
+      _notify();
+    }
+  }
+
+  /// Rejoint le salon d'un autre appareil. [address] accepte `100.x.y.z`,
+  /// `mon-pc.tailnet.ts.net`, ou `adresse:port`.
+  Future<void> join(String address, String code, {bool retry = false}) async {
+    if (testMode) return _startTest();
+    _retryTimer?.cancel();
+    await leave();
+    _autoRetry = retry;
+    var host = address.trim();
+    var port = settings.port;
+    host = host.replaceFirst(RegExp(r'^(https?|wss?)://'), '');
+    host = host.split('/').first;
+    final m = RegExp(r'^(.+):(\d+)$').firstMatch(host);
+    if (m != null && !host.contains(']')) {
+      host = m.group(1)!;
+      port = int.parse(m.group(2)!);
+    }
+    if (host.isEmpty) {
+      error = 'Indique l\'adresse du PC de l\'hôte.';
+      _notify();
+      return;
+    }
+    settings.lastHost = address;
+    settings.lastCode = code;
+    _setStatus(retry ? RoomStatus.searching : RoomStatus.connecting);
+    try {
+      await _connect(host, port, code.trim().toUpperCase(), isHost: false);
+      _autoRetry = false;
+      badCode = false;
+      return;
+    } on WebSocketException catch (_) {
+      // Mauvais code : inutile de réessayer en boucle.
+      _autoRetry = false;
+      badCode = true;
+      _fail(
+        'Le code du salon a changé. Demande une nouvelle invitation à l\'hôte '
+        '(Regarder ensemble → Copier l\'invitation), puis appuie sur « Coller l\'invitation ».',
+      );
+      return;
+    } on TimeoutException catch (_) {
+      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.');
+    } on SocketException catch (_) {
+      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.');
+    } catch (e) {
+      _fail('Connexion impossible : $e');
+    }
+    if (_autoRetry) _scheduleRetry();
+  }
+
+  /// Réessaie de rejoindre le salon toutes les 8 s, sans rien demander.
+  void _scheduleRetry() {
+    _retryTimer?.cancel();
+    status = RoomStatus.searching;
+    _notify();
+    _retryTimer = Timer(const Duration(seconds: 8), () {
+      if (status == RoomStatus.searching) {
+        unawaited(join(settings.lastHost, settings.lastCode, retry: true));
+      }
+    });
+  }
+
+  /// Au lancement de l'app : ouvre le salon (PC) ou le rejoint (invitée),
+  /// selon le rôle choisi au premier lancement. Aucune manipulation.
+  Future<void> autoConnect() async {
+    if (testMode) return _startTest();
+    if (settings.role == DeviceRole.host && settings.autoHost) {
+      await host();
+    } else if (settings.role == DeviceRole.guest && settings.autoJoin && settings.lastHost.isNotEmpty) {
+      await join(settings.lastHost, settings.lastCode, retry: true);
+    }
+  }
+
+  /// Arrête d'attendre l'hôte.
+  void stopSearching() {
+    _retryTimer?.cancel();
+    _autoRetry = false;
+    error = null;
+    _setStatus(RoomStatus.idle);
+  }
+
+  Future<void> reconnect() async {
+    if (_lastHost == null || _lastCode == null) return;
+    if (_server != null) {
+      await _disconnectClient();
+      _setStatus(RoomStatus.connecting);
+      try {
+        await _connect('127.0.0.1', _server!.port!, _server!.code, isHost: true);
+      } catch (e) {
+        _fail('$e');
+      }
+    } else {
+      await join('$_lastHost:$_lastPort', _lastCode!);
+    }
+  }
+
+  void _fail(String message) {
+    Diag.log('Salon : $message');
+    _client = null;
+    error = message;
+    _setStatus(RoomStatus.idle);
+  }
+
+  Future<void> _connect(String host, int port, String code, {required bool isHost}) async {
+    final client = SyncClient(host: host, port: port, code: code);
+    await client.connect(name: myName, isHost: isHost, userId: userId);
+    _client = client;
+    _lastHost = host;
+    _lastPort = port;
+    _lastCode = code;
+    error = null;
+    _loadedVersion = -1;
+    _reportedBuffering = false;
+    _sentList = null;
+    _swipeSynced = false;
+    _msgSub = client.messages.listen(_onMessage);
+    unawaited(
+      client.done.then((_) {
+        if (_client == client) {
+          Diag.log('Salon : connexion perdue');
+          _client = null;
+          _failPending();
+          if (_server == null && versionGap != null) {
+            _setStatus(RoomStatus.idle);
+          } else if (_server != null) {
+            // Notre propre serveur : on se reconnecte tout de suite.
+            unawaited(reconnect());
+          } else if (settings.autoJoin) {
+            error = 'Connexion perdue, reconnexion…';
+            _autoRetry = true;
+            _scheduleRetry();
+          } else {
+            error = 'Connexion au salon perdue.';
+            _setStatus(RoomStatus.lost);
+          }
+        }
+      }),
+    );
+    Diag.log('Salon : connecté à $host:$port (${isHost ? 'hôte' : 'invité'})');
+    _setStatus(RoomStatus.connected);
+  }
+
+  /// Connexion coupée : les demandes en attente échouent tout de suite, au
+  /// lieu d'attendre 20 s une réponse qui n'arrivera plus.
+  void _failPending() {
+    if (_replies.isEmpty) return;
+    final pending = List.of(_replies.values);
+    _replies.clear();
+    for (final c in pending) {
+      if (!c.isCompleted) c.completeError(GameError('Connexion au salon perdue.'));
+    }
+  }
+
+  Future<void> _disconnectClient() async {
+    final c = _client;
+    _client = null;
+    _failPending();
+    await _msgSub?.cancel();
+    _msgSub = null;
+    await c?.close();
+  }
+
+  Future<void> leave() async {
+    _retryTimer?.cancel();
+    await _disconnectClient();
+    await _server?.stop();
+    _server = null;
+    await _metaCache?.flush();
+    members = [];
+    chat = [];
+    unread = 0;
+    remote = PlaybackState();
+    _loadedVersion = -1;
+    error = null;
+    _setStatus(RoomStatus.idle);
+  }
+
+  void _setStatus(RoomStatus s) {
+    status = s;
+    _notify();
+  }
+
+  // ---------------------------------------------------------- Messages
+
+  void _onMessage(Map<String, dynamic> msg) {
+    switch (msg['type']) {
+      case 'updateRequired':
+        _versionMismatch((msg['protocol'] as num?)?.toInt() ?? 1);
+        return;
+      case 'welcome':
+        final theirs = (msg['protocol'] as num?)?.toInt() ?? 1;
+        if (theirs != protocolVersion) {
+          // Hôte d'une version qui ne vérifie pas encore : on se retire nous-mêmes.
+          _versionMismatch(theirs);
+          unawaited(_disconnectClient().then((_) => _setStatus(RoomStatus.idle)));
+          return;
+        }
+        if (_server == null) versionGap = null;
+        chat = [
+          for (final m in (msg['chat'] as List? ?? const []))
+            if (m is Map) ChatMessage.fromJson(m),
+        ];
+        remote = PlaybackState.fromJson(msg['state']);
+        unawaited(_applyRemote());
+      case 'state':
+        remote = PlaybackState.fromJson(msg['state']);
+        unawaited(_applyRemote());
+      case 'members':
+        members = [
+          for (final m in (msg['members'] as List? ?? const []))
+            if (m is Map) Member.fromJson(m),
+        ];
+        // L'autre appareil a fini par se connecter : il est donc à jour.
+        if (_server != null && members.length > 1) versionGap = null;
+      case 'chat':
+        final m = msg['message'];
+        if (m is Map) {
+          chat = [...chat, ChatMessage.fromJson(m)];
+          if (!chatVisible) unread++;
+        }
+      case 'gameView':
+        final v = msg['view'];
+        if (v is Map<String, dynamic>) {
+          // AVANT d'afficher la vue : les votes hors ligne partent en premier,
+          // pour que le paquet demandé ensuite par l'écran Swipe en tienne compte.
+          if (!_swipeSynced) {
+            _swipeSynced = true;
+            unawaited(_syncSwipe());
+            unawaited(_syncWithHost());
+          }
+          gameView.value = v;
+          _syncMyList();
+        }
+        return;
+      case 'gameEvent':
+        final ev = msg['event'];
+        if (ev is Map<String, dynamic>) _gameEvents.add(ev);
+        return;
+      case 'gameIdentity':
+        identityChoices = [
+          for (final p in (msg['players'] as List? ?? const []))
+            if (p is Map) (id: '${p['id']}', name: '${p['name']}'),
+        ];
+      case 'gameReply':
+        final c = _replies.remove((msg['req'] as num?)?.toInt());
+        if (c != null && !c.isCompleted) {
+          msg['ok'] == true
+              ? c.complete(msg['result'])
+              : c.completeError(GameError((msg['error'] as String?) ?? 'Action refusée.'));
+        }
+        return;
+      case 'reaction':
+        _reactions.add(((msg['from'] as String?) ?? '', (msg['emoji'] as String?) ?? ''));
+    }
+    _notify();
+  }
+
+  void sendChat(String text) {
+    if (text.trim().isEmpty) return;
+    _client?.send({'type': 'chat', 'text': text.trim()});
+  }
+
+  void sendReaction(String emoji) {
+    _client?.send({'type': 'reaction', 'emoji': emoji});
+  }
+
+  void markChatRead() {
+    if (unread == 0) return;
+    unread = 0;
+    _notify();
+  }
+
+  /// Texte d'invitation à envoyer (une seule fois) : adresse et code du salon.
+  Future<String> invitation() async {
+    final addresses = await RoomController.localAddresses();
+    final best = addresses.isEmpty ? '?' : addresses.first.$1;
+    return 'Rejoins mon salon Choupiflix 🍿\nAdresse : $best:$port\nCode : ${roomCode ?? settings.roomCode}';
+  }
+}

@@ -52,6 +52,25 @@ class MediaInfo {
   final String? nextLabel;
   final bool isFinale;
 
+  /// Même vidéo, lue depuis une autre source.
+  MediaInfo withSource(String url, Map<String, String>? headers) => MediaInfo(
+    title: title,
+    url: url,
+    poster: poster,
+    metaType: metaType,
+    metaId: metaId,
+    videoId: videoId,
+    httpHeaders: headers,
+    name: name,
+    background: background,
+    episodeLabel: episodeLabel,
+    season: season,
+    episode: episode,
+    nextVideoId: nextVideoId,
+    nextLabel: nextLabel,
+    isFinale: isFinale,
+  );
+
   Map<String, dynamic> toJson() => {
     'title': title,
     'url': url,
