@@ -30,7 +30,7 @@ Toutes les 3 heures, Choupiflix regarde s'il existe une nouvelle version. Si oui
 
 - **Mettre à jour** : le fichier est téléchargé puis vérifié (taille et empreinte SHA-256).
   - **Android** : l'installeur du système s'ouvre, il suffit de confirmer. La première fois, Android demande d'autoriser « Installer des applis inconnues » pour Choupiflix.
-  - **Windows** : Choupiflix se ferme, remplace ses fichiers et redémarre tout seul (moins d'une minute). C'est la **nouvelle version qui s'installe elle-même** : décompressée dans `%TEMP%`, elle est lancée sans fenêtre, attend la fermeture de l'ancienne (et la ferme au bout de 30 s si elle reste bloquée, après avoir vérifié que c'est bien Choupiflix), garde une copie des seuls fichiers qu'elle remplace, copie, puis relance l'app en fenêtre visible. Si la copie échoue, l'ancienne version est remise en place. Pas de script PowerShell (ce type de script est souvent bloqué par les antivirus). Un fichier encore utilisé est mis de côté puis remplacé ; les restes, les dossiers décompressés et les téléchargements déjà installés sont nettoyés au démarrage suivant, sans jamais parcourir d'autres dossiers. Le journal est dans `%TEMP%\choupiflix-update.log` ; si l'installation échoue, la dernière tentative est recopiée dans le diagnostic au démarrage suivant (lignes « Mise à jour (installation) »).
+  - **Windows** : Choupiflix se ferme, remplace ses fichiers et redémarre tout seul (moins d'une minute). Si la copie échoue, l'ancienne version est remise en place. Le journal est dans `%TEMP%\choupiflix-update.log` (détails : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#mises-à-jour-windows)).
 - **Tester la mise à jour** : une version « test » ne change rien dans l'app ; elle sert seulement à vérifier que l'installation passe (Réglages → Mise à jour doit ensuite afficher le nouveau numéro).
 - **Plus tard** : cette version ne sera plus proposée en fenêtre, mais reste disponible dans **Réglages → Mise à jour**.
 
@@ -142,17 +142,7 @@ Sur PC (fenêtre assez large), la **fiche X-Ray de la carte du dessus est affich
 - **Swiper sans connexion** : l'appareil garde les 80 prochaines cartes. Sans salon (PC de l'hôte éteint, pas de réseau…), on continue à swiper ; les votes partent tout seuls à la connexion suivante, les matchs s'annoncent à ce moment-là et l'autre reçoit « … a swipé N titres hors ligne : à ton tour ! » (sans savoir lesquels ni comment).
 - **Stats → Swipe** : taux de match, matchs regardés, votes de chacun, et « Vos goûts à deux ».
 
-#### L'algo : comment les cartes sont choisies
-
-Tout est calculé sur le PC de l'hôte, à chaque nouveau paquet (toutes les 12 h, après 30 nouveaux votes, ou quand il ne reste presque plus de cartes).
-
-1. **Ce que chacun aime**, titre par titre, de −2 à +2 : note − 3 (5★ = +2), Oui +1, Non −1, Coup de cœur +2, moment préféré +0,5, abandon −0,5 (commencé ensemble, plus rien depuis 3 semaines).
-2. **Fiches TMDB** de ces titres : genres, réalisateurs (créateurs pour une série), 5 acteurs principaux, 10 mots-clés, recommandations. Gardées 30 jours dans `choupiflix-meta.json`, à côté des données du jeu (ce n'est qu'un cache, on peut le supprimer).
-3. **Profil de chacun** : un poids par genre, réalisateur, acteur, mot-clé = somme des signaux des titres où il apparaît ÷ (nombre de titres + 2). Un acteur croisé une fois compte moins qu'un réalisateur adoré cinq fois.
-4. **Score d'un titre pour vous deux** = le score du **moins enthousiaste** des deux (pas de film qui plaît à l'un et fait fuir l'autre), plus un bonus de qualité (note TMDB), un bonus s'il est recommandé par plusieurs titres que vous avez aimés, et un bonus s'il est dans « Ma liste » de l'un de vous.
-5. **Le paquet** : les 40 meilleurs, plus 10 cartes au hasard (1 sur 5) pour découvrir autre chose. Chaque carte dit pourquoi elle est là : « Parce que vous avez aimé X », « De Christopher Nolan », « Avec … », « Dans vos listes », « Pour changer un peu ».
-
-Sans clé TMDB, l'algo apprend seulement vos genres préférés à partir des cartes. Tous les réglages (poids, bonus, seuils) sont dans `lib/game/config.dart`.
+Les cartes sont choisies sur le PC de l'hôte selon vos goûts à tous les deux (notes, votes, listes, fiches TMDB) : le détail est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swipe--lalgo-des-cartes).
 
 ### X-Ray (à la pause et dans le Swipe)
 
@@ -191,29 +181,6 @@ Corrections automatiques du lecteur :
 - **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis passage automatique à la source suivante (même version si possible), au même endroit, pour vous deux. Aussi pour une vidéo bloquée en chargement 90 s ou coupée en route. Au plus 3 changements par vidéo. Un lien qui ne donne rien en 25 s est abandonné tout de suite (relais pour l'invité·e, autre source pour l'hôte).
 - **Reconnexion au salon** (Wi-Fi qui saute) : la vidéo n'est plus rechargée depuis le début, on se recale juste.
 
-## Développement
+## Pour développer
 
-```bash
-flutter pub get
-flutter test            # synchro, salon, relais, liens sans clé, jeu, sauvegardes, écrans
-flutter run -d windows  # ou : flutter run (téléphone Android branché)
-```
-
-Publication : GitHub Actions construit et teste l'APK et le zip à chaque push, sur toutes les branches, avec le numéro de build `github.run_number`. **Seule `main` est publiée** (une branche d'essai n'est jamais proposée comme mise à jour), une publication à la fois, et seulement si le commit est toujours le dernier de `main` et plus récent que la version en ligne. Elle publie `version.json` (build, empreintes, derniers commits) dans la release `latest`, en dernier. L'APK est signé avec la clé dont le contenu (base64) et le mot de passe sont dans les Secrets du dépôt `ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD` (alias `choupiflix`). **Garde une copie du keystore** : sans lui, il faudrait de nouveau tout désinstaller. Le protocole du salon a un numéro (`lib/sync/protocol.dart`), à augmenter seulement quand un message change de forme.
-
-Architecture :
-
-| Fichier | Rôle |
-|---|---|
-| `lib/sync/sync_server.dart` | Serveur du salon (WebSocket `/ws` et relais `/stream`), intégré à l'app |
-| `lib/sync/sync_client.dart` | Connexion au salon et estimation du décalage d'horloge |
-| `lib/room_controller.dart` | Lecteur, application de l'état partagé, correction de dérive |
-| `lib/services/addons.dart` | Protocole des addons Stremio (catalogue, métadonnées, sources, sous-titres) |
-| `lib/services/update.dart` | Mises à jour : `version.json`, téléchargement vérifié, installation Android et Windows |
-| `lib/services/library.dart` | Progression (« Reprendre ») et « Ma liste », stockées sur l'appareil |
-| `lib/services/source_picker.dart` | Choix automatique de la meilleure source |
-| `lib/game/` | Jeu : règles (`engine.dart`), swipe (`swipe.dart`), algo de goût (`taste.dart`), données (`model.dart`), actions (`api.dart`), valeurs (`config.dart`) |
-| `lib/services/swipe_sources.dart` | Cartes du swipe : titres populaires (addons), fiches et recommandations TMDB (cache `meta_cache.dart`) |
-| `lib/ui/` | Écrans : Accueil, Films/Séries, Swipe, Recherche, fiche, Regarder ensemble, Réglages, Lecteur |
-
-Protocole (JSON sur WebSocket) : `hello` → `welcome{state, chat}`, puis `load` / `play` / `pause` / `seek` → `state` diffusé à tous. Il y a aussi `chat`, `reaction`, `status{buffering}` et `ping`/`pong` pour l'horloge. La position partagée vaut `position + (maintenant_serveur − updatedAt)` pendant la lecture.
+Installation des outils, publication, rangement du code et fonctionnement technique : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Règles de travail : [CLAUDE.md](CLAUDE.md).
