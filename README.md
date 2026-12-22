@@ -4,17 +4,21 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 
 - **Catalogue** : celui de Stremio (Cinemeta), avec la recherche, les films et les séries par saison et épisode.
 - **Sources** : tes addons Stremio, comme l'addon TorBox ou Torrentio configuré avec TorBox. La lecture se fait en lien direct HTTPS, sans téléchargement de torrent sur l'appareil.
-- **Lecteur** : basé sur libmpv. Il lit le MKV, le HEVC et le 4K, permet de choisir la piste audio et les sous-titres (intégrés ou en ligne via OpenSubtitles) et propose le plein écran.
-- **Salon** : ton PC fait office de serveur. Ta copine entre l'adresse et le code du salon. Lecture, pause et avance rapide sont synchronisées. Les petits écarts sont rattrapés en douceur (vitesse ±5 %), les gros par un saut direct.
+- **Lecteur** : basé sur libmpv. Il lit le MKV, le HEVC et le 4K, permet de choisir la piste audio et les sous-titres (intégrés ou en ligne via OpenSubtitles), de décaler les sous-titres et le son, et propose le plein écran et l'**image dans l'image** (petite fenêtre, sur PC et Android).
+- **Salon** : ton PC fait office de serveur ; ta copine le rejoint avec une invitation à coller une seule fois. Le film démarre quand vous l'avez ouvert tous les deux ; lecture, pause et avance rapide sont synchronisées. Les petits écarts sont rattrapés en douceur (vitesse ±5 %), les gros par un saut direct.
+- **Séries** : épisode suivant préparé à l'avance, compte à rebours de 10 s à la fin (pour vous deux).
 - **Chat et réactions** (❤️ 😂 😮…) qui flottent sur la vidéo.
 - **Reprendre** là où vous vous êtes arrêtés, **Ma liste**, et un accueil façon plateforme de streaming, aux couleurs du logo (bleu nuit, terracotta, crème).
 - **Lecture en un clic** : la meilleure source est choisie automatiquement.
 - **Aucune manipulation à chaque séance** : code fixe, salon ouvert et rejoint automatiquement.
+- **Jeu à deux** (onglet « Nous ») : notes à l'aveugle, points, paris, boutique, pacte, stats et souvenirs ; **Swipe** pour choisir quoi regarder.
 - **Un seul compte TorBox suffit** : le PC de l'hôte suit le lien de lecture et ne partage que le lien final du fichier, **sans ta clé TorBox**. Si ce n'est pas possible, ou si TorBox refuse la lecture depuis une autre IP, l'invité·e passe par le **relais du PC de l'hôte**.
+
+**Sommaire** : [Installer](#installer) · [Mises à jour](#mises-à-jour) · [1. Addon TorBox](#1-ajouter-ton-addon-torbox-sur-le-pc-de-lhôte) · [2. Tailscale](#2-se-connecter-à-distance--tailscale) · [3. Première fois](#3-première-fois-une-seule-fois) · [4. Une séance](#4-une-séance) · [5. Le jeu](#5-le-jeu-onglet--nous-) · [6. Swipe](#6-swipe--choisir-quoi-regarder-onglet--swipe-) · [7. X-Ray](#7-x-ray-à-la-pause-et-dans-le-swipe) · [Réglages utiles](#réglages-utiles) · [Si quelque chose ne va pas](#si-quelque-chose-ne-va-pas) · [Pour développer](#pour-développer)
 
 ## Installer
 
-À chaque push, GitHub Actions construit les deux versions. Elles sont dans l'onglet **Releases** → **« Choupiflix — dernière version »** :
+Les deux versions sont dans l'onglet **Releases** → **« Choupiflix — dernière version »** (publiées automatiquement à chaque nouvelle version de la branche `main`) :
 
 | Appareil | Fichier | Installation |
 |---|---|---|
@@ -31,7 +35,6 @@ Toutes les 3 heures, Choupiflix regarde s'il existe une nouvelle version. Si oui
 - **Mettre à jour** : le fichier est téléchargé puis vérifié (taille et empreinte SHA-256).
   - **Android** : l'installeur du système s'ouvre, il suffit de confirmer. La première fois, Android demande d'autoriser « Installer des applis inconnues » pour Choupiflix.
   - **Windows** : Choupiflix se ferme, remplace ses fichiers et redémarre tout seul (moins d'une minute). Si la copie échoue, l'ancienne version est remise en place. Le journal est dans `%TEMP%\choupiflix-update.log` (détails : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#mises-à-jour-windows)).
-- **Tester la mise à jour** : une version « test » ne change rien dans l'app ; elle sert seulement à vérifier que l'installation passe (Réglages → Mise à jour doit ensuite afficher le nouveau numéro).
 - **Plus tard** : cette version ne sera plus proposée en fenêtre, mais reste disponible dans **Réglages → Mise à jour**.
 
 Sur Windows, Choupiflix ne s'ouvre qu'**une seule fois** : relancer l'app ramène la fenêtre déjà ouverte au premier plan.
@@ -65,9 +68,17 @@ L'appareil de l'invité·e stocke et calcule le moins possible :
 - **« Reprendre » et « Ma liste »** : une copie est sauvegardée sur le PC de l'hôte (`choupiflix-sauvegarde-….json`) à chaque changement. Si son appareil est réinitialisé ou l'app réinstallée, tout revient à la connexion suivante. Elle garde une petite copie locale pour regarder hors connexion.
 - **Journal de diagnostic** : envoyé tout seul au PC de l'hôte quand le salon est ouvert. Réglages → Diagnostic → **Copier le journal de …** sur le PC de l'hôte, sans rien lui demander.
 - Jeu, votes du swipe, fiches TMDB, X-Ray : déjà calculés et gardés sur le PC de l'hôte.
-- **Historique du jeu** (`choupiflix-jeu.json`) : une copie datée par jour dans `choupiflix-jeu-sauvegardes/` (les 7 derniers jours). Si le fichier est abîmé, il est mis de côté sous un nom daté (jamais écrasé), la dernière copie lisible est rechargée et un message le dit. Réglages → **Sauvegardes du jeu** : exporter (dans Téléchargements) ou revenir à une sauvegarde (l'historique actuel est gardé à côté). Le mode test a son propre fichier et ne fait aucune copie : il ne touche jamais à ces sauvegardes.
 
-## 2. Se connecter à distance : Tailscale (recommandé)
+### Sauvegardes du jeu
+
+Tout votre historique (points, notes, paris, frise…) est dans `choupiflix-jeu.json`, sur le PC de l'hôte.
+
+- **Une copie datée par jour** dans le dossier `choupiflix-jeu-sauvegardes/`, à côté (les 7 derniers jours sont gardés).
+- **Fichier abîmé** : il est mis de côté sous un nom daté (jamais écrasé), la dernière copie lisible est rechargée et un message te le dit.
+- Réglages → **Sauvegardes du jeu** : **Exporter l'historique** (dans Téléchargements) ou **Revenir à une sauvegarde** (l'historique actuel est d'abord gardé à côté).
+- Le **mode test** a son propre fichier et ne fait aucune copie : il ne touche jamais à ces sauvegardes.
+
+## 2. Se connecter à distance : Tailscale
 
 Tailscale crée un réseau privé chiffré entre vos deux appareils, sans rien configurer sur la box. C'est gratuit.
 
@@ -105,15 +116,23 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
 4. En pause, « **Mis en pause par …** » s'affiche au-dessus du bouton pause.
 5. **Fin d'épisode** : « Épisode suivant dans 10 s » avec **Maintenant** et **Annuler** (pour vous deux). Le compte s'arrête en pause et tant que l'un de vous a l'écran « Noter » ouvert. La source du suivant est cherchée à l'avance, dans la même version.
 6. **Pistes et réglages** (icône sous-titres) : décalage des sous-titres et du son (par 0,1 s ou 0,5 s, touche le chiffre pour revenir à 0), taille des sous-titres. Le volume et la taille sont gardés d'une fois à l'autre.
-7. **Image dans l'image** (bouton dans le lecteur) : sur PC, comme dans Firefox, la vidéo seule dans une petite fenêtre sans barre, au premier plan, en bas à droite ; on la fait glisser pour la déplacer, on tire un bord pour l'agrandir (le format est gardé) ; au survol : reculer de 10 s, lecture/pause, avancer de 10 s, progression et « Agrandir » (ou double-clic). Sur Android : en quittant l'app pendant la lecture, ou avec le bouton ; la petite fenêtre a aussi reculer/avancer de 10 s. Sur Android, les commandes de lecture apparaissent aussi sur l'écran verrouillé et dans les notifications (Android 13+ demande l'autorisation une fois).
+
+### Image dans l'image (petite fenêtre)
+
+- **Sur PC**, avec le bouton du lecteur, comme dans Firefox : la vidéo seule, dans une petite fenêtre sans barre, au premier plan, en bas à droite.
+  - On la **fait glisser** pour la déplacer et on **tire un bord ou un coin** pour l'agrandir (le format de la vidéo est gardé).
+  - Au survol : **reculer de 10 s**, lecture/pause, **avancer de 10 s**, la progression et **Agrandir** (ou double-clic) pour revenir.
+  - Les raccourcis clavier marchent aussi dans la petite fenêtre.
+- **Sur Android** : en quittant l'app pendant la lecture (bouton Accueil), ou avec le bouton du lecteur. La petite fenêtre a **reculer de 10 s**, lecture/pause et **avancer de 10 s**.
+- **Écran verrouillé (Android)** : les commandes de lecture apparaissent aussi sur l'écran verrouillé et dans les notifications. Android 13 et plus demande l'autorisation une fois.
 
 **Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série. Sur la fiche, **Recommencer** repart du début.
 
-Raccourcis sur PC : `Espace` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
+Raccourcis sur PC : `Espace` ou `K` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
 
 Partout dans l'app : `Tab` / `Maj+Tab` passe d'un élément à l'autre (un anneau blanc montre où l'on est), `Entrée` ou `Espace` ouvre. `Ctrl+Z` annule la dernière action réversible (ajout ou retrait de « Ma liste », retrait de « Reprendre », suppression d'un addon), comme le bouton **Annuler** du message qui s'affiche en bas. Les actions qu'on ne peut pas annuler demandent d'abord une confirmation.
 
-### Frise, notes, paris, boutique, pacte et souvenirs (onglet « Nous »)
+## 5. Le jeu (onglet « Nous »)
 
 Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui utilise cet appareil ? » et reprend le profil choisi. Si un 3ᵉ profil existe déjà, un bandeau dans « Nous » permet de le rattacher au bon joueur (**Corriger**).
 
@@ -128,7 +147,7 @@ Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui
 
 Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
 
-### Swipe : choisir quoi regarder (onglet « Swipe »)
+## 6. Swipe : choisir quoi regarder (onglet « Swipe »)
 
 Chacun de son côté, on fait défiler des cartes de films et de séries : **← Non**, **→ Oui**, **↑ Coup de cœur**, **↓ Déjà vu** (au clavier, en glissant la carte ou avec les boutons ; Ctrl+Z annule). Un clic sur la carte ouvre le X-Ray (résumé, distribution).
 
@@ -144,15 +163,15 @@ Sur PC (fenêtre assez large), la **fiche X-Ray de la carte du dessus est affich
 
 Les cartes sont choisies sur le PC de l'hôte selon vos goûts à tous les deux (notes, votes, listes, fiches TMDB) : le détail est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swipe--lalgo-des-cartes).
 
-### X-Ray (à la pause et dans le Swipe)
+## 7. X-Ray (à la pause et dans le Swipe)
 
 Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
 
 Sur la fiche d'un film ou d'une série, la ligne d'infos donne la **durée** (par épisode et nombre de saisons pour une série) ; le fond prend la **couleur dominante de l'affiche**. Sur PC, les épisodes d'une série sont **à droite** des infos, avec les saisons en pastilles.
 
-En salon, quand quelqu'un met pause, **son prénom s'affiche en grand** au-dessus du bouton lecture.
-
 Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.org → Paramètres → API, puis Choupiflix → Réglages → X-Ray → coller la clé → **Vérifier**. L'invité·e profite du X-Ray sans rien configurer (les infos passent par le PC de l'hôte, la clé ne quitte pas son PC). Désactivable dans Réglages → X-Ray.
+
+## Réglages utiles
 
 ### Animation de lancement
 
@@ -164,22 +183,32 @@ Réglages → **Mode test** → *Activer le mode test*. L'appareil ouvre un salo
 
 - Un **partenaire test** est toujours considéré comme présent : tout compte comme « vu ensemble ».
 - Le bandeau jaune en haut de l'écran rappelle qui tu joues : **Jouer le partenaire** pour accepter un pacte, noter à sa place ou répondre à ses paris, puis **Redevenir moi**.
-- **Effacer les données de test** (dans Réglages) repart de zéro. **Quitter** retrouve le vrai salon et toutes vos données.
+- **Effacer les données de test** (dans Réglages) repart de zéro, sans jamais toucher à vos vraies sauvegardes. **Quitter** retrouve le vrai salon et toutes vos données.
 - Pour le X-Ray en mode test sur une tablette, colle aussi une clé TMDB dans Réglages → X-Ray (dans le vrai salon, celle de l'hôte suffit).
 
-### Si la vidéo ne se lance pas chez l'invité
+## Si quelque chose ne va pas
+
+### La vidéo ne se lance pas chez l'invité·e
 
 Avec un seul compte TorBox, il arrive que TorBox refuse une 2ᵉ lecture depuis une autre IP. L'app bascule alors **automatiquement** sur le relais : le PC de l'hôte télécharge le film et le renvoie à l'invité.
 
 Tu peux aussi forcer le relais : lecteur → icône sous-titres → **Lire via le PC de l'hôte**, ou dans Réglages. Le relais demande environ **8 à 15 Mb/s en upload** chez l'hôte pour du 1080p, et davantage pour la 4K.
 
-Corrections automatiques du lecteur :
+### Ce que le lecteur corrige tout seul
 
 - **Son illisible** (TrueHD de certains Blu-ray) : passage tout seul à une autre piste audio, dans la même langue si possible.
 - **Sous-titres en image** (PGS de Blu-ray, non gérés par le lecteur) : passage à d'autres sous-titres dans la même langue, sinon désactivés. Ils sont signalés « en image » dans la liste des pistes.
 - **Casque ou enceinte changé** (Windows) : le son est rechargé au lieu de couper.
 - **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis passage automatique à la source suivante (même version si possible), au même endroit, pour vous deux. Aussi pour une vidéo bloquée en chargement 90 s ou coupée en route. Au plus 3 changements par vidéo. Un lien qui ne donne rien en 25 s est abandonné tout de suite (relais pour l'invité·e, autre source pour l'hôte).
-- **Reconnexion au salon** (Wi-Fi qui saute) : la vidéo n'est plus rechargée depuis le début, on se recale juste.
+- **Reconnexion au salon** (Wi-Fi qui saute) : la vidéo n'est plus rechargée depuis le début, on se recale juste ; le salon attend celle qui recharge.
+
+### Sous-titres décalés
+
+Fréquent avec les sous-titres en ligne : lecteur → icône sous-titres → **Décalage des sous-titres** (« + » s'ils arrivent trop tôt, « − » trop tard). Le son se règle de la même façon.
+
+### Envoyer le journal
+
+Réglages → **Diagnostic** → **Copier le journal**, puis colle-le dans un message. Les clés y sont masquées, il peut être envoyé sans risque. Sur le PC de l'hôte, **Copier le journal de …** récupère aussi celui de l'invité·e, sans rien lui demander.
 
 ## Pour développer
 
