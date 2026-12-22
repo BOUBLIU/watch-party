@@ -1,4 +1,4 @@
-import '../sync/secret_links.dart';
+import 'secret_links.dart';
 
 import 'dart:convert';
 import 'dart:io';

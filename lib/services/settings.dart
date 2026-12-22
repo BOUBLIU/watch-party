@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../sync/sync_server.dart';
+import 'room_code.dart';
 import 'source_picker.dart';
 
 /// Décodage vidéo.
@@ -106,13 +106,13 @@ class Settings {
   String get roomCode {
     var code = _prefs.getString('roomCode');
     if (code == null || code.length != 6) {
-      code = SyncServer.generateCode();
+      code = generateCode();
       _prefs.setString('roomCode', code);
     }
     return code;
   }
 
-  void regenerateRoomCode() => _prefs.setString('roomCode', SyncServer.generateCode());
+  void regenerateRoomCode() => _prefs.setString('roomCode', generateCode());
 
   /// Hôte : ouvrir le salon automatiquement au lancement de l'app.
   bool get autoHost => _prefs.getBool('autoHost') ?? true;

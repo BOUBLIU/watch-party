@@ -27,7 +27,7 @@ import 'services/tmdb.dart';
 import 'services/update.dart';
 import 'sync/playback_sync.dart';
 import 'sync/protocol.dart';
-import 'sync/secret_links.dart';
+import 'services/secret_links.dart';
 import 'sync/sync_client.dart';
 import 'sync/host_services.dart';
 import 'sync/sync_server.dart';

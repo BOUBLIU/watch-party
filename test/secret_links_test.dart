@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/models.dart';
-import 'package:watch_party/sync/secret_links.dart';
+import 'package:watch_party/services/secret_links.dart';
 
 const key = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
 const hash = 'aabbccddeeff00112233445566778899aabbccdd';

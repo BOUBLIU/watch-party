@@ -3,7 +3,7 @@ import 'dart:io';
 
 import '../game/engine.dart' show GameError;
 import '../services/addons.dart';
-import 'secret_links.dart';
+import '../services/secret_links.dart';
 
 /// Ce que le PC de l'hôte fait pour l'autre appareil, pour qu'il ait le moins
 /// possible à faire et à stocker :
