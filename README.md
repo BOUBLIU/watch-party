@@ -14,7 +14,7 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 - **Jeu à deux** (onglet « Nous ») : notes à l'aveugle, points, paris, boutique, pacte, stats et souvenirs ; **Swipe** pour choisir quoi regarder.
 - **Un seul compte TorBox suffit** : le PC de l'hôte suit le lien de lecture et ne partage que le lien final du fichier, **sans ta clé TorBox**. Si ce n'est pas possible, ou si TorBox refuse la lecture depuis une autre IP, l'invité·e passe par le **relais du PC de l'hôte**.
 
-**Sommaire** : [Installer](#installer) · [Mises à jour](#mises-à-jour) · [1. Addon TorBox](#1-ajouter-ton-addon-torbox-sur-le-pc-de-lhôte) · [2. Tailscale](#2-se-connecter-à-distance--tailscale) · [3. Première fois](#3-première-fois-une-seule-fois) · [4. Une séance](#4-une-séance) · [5. Le jeu](#5-le-jeu-onglet--nous-) · [6. Swipe](#6-swipe--choisir-quoi-regarder-onglet--swipe-) · [7. X-Ray](#7-x-ray-à-la-pause-et-dans-le-swipe) · [Réglages utiles](#réglages-utiles) · [Si quelque chose ne va pas](#si-quelque-chose-ne-va-pas) · [Pour développer](#pour-développer)
+**Sommaire** : [Installer](#installer) · [Mises à jour](#mises-à-jour) · [1. Addon TorBox](#1-ajouter-ton-addon-torbox-sur-le-pc-de-lhôte) · [2. Tailscale](#2-se-connecter-à-distance--tailscale) · [3. Première fois](#3-première-fois-une-seule-fois) · [4. Trouver quoi regarder](#4-trouver-quoi-regarder) · [5. Regarder ensemble](#5-regarder-ensemble) · [6. Le lecteur](#6-le-lecteur) · [7. Le jeu](#7-le-jeu-onglet--nous-) · [8. Swipe](#8-swipe--choisir-quoi-regarder-onglet--swipe-) · [9. X-Ray](#9-x-ray-à-la-pause-et-dans-le-swipe) · [10. Réglages](#10-réglages) · [Si quelque chose ne va pas](#si-quelque-chose-ne-va-pas) · [Pour développer](#pour-développer)
 
 ## Installer
 
@@ -104,18 +104,87 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
 - le PC **ouvre le salon tout seul** au lancement de l'app ;
 - l'invité·e **se connecte toute seule** dès que le PC est en ligne, et **se reconnecte** en cas de coupure.
 
-## 4. Une séance
+## 4. Trouver quoi regarder
 
-1. Choisis un film ou une série sur l'accueil, puis appuie sur **Lecture**.
-   La meilleure source est choisie automatiquement : déjà prête chez TorBox, en français, en 1080p.
-   Tu peux régler la qualité dans les Réglages, ou choisir une source à la main avec **Sources** sur la fiche.
-   - **Série** : chaque épisode de la fiche a son bouton **Sources**. Dans la fenêtre des sources, sur PC, les saisons et tous les épisodes sont à gauche et les sources de l'épisode choisi à droite ; sur téléphone, saisons et épisodes sont en pastilles. La version choisie (même équipe de publication) passe en priorité pour les épisodes suivants (« Même version »).
-   - Chaque source affiche sa qualité, sa langue, si elle est instantanée, sa taille et le nom exact du fichier.
-2. Le film s'ouvre **chez vous deux** et **démarre tout seul dès que vous l'avez ouvert tous les deux** (pas de clic en plus). Si l'un appuie sur Lecture pendant que l'autre charge encore, le salon l'attend. Au bout de 45 s (20 s en cours de film), il part sans celui qui charge encore, mais jamais si personne n'est prêt. Chacun peut ensuite mettre en pause, reprendre ou avancer : l'autre suit.
-3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
-4. En pause, « **Mis en pause par …** » s'affiche au-dessus du bouton pause.
-5. **Fin d'épisode** : « Épisode suivant dans 10 s » avec **Maintenant** et **Annuler** (pour vous deux). Le compte s'arrête en pause et tant que l'un de vous a l'écran « Noter » ouvert. La source du suivant est cherchée à l'avance, dans la même version.
-6. **Pistes et réglages** (icône sous-titres) : décalage des sous-titres et du son (par 0,1 s ou 0,5 s, touche le chiffre pour revenir à 0), taille des sous-titres. Le volume et la taille sont gardés d'une fois à l'autre.
+### Accueil
+
+En haut de l'écran : **Accueil**, **Films**, **Séries**, **Ma liste**, **Swipe** et **Nous**, la loupe (**Recherche**), ton solde de points (🪙), la pastille du salon (*Salon ouvert*, *Avec …*, *Connexion…*) et les **Réglages**.
+
+L'accueil met en avant un titre (avec **Lecture** et **Plus d'infos**), puis des rangées :
+
+- **Reprendre** : ce que vous avez commencé, avec le temps restant (« Reste 42 min ») ; pour une série terminée d'épisode, c'est l'**épisode suivant** qui est proposé. Le menu d'une carte permet de la **retirer de « Reprendre »** (annulable avec Ctrl+Z).
+- **Vos matchs 💞** : les titres que vous avez aimés tous les deux dans le Swipe.
+- **Ma liste**, **Films tendances**, **Séries tendances**, **Les mieux notés**, puis des rangées par genre (Comédies, Frissons, Science-fiction, Séries policières…).
+
+### Films, Séries et Ma liste
+
+- **Films** et **Séries** : les titres populaires, avec des **filtres par genre** (Action, Comédie, Drame, Horreur, Policier, Romance, Science-fiction, Thriller, Animation, Documentaire, Famille…).
+- **Ma liste** : tout ce que vous avez mis de côté.
+- **Recherche** (la loupe) : tape au moins 2 lettres ; films et séries ensemble.
+
+### La fiche d'un film ou d'une série
+
+- Le fond prend la **couleur dominante de l'affiche** ; la ligne d'infos donne l'année, les genres et la **durée** (par épisode et nombre de saisons pour une série).
+- **Lecture** (ou **Reprendre S1:É3** là où vous en étiez), **Recommencer** pour repartir du début, **Ajouter à Ma liste** / **Retirer de Ma liste**.
+- **Sources** : pour choisir la version à la main (voir plus bas).
+- **Pacte** (séries) : voir « Le jeu ».
+- **Séries** : les épisodes sont rangés par **saison** (pastilles), avec les épisodes déjà vus marqués et les **bonus** à part. Un clic sur un épisode le lance ; son bouton **Sources** permet de choisir sa version. Sur PC, les épisodes sont **à droite** des infos.
+- En salon, la fiche rappelle que la vidéo **se lancera aussi chez l'autre**.
+
+### Le choix de la source
+
+Un appui sur **Lecture** choisit tout seul la meilleure source, dans cet ordre : **déjà prête chez TorBox** (démarre tout de suite), pas de version « caméra », **en français** (VF, TRUEFRENCH, MULTI) si tu l'as demandé, puis la **qualité** choisie dans les Réglages (1080p, 4K ou 720p).
+
+La fenêtre **Sources** montre tout ce que ton addon propose :
+
+- pour chaque source : la qualité, la langue, **Instantanée** ou **À télécharger**, la taille et le nom exact du fichier ; **Recommandée** marque celle que l'app aurait choisie, **Peut être illisible** prévient d'un format à risque ;
+- pour une série : sur PC, les saisons et les épisodes à gauche et les sources de l'épisode choisi à droite ; sur téléphone, saisons et épisodes en pastilles ;
+- **Même version** : la version choisie (même équipe de publication) passe en priorité pour les épisodes suivants de la série.
+
+## 5. Regarder ensemble
+
+### Le salon
+
+La pastille en haut à droite ouvre **Regarder ensemble** :
+
+- **Sur le PC de l'hôte** : **Ouvrir le salon** / **Fermer le salon**, l'**adresse Tailscale** du PC (avec un bouton **Installer Tailscale** s'il manque), le **code du salon** (il ne change jamais) et **Copier l'invitation**.
+- **Sur l'appareil de l'invité·e** : **Coller l'invitation** (une seule fois), puis **Rejoindre** ; ensuite la connexion est automatique, et **Réessayer** relance tout de suite si le PC vient de s'allumer. On peut aussi saisir l'adresse à la main.
+- **Dans le salon** : qui est là, ce qui a été lancé et par qui. **Quitter le salon** pour regarder seul·e.
+
+### Une séance
+
+1. Choisis un film ou un épisode, puis **Lecture** : la vidéo s'ouvre **chez vous deux**.
+2. Elle **démarre toute seule dès que vous l'avez ouverte tous les deux** (pas de clic en plus). Si l'un appuie sur Lecture pendant que l'autre charge encore, le salon l'attend. Au bout de 45 s (20 s en cours de film), il part sans celui qui charge encore, mais **jamais si personne n'est prêt**.
+3. Chacun peut mettre en pause, reprendre ou avancer : l'autre suit. Les petits écarts sont rattrapés en douceur (vitesse ±5 %), les gros par un saut.
+4. Si quelqu'un charge en pleine lecture (connexion lente), **tout le monde s'arrête au même endroit** et repart ensemble.
+5. Le badge en haut du lecteur indique l'état : **Synchro** (vert, avec le nombre de personnes), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
+6. En pause, « **Mis en pause par …** » s'affiche en grand au-dessus du bouton lecture (« Toi » si c'est toi).
+7. **Fin d'épisode** : « Épisode suivant dans 10 s » avec **Maintenant** et **Annuler**, pour vous deux. Le compte s'arrête en pause et tant que l'un de vous a l'écran « Noter » ouvert. La source du suivant est cherchée à l'avance, dans la même version, pour un lancement quasi immédiat. Un bouton **Épisode suivant** apparaît aussi vers la fin.
+8. **Quitter le lecteur** pendant la lecture met le salon en pause : vous restez au même endroit.
+
+**Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série.
+
+### Discussion et réactions
+
+- **Discussion** (bulle en haut du lecteur, avec le nombre de messages non lus) : à droite de la vidéo sur PC, par-dessus sur téléphone. Les arrivées, départs et lancements s'y affichent aussi.
+- **Réactions** ❤️ 😂 😮 😢 🔥 👏 : elles **flottent sur la vidéo** chez vous deux.
+
+## 6. Le lecteur
+
+- **Barre de progression** : le temps sous la souris au survol (et sous le doigt quand on glisse), et la partie déjà chargée.
+- **Reculer / avancer de 10 s**, **lecture/pause**, **volume** (gardé d'une fois à l'autre, avec coupure du son).
+- **Plein écran** : bouton, `F` ou double-clic sur PC ; automatique sur téléphone.
+- **♡ Moment préféré** (en salon) : marque l'instant ; si vous le marquez tous les deux à moins de 30 s d'écart, c'est un **moment partagé**. Ils apparaissent dans la frise et les souvenirs.
+- **Noter** : voir « Le jeu ».
+- **X-Ray** à la pause : voir plus bas.
+
+### Pistes et réglages (icône sous-titres)
+
+- **Audio** : choix de la piste (langue, format).
+- **Sous-titres** : ceux du fichier, **Désactivés**, ou **Sous-titres en ligne (OpenSubtitles…)** proposés par tes addons. Les sous-titres en image (PGS de Blu-ray) sont signalés « en image ».
+- **Décalage des sous-titres** et **décalage du son** : par 0,1 s ou 0,5 s ; un appui sur la valeur remet à 0. Remis à zéro à chaque nouvelle vidéo.
+- **Taille des sous-titres** (gardée d'une fois à l'autre).
+- **Lire via le PC de l'hôte** (invité·e) : passe par le relais si le lien direct ne marche pas chez toi.
 
 ### Image dans l'image (petite fenêtre)
 
@@ -124,15 +193,14 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
   - Au survol : **reculer de 10 s**, lecture/pause, **avancer de 10 s**, la progression et **Agrandir** (ou double-clic) pour revenir.
   - Les raccourcis clavier marchent aussi dans la petite fenêtre.
 - **Sur Android** : en quittant l'app pendant la lecture (bouton Accueil), ou avec le bouton du lecteur. La petite fenêtre a **reculer de 10 s**, lecture/pause et **avancer de 10 s**.
-- **Écran verrouillé (Android)** : les commandes de lecture apparaissent aussi sur l'écran verrouillé et dans les notifications. Android 13 et plus demande l'autorisation une fois.
+- **Écran verrouillé (Android)** : les commandes de lecture (reculer, lecture/pause, avancer, épisode suivant) apparaissent sur l'écran verrouillé et dans les notifications. Android 13 et plus demande l'autorisation une fois.
 
-**Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série. Sur la fiche, **Recommencer** repart du début.
+### Raccourcis clavier
 
-Raccourcis sur PC : `Espace` ou `K` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
+- Lecteur (PC) : `Espace` ou `K` lecture/pause · `←` / `→` −10 s / +10 s · `F` ou double-clic plein écran · `Échap` sortie du plein écran.
+- Partout dans l'app : `Tab` / `Maj+Tab` passe d'un élément à l'autre (un anneau blanc montre où l'on est), `Entrée` ou `Espace` ouvre. `Ctrl+Z` annule la dernière action réversible (ajout ou retrait de « Ma liste », retrait de « Reprendre », suppression d'un addon, dernier vote du Swipe), comme le bouton **Annuler** du message qui s'affiche en bas. Les actions qu'on ne peut pas annuler demandent d'abord une confirmation.
 
-Partout dans l'app : `Tab` / `Maj+Tab` passe d'un élément à l'autre (un anneau blanc montre où l'on est), `Entrée` ou `Espace` ouvre. `Ctrl+Z` annule la dernière action réversible (ajout ou retrait de « Ma liste », retrait de « Reprendre », suppression d'un addon), comme le bouton **Annuler** du message qui s'affiche en bas. Les actions qu'on ne peut pas annuler demandent d'abord une confirmation.
-
-## 5. Le jeu (onglet « Nous »)
+## 7. Le jeu (onglet « Nous »)
 
 Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui utilise cet appareil ? » et reprend le profil choisi. Si un 3ᵉ profil existe déjà, un bandeau dans « Nous » permet de le rattacher au bon joueur (**Corriger**).
 
@@ -140,14 +208,23 @@ Le jeu se joue **à deux**. Un appareil en plus (une tablette…) demande « Qui
 - **Note à l'aveugle** : en pause vers la fin d'un épisode ou d'un film vu ensemble (90 %), un bouton **Noter** apparaît à droite au-dessus de la barre de lecture. Chacun note sur 5 (+ commentaire). La note de l'autre reste cachée jusqu'à ce que vous ayez voté tous les deux ; badge « Gros désaccord » à 3 points d'écart.
 - **Points** : 100 au départ, +10 chacun par épisode vu ensemble jusqu'au bout, +5 pour avoir noté. Un appui sur ton solde (🪙 en haut de l'écran) montre les deux soldes et tout l'historique.
 - **Paris** : à la fin d'un épisode, chacun **écrit ses paris** sur l'épisode suivant (3 max) et choisit à quel point c'est probable (de « Peu probable » ×6,7 à « Très probable » ×1,2). Mise 5-50 ; les choix restent secrets jusqu'au lancement de l'épisode suivant. L'auteur peut retirer son pari tant qu'il est ouvert. À la fin de l'épisode visé : « Réalisé » ou « Pas réalisé » ; en cas de désaccord, on en discute, on peut changer sa réponse, ou annuler le pari (mises rendues). Aucune IA, aucun coût.
-- **Boutique** : chacun vend des faveurs à l'autre (massage, choisir la prochaine série…). Un achat crée un bon à honorer ; les points vont au vendeur une fois le bon honoré et confirmé. Joker solo : 100 points.
-- **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : strict (impossible de regarder seul sans joker) ou souple (possible, mais l'autre est prévenu et ça coûte 30 points). L'autre reçoit une pop-up avec l'affiche de la série pour accepter ou refuser.
-- **Stats** : 28 chiffres rangés en 6 sections (Visionnage, Notes, Paris, Boutique, Pacte, Swipe), « depuis le début » ou « cette année » (ouvert sur l'année en décembre). Une séance regroupe les lectures à moins de 30 min d'écart ; une soirée, les séances à moins de 2 h. Les seuils sont dans `lib/game/config.dart`.
-- **Souvenirs** : cartes des séries terminées, moments préférés (bouton ♡ pendant la lecture) et fil de votre histoire.
+- **Boutique** : chacun vend des faveurs à l'autre (massage, choisir la prochaine série…), de 10 à 500 points, avec un stock limité ou illimité ; **Mes offres** pour les créer, modifier ou supprimer. Un achat crée un **bon** : l'acheteur peut le réclamer (**Je réclame mon bon**, une relance par jour au plus), il passe « En retard » après 7 jours, et les points vont au vendeur une fois le bon **honoré et confirmé** (il rejoint alors vos souvenirs). **Joker solo** : 100 points, pour regarder seul·e un épisode sous pacte strict.
+- **Pacte « ensemble »** (bouton 🤝 sur la fiche d'une série) : vous promettez de regarder les nouveaux épisodes à deux. **Strict** : impossible de lancer seul·e un épisode pas encore vu ensemble, sauf avec un joker. **Souple** : possible, mais l'autre est prévenu·e et cette « trahison » coûte 30 points. Revoir seul·e un épisode déjà vu ensemble reste libre. L'autre reçoit une pop-up avec l'affiche de la série pour **Accepter** ou **Refuser** ; on peut annuler sa proposition, et proposer d'y mettre fin plus tard.
+- **Stats** : rangées en 6 sections, « depuis le début » ou « cette année » (ouvert sur l'année en décembre) :
+  - **Visionnage** : temps de lecture ensemble, épisodes vus, séries terminées, record de binge, semaines d'affilée, soir préféré, heure moyenne, série la plus vite terminée ;
+  - **Notes** : compatibilité, note moyenne, plus gros désaccord, épisode le mieux noté, série qui s'est effondrée ;
+  - **Paris** : « Madame Irma » (paris gagnés), le plus téméraire (mise moyenne), plus grosse cote gagnée, série la plus imprévisible ;
+  - **Boutique** : points gagnés et dépensés, bons à honorer, délai moyen, article le plus acheté ;
+  - **Pacte** : taux de fidélité, jokers et trahisons ;
+  - **Swipe** : taux de match, matchs regardés, votes et coups de cœur, « Vos goûts à deux ».
+  Plus le **classement des séries**. Une séance regroupe les lectures à moins de 30 min d'écart ; une soirée, les séances à moins de 2 h.
+- **Souvenirs** : « Votre histoire » (première séance, paliers de 10, 50, 100 heures ensemble puis toutes les 100 heures…), cartes des **séries terminées** (meilleur épisode, meilleur parieur, moments préférés) et moments préférés.
+- **Notifications** (dans « Nous ») : ce qui s'est passé de votre côté du jeu (pari proposé ou retiré, pacte proposé ou accepté, bon acheté, réclamé ou honoré, joker utilisé, moment partagé, swipes hors ligne…), avec le nombre de non lues.
+- **Historique des points** : chaque gain et chaque dépense, le solde étant leur somme.
 
 Rien à configurer. Toutes les données du jeu sont gardées sur le PC de l'hôte (`choupiflix-jeu.json`), et toutes les valeurs (points, cotes, limites…) sont réglables dans `lib/game/config.dart`.
 
-## 6. Swipe : choisir quoi regarder (onglet « Swipe »)
+## 8. Swipe : choisir quoi regarder (onglet « Swipe »)
 
 Chacun de son côté, on fait défiler des cartes de films et de séries : **← Non**, **→ Oui**, **↑ Coup de cœur**, **↓ Déjà vu** (au clavier, en glissant la carte ou avec les boutons ; Ctrl+Z annule). Un clic sur la carte ouvre le X-Ray (résumé, distribution).
 
@@ -155,7 +232,7 @@ Sur PC (fenêtre assez large), la **fiche X-Ray de la carte du dessus est affich
 
 - **Les votes sont secrets** : ils restent sur le PC de l'hôte, l'autre ne les voit jamais.
 - **Match 💞** quand vous dites oui (ou coup de cœur) tous les deux : une pop-up chez vous deux, avec « Regarder maintenant » ou « Plus tard » (le titre va dans la rangée « Vos matchs » de l'Accueil). Les matchs arrivés pendant votre absence s'annoncent à l'ouverture.
-- **Les cartes sont classées selon vos goûts à deux** (voir plus bas). Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
+- **Les cartes sont classées selon vos goûts à deux** (voir la fin de cette section). Ce que vous avez déjà vu ensemble, déjà matché ou déjà refusé (pendant 60 jours) disparaît. Les titres que l'autre a aimés se glissent dans vos 10 premières cartes, pour matcher plus vite.
 - **Filtres** (à chacun les siens) : films ou séries, genre, moins de 2 h.
 - **Mes likes** : la liste de tes Oui et Coups de cœur (toi seul·e la vois), avec « Match » quand l'autre a dit oui aussi.
 - **Swiper sans connexion** : l'appareil garde les 80 prochaines cartes. Sans salon (PC de l'hôte éteint, pas de réseau…), on continue à swiper ; les votes partent tout seuls à la connexion suivante, les matchs s'annoncent à ce moment-là et l'autre reçoit « … a swipé N titres hors ligne : à ton tour ! » (sans savoir lesquels ni comment).
@@ -163,19 +240,27 @@ Sur PC (fenêtre assez large), la **fiche X-Ray de la carte du dessus est affich
 
 Les cartes sont choisies sur le PC de l'hôte selon vos goûts à tous les deux (notes, votes, listes, fiches TMDB) : le détail est dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#swipe--lalgo-des-cartes).
 
-## 7. X-Ray (à la pause et dans le Swipe)
+## 9. X-Ray (à la pause et dans le Swipe)
 
-Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur, note, et les **acteurs avec leur personnage**. Un clic sur un acteur ouvre sa fiche (photo, biographie, films connus, qu'on peut ouvrir directement).
-
-Sur la fiche d'un film ou d'une série, la ligne d'infos donne la **durée** (par épisode et nombre de saisons pour une série) ; le fond prend la **couleur dominante de l'affiche**. Sur PC, les épisodes d'une série sont **à droite** des infos, avec les saisons en pastilles.
+Quand on met pause, un panneau **X-Ray** glisse en haut à gauche : résumé de l'épisode ou du film, réalisateur (ou créateurs d'une série), note TMDB et IMDb, durée, sortie, genres, et les **acteurs avec leur personnage** (« Voir les N acteurs » pour la liste complète, invités de l'épisode compris). Un clic sur un acteur ouvre sa fiche : photo, date et lieu de naissance, biographie, **films connus** qu'on peut ouvrir directement. Il se masque à la reprise.
 
 Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.org → Paramètres → API, puis Choupiflix → Réglages → X-Ray → coller la clé → **Vérifier**. L'invité·e profite du X-Ray sans rien configurer (les infos passent par le PC de l'hôte, la clé ne quitte pas son PC). Désactivable dans Réglages → X-Ray.
 
-## Réglages utiles
+## 10. Réglages
 
-### Animation de lancement
-
-À l'ouverture de l'app, une courte animation (environ 3 s) avec les deux mascottes et le logo. Un clic, un appui ou une touche la passe. Réglages → **Lancement** : *Animation au lancement* et *Avec le son*.
+- **Profil** : ton prénom.
+- **Regarder ensemble** : le rôle de l'appareil (**J'accueille**, **Je rejoins** ou **Seul·e**) ; sur le PC de l'hôte, **Ouvrir le salon au lancement** et le **code du salon** (**Changer** oblige à renvoyer l'invitation) ; chez l'invité·e, **Rejoindre automatiquement** et **Lire via le PC de l'hôte**.
+- **Tailscale** (PC) : **Lancer Tailscale automatiquement** à l'ouverture.
+- **X-Ray** : **Afficher le X-Ray à la pause**, et la **clé TMDB** (**Vérifier**), seulement sur le PC de l'hôte.
+- **Lecture** : **qualité choisie automatiquement** (1080p recommandé, 4K si disponible, 720p pour une connexion lente) et **Privilégier le français**.
+- **Addons Stremio** : la liste de tes addons (clés masquées), **Ajouter** une URL, retirer un addon (annulable).
+- **Vidéo** (PC) : **décodage vidéo** — Compatible (recommandé), Direct (plus léger) ou Logiciel (dernier recours si l'app se ferme à l'ouverture d'un film). Prend effet au prochain lancement.
+- **Lancement** : **Animation au lancement** (les deux choupis sous leur plaid, 3 s, un clic la passe) et **Avec le son**.
+- **Sauvegardes du jeu** : **Exporter l'historique** et **Revenir à une sauvegarde…** (voir plus haut).
+- **Mode test** : voir juste en dessous.
+- **Mise à jour** : la version installée, **Rechercher une mise à jour**.
+- **Diagnostic** : **Copier le journal**, l'effacer ; sur le PC de l'hôte, **Copier le journal de …** pour celui de l'invité·e.
+- **Avancé** : **port du salon** (8642 par défaut).
 
 ### Mode test (essayer sans toucher à vos vraies données)
 
