@@ -13,6 +13,7 @@ import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
 import 'host_services.dart';
 import 'protocol.dart';
+import 'secret_links.dart';
 
 /// Serveur de salon, lancé directement par l'app sur le PC de l'hôte.
 ///
@@ -29,7 +30,11 @@ class SyncServer {
     this.simulatePartner = false,
     this.metaCache,
     this.hostServices,
-  }) : code = code ?? generateCode() {
+    bool Function(InternetAddress address)? isHostAddress,
+    Future<String> Function(String url, Map<String, String>? headers)? resolveLink,
+  }) : code = code ?? generateCode(),
+       _isHostAddress = isHostAddress ?? ((a) => a.isLoopback),
+       _resolveLink = resolveLink ?? ((url, headers) => LinkSecrets.follow(url, headers: headers)) {
     final g = game;
     if (g != null) {
       _api = GameApi(
@@ -48,6 +53,21 @@ class SyncServer {
       };
     }
   }
+
+  /// Appareil qui tourne sur ce PC (l'hôte lui-même) : le seul à recevoir
+  /// les liens qui contiennent la clé TorBox.
+  final bool Function(InternetAddress address) _isHostAddress;
+
+  /// Suit la redirection d'un lien de lecture (lien final, sans la clé).
+  final Future<String> Function(String url, Map<String, String>? headers) _resolveLink;
+
+  /// Liens des sources envoyées à l'autre appareil, cachés derrière une référence.
+  final links = HiddenLinks();
+
+  /// Lien réel du média en cours quand il ne peut pas être partagé (l'autre
+  /// appareil passe alors par le relais). Jamais envoyé hors de ce PC.
+  ({String url, Map<String, String>? headers})? _private;
+  int _loadSeq = 0;
 
   /// Un appareil d'une autre version a été refusé : (son prénom, son protocole).
   void Function(String name, int protocol)? onVersionMismatch;
@@ -122,12 +142,41 @@ class SyncServer {
         if (api == null || u == null) throw GameError('Jeu indisponible sur ce salon.');
         result = await api.handle(u, action, data, together: connectedPlayers >= 2);
       }
-      c.send({'type': 'gameReply', 'req': req, 'ok': true, 'result': ?result});
+      c.send({
+        'type': 'gameReply',
+        'req': req,
+        'ok': true,
+        // Les liens des sources (avec la clé TorBox) restent sur ce PC.
+        'result': ?(action == 'host.streams' && !c.local ? _hideStreams(result) : result),
+      });
     } on GameError catch (e) {
       c.send({'type': 'gameReply', 'req': req, 'ok': false, 'error': e.message});
     } catch (e) {
       c.send({'type': 'gameReply', 'req': req, 'ok': false, 'error': 'Erreur : $e'});
     }
+  }
+
+  Object? _hideStreams(Object? result) {
+    if (result is! Map || result['streams'] is! List) return result;
+    return {
+      ...result,
+      'streams': [
+        for (final s in result['streams'] as List)
+          if (s is Map)
+            if (s['url'] is String)
+              {...Map.of(s)..remove('behaviorHints'), 'url': links.hide(s['url'] as String, _headersOf(s))}
+            else
+              s,
+      ],
+    };
+  }
+
+  static Map<String, String>? _headersOf(Map s) {
+    final hints = s['behaviorHints'];
+    if (hints is! Map) return null;
+    final proxy = hints['proxyHeaders'];
+    if (proxy is! Map || proxy['request'] is! Map) return null;
+    return (proxy['request'] as Map).map((k, v) => MapEntry(k.toString(), v.toString()));
   }
 
   final String code;
@@ -150,6 +199,9 @@ class SyncServer {
 
   /// Durée maximale d'attente d'une personne qui charge, avant de reprendre sans elle.
   static const maxWait = Duration(seconds: 20);
+
+  /// Au lancement d'une vidéo : attente maximale que tout le monde l'ait ouverte.
+  static const maxStartWait = Duration(seconds: 45);
 
   /// Petit délai avant la reprise, pour que l'ordre arrive partout avant de démarrer.
   static const resumeLeadMs = 400;
@@ -218,9 +270,10 @@ class SyncServer {
           req.response.statusCode = HttpStatus.badRequest;
           return await req.response.close();
         }
+        final from = req.connectionInfo?.remoteAddress;
         final socket = await WebSocketTransformer.upgrade(req);
         socket.pingInterval = const Duration(seconds: 10);
-        _attach(socket);
+        _attach(socket, local: from != null && _isHostAddress(from));
       } else if (path == '/stream') {
         if (!codeOk) return await _deny(req);
         await _relay(req);
@@ -248,8 +301,8 @@ class SyncServer {
 
   // ------------------------------------------------------------- WebSocket
 
-  void _attach(WebSocket socket) {
-    final client = _Client(id: '${_nextId++}', socket: socket);
+  void _attach(WebSocket socket, {required bool local}) {
+    final client = _Client(id: '${_nextId++}', socket: socket, local: local);
     _clients.add(client);
     socket.listen(
       (data) {
@@ -298,7 +351,7 @@ class SyncServer {
 
   void _maybeResume() {
     if (!_autoPaused) return;
-    final stillLoading = _clients.where((c) => c.name != null && c.buffering).toList();
+    final stillLoading = _loading();
     if (stillLoading.isEmpty) {
       _resume();
     } else if (_state.waitingFor != stillLoading.first.name) {
@@ -313,6 +366,44 @@ class SyncServer {
       );
       _broadcastState();
     }
+  }
+
+  /// Appareils qui chargent encore (vidéo pas encore ouverte, ou en chargement).
+  /// L'autre appareil d'abord : c'est son nom qu'on affiche.
+  List<_Client> _loading() => [
+    for (final c in [..._clients.where((c) => !c.host), ..._clients.where((c) => c.host)])
+      if (c.name != null && (c.buffering || (_state.media != null && c.readyVersion != _state.version))) c,
+  ];
+
+  /// La lecture démarre quand tout le monde est prêt (ou au bout de [wait]).
+  void _startWhenReady(double position, String? by, Duration wait) {
+    final waiting = _loading();
+    if (waiting.isEmpty) {
+      _autoPaused = true;
+      _state = PlaybackState(
+        media: _state.media,
+        playing: false,
+        position: position,
+        updatedAt: now(),
+        version: _state.version,
+        by: by,
+      );
+      _resume();
+      return;
+    }
+    _autoPaused = true;
+    _state = PlaybackState(
+      media: _state.media,
+      playing: false,
+      position: position,
+      updatedAt: now(),
+      version: _state.version,
+      by: by,
+      waitingFor: waiting.first.name,
+    );
+    _waitTimer?.cancel();
+    _waitTimer = Timer(wait, () => _resume());
+    _broadcastState();
   }
 
   void _resume() {
@@ -368,7 +459,7 @@ class SyncServer {
         'protocol': protocolVersion,
         'you': c.id,
         'server': now(),
-        'state': _state.toJson(),
+        'state': _stateFor(c),
         'chat': _chat.map((m) => m.toJson()).toList(),
       });
       _system('${c.name} a rejoint le salon');
@@ -384,21 +475,7 @@ class SyncServer {
 
     switch (type) {
       case 'load':
-        final media = MediaInfo.fromJson(msg['media']);
-        if (media == null) return;
-        _cancelWait();
-        _state = PlaybackState(
-          media: media,
-          playing: false,
-          position: (msg['position'] as num?)?.toDouble() ?? 0,
-          updatedAt: now(),
-          version: _state.version + 1,
-          by: c.name,
-        );
-        _system('${c.name} a lancé « ${media.title} »');
-        // Lancer l'épisode suivant ferme les paris qui le concernent.
-        if (media.videoId != null) game?.episodeLaunched(media.videoId!);
-        _broadcastState();
+        unawaited(_load(c, msg));
       case 'play':
       case 'pause':
       case 'seek':
@@ -407,6 +484,12 @@ class SyncServer {
         // Une action manuelle (lecture/pause) remplace l'attente automatique ;
         // une avance rapide pendant l'attente la conserve.
         if (type != 'seek') _cancelWait();
+        // Lecture demandée alors que quelqu'un ouvre encore la vidéo : on
+        // l'attend, puis tout le monde démarre ensemble.
+        if (type == 'play' && _loading().isNotEmpty) {
+          _startWhenReady(pos < 0 ? 0 : pos, c.name, maxWait);
+          return;
+        }
         _state = PlaybackState(
           media: _state.media,
           playing: type == 'play' ? true : (type == 'pause' ? false : _state.playing),
@@ -420,6 +503,12 @@ class SyncServer {
           pausedBy: type == 'pause' ? c.name : (type == 'seek' && !_state.playing ? _state.pausedBy : null),
         );
         _broadcastState();
+      case 'ready':
+        // La vidéo de cette version est ouverte chez cet appareil.
+        final v = (msg['version'] as num?)?.toInt();
+        if (v == null || v == c.readyVersion) return;
+        c.readyVersion = v;
+        _maybeResume();
       case 'status':
         final buffering = msg['buffering'] == true;
         if (buffering != c.buffering) {
@@ -431,6 +520,9 @@ class SyncServer {
         final text = (msg['text'] as String?)?.trim() ?? '';
         if (text.isEmpty) return;
         _addChat(ChatMessage(from: c.name!, text: text.length > 500 ? text.substring(0, 500) : text, at: now()));
+      case 'nextCancel':
+        // « Pas d'épisode suivant » : le compte à rebours s'arrête chez tout le monde.
+        _broadcast({'type': 'nextCancel', 'videoId': msg['videoId'], 'by': c.name});
       case 'reaction':
         final emoji = (msg['emoji'] as String?) ?? '';
         if (emoji.isEmpty || emoji.length > 8) return;
@@ -446,7 +538,93 @@ class SyncServer {
     _broadcast({'type': 'chat', 'message': m.toJson()});
   }
 
-  void _broadcastState() => _broadcast({'type': 'state', 'server': now(), 'state': _state.toJson()});
+  /// L'état tel que [c] le reçoit : le lien réel seulement pour ce PC.
+  Map<String, dynamic> _stateFor(_Client c) {
+    final json = _state.toJson();
+    final p = _private, m = _state.media;
+    if (p != null && m != null && c.local) json['media'] = m.withSource(p.url, p.headers).toJson();
+    return json;
+  }
+
+  void _broadcastState() {
+    final t = now();
+    for (final c in _clients) {
+      if (c.name != null) c.send({'type': 'state', 'server': t, 'state': _stateFor(c)});
+    }
+  }
+
+  /// Lance [msg]['media'] pour tout le monde. Le lien est d'abord rendu
+  /// partageable (sans clé TorBox), puis la lecture démarre dès que tout le
+  /// monde a ouvert la vidéo (sauf `autoplay: false`).
+  Future<void> _load(_Client c, Map msg) async {
+    final media = MediaInfo.fromJson(msg['media']);
+    if (media == null) return;
+    final seq = ++_loadSeq;
+    final position = max(0.0, (msg['position'] as num?)?.toDouble() ?? 0);
+    final autoplay = msg['autoplay'] != false;
+
+    var url = media.url;
+    var headers = media.httpHeaders;
+    ({String url, Map<String, String>? headers})? private;
+    if (HiddenLinks.isRef(url)) {
+      final real = links.reveal(url);
+      if (real == null) {
+        c.send({
+          'type': 'chat',
+          'message': ChatMessage(
+            from: '',
+            text: 'Cette source n\'est plus valable (salon redémarré) : choisis-la à nouveau sur la fiche.',
+            at: now(),
+            system: true,
+          ).toJson(),
+        });
+        return;
+      }
+      url = real.url;
+      headers = real.headers;
+    } else if (url == LinkSecrets.relayOnly) {
+      // Même vidéo relancée par l'autre appareil : on garde le lien réel.
+      final p = _private;
+      if (p == null || _state.media?.videoId != media.videoId) return;
+      url = p.url;
+      headers = p.headers;
+    }
+    if (LinkSecrets.hasSecret(url, headers)) {
+      String? finalUrl;
+      try {
+        finalUrl = await _resolveLink(url, headers);
+      } catch (_) {}
+      if (seq != _loadSeq) return; // relancé autre chose entre-temps
+      if (finalUrl != null && LinkSecrets.shareable(finalUrl, url, headers)) {
+        url = finalUrl;
+        headers = null;
+      } else {
+        private = (url: url, headers: headers);
+        url = LinkSecrets.relayOnly;
+        headers = null;
+      }
+    }
+    if (c.name == null || !_clients.contains(c)) return;
+    _cancelWait();
+    _private = private;
+    final shared = media.withSource(url, headers);
+    _state = PlaybackState(
+      media: shared,
+      playing: false,
+      position: position,
+      updatedAt: now(),
+      version: _state.version + 1,
+      by: c.name,
+    );
+    _system('${c.name} a lancé « ${shared.title} »');
+    // Lancer l'épisode suivant ferme les paris qui le concernent.
+    if (shared.videoId != null) game?.episodeLaunched(shared.videoId!);
+    if (autoplay) {
+      _startWhenReady(position, c.name, maxStartWait);
+    } else {
+      _broadcastState();
+    }
+  }
 
   void _broadcastMembers() => _broadcast({
     'type': 'members',
@@ -499,11 +677,17 @@ class SyncServer {
     final client = _relayClient ??= HttpClient()
       ..connectionTimeout = const Duration(seconds: 20)
       ..autoUncompress = false;
+    final p = _private;
+    final url = p?.url ?? media.url;
+    if (!url.startsWith('http')) {
+      req.response.statusCode = HttpStatus.notFound;
+      return req.response.close();
+    }
     final upstreamReq = req.method == 'HEAD'
-        ? await client.headUrl(Uri.parse(media.url))
-        : await client.getUrl(Uri.parse(media.url));
+        ? await client.headUrl(Uri.parse(url))
+        : await client.getUrl(Uri.parse(url));
     upstreamReq.followRedirects = true;
-    media.httpHeaders?.forEach(upstreamReq.headers.set);
+    (p != null ? p.headers : media.httpHeaders)?.forEach(upstreamReq.headers.set);
     final range = req.headers.value(HttpHeaders.rangeHeader);
     if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
     final upstream = await upstreamReq.close();
@@ -531,9 +715,15 @@ class SyncServer {
 }
 
 class _Client {
-  _Client({required this.id, required this.socket});
+  _Client({required this.id, required this.socket, required this.local});
   final String id;
   final WebSocket socket;
+
+  /// Connecté depuis ce PC (l'hôte) : reçoit les liens réels.
+  final bool local;
+
+  /// Version du média ouverte chez cet appareil (message `ready`).
+  int? readyVersion;
 
   /// Identifiant stable de l'appareil (pour le jeu : points, notes…).
   String? userId;

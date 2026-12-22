@@ -10,7 +10,7 @@ Une app **Windows et Android** pour regarder à deux des films et des séries vi
 - **Reprendre** là où vous vous êtes arrêtés, **Ma liste**, et un accueil façon plateforme de streaming, aux couleurs du logo (bleu nuit, terracotta, crème).
 - **Lecture en un clic** : la meilleure source est choisie automatiquement.
 - **Aucune manipulation à chaque séance** : code fixe, salon ouvert et rejoint automatiquement.
-- **Un seul compte TorBox suffit** : l'invité reçoit le lien de l'hôte. Si TorBox refuse la lecture depuis une autre IP, l'app passe automatiquement par le **relais du PC de l'hôte**.
+- **Un seul compte TorBox suffit** : le PC de l'hôte suit le lien de lecture et ne partage que le lien final du fichier, **sans ta clé TorBox**. Si ce n'est pas possible, ou si TorBox refuse la lecture depuis une autre IP, l'invité·e passe par le **relais du PC de l'hôte**.
 
 ## Installer
 
@@ -49,7 +49,11 @@ Si les deux appareils n'ont pas la même version du salon, ils refusent de se co
    - **Depuis Stremio** : Addons → ton addon → bouton de partage, pour copier l'URL du manifeste.
 2. Dans Choupiflix → **Réglages** → *Addons Stremio* : colle l'URL (`https://…/manifest.json` ou `stremio://…`) puis **Ajouter**.
 
-L'URL contient ta clé TorBox. Elle reste **uniquement sur ton appareil** et n'est jamais envoyée à l'invité : celui-ci reçoit seulement le lien de lecture du film.
+L'URL contient ta clé TorBox, et Torrentio la met aussi dans **chaque lien de lecture** (`/resolve/torbox/<clé>/…`). Elle reste **uniquement sur le PC de l'hôte** :
+
+- la liste des sources envoyée à l'invité·e contient des références, pas les liens ;
+- au lancement, le PC de l'hôte suit la redirection et ne partage que le lien final du fichier (sans la clé) ; sinon l'invité·e lit via le relais ;
+- le journal de diagnostic masque les clés (`/resolve/torbox/•••/`), on peut le copier et l'envoyer sans risque.
 
 **L'invité·e n'a pas besoin d'addon** : quand le salon est ouvert, c'est le PC de l'hôte qui cherche les sources pour elle (avec ton addon). Son propre addon ne sert que si elle regarde seule, sans salon.
 
@@ -61,6 +65,7 @@ L'appareil de l'invité·e stocke et calcule le moins possible :
 - **« Reprendre » et « Ma liste »** : une copie est sauvegardée sur le PC de l'hôte (`choupiflix-sauvegarde-….json`) à chaque changement. Si son appareil est réinitialisé ou l'app réinstallée, tout revient à la connexion suivante. Elle garde une petite copie locale pour regarder hors connexion.
 - **Journal de diagnostic** : envoyé tout seul au PC de l'hôte quand le salon est ouvert. Réglages → Diagnostic → **Copier le journal de …** sur le PC de l'hôte, sans rien lui demander.
 - Jeu, votes du swipe, fiches TMDB, X-Ray : déjà calculés et gardés sur le PC de l'hôte.
+- **Historique du jeu** (`choupiflix-jeu.json`) : une copie datée par jour dans `choupiflix-jeu-sauvegardes/` (les 7 derniers jours). Si le fichier est abîmé, il est mis de côté sous un nom daté (jamais écrasé), la dernière copie lisible est rechargée et un message le dit. Réglages → **Sauvegardes du jeu** : exporter (dans Téléchargements) ou revenir à une sauvegarde (l'historique actuel est gardé à côté).
 
 ## 2. Se connecter à distance : Tailscale (recommandé)
 
@@ -74,7 +79,7 @@ Tailscale crée un réseau privé chiffré entre vos deux appareils, sans rien c
 
 Sur PC, **Choupiflix lance et connecte Tailscale tout seul** à l'ouverture (désactivable dans Réglages → Tailscale). Il faut seulement l'avoir installé et s'être connecté une fois à son compte.
 
-**Sans Tailscale**, tu peux rediriger le port **8642** (TCP) de ta box vers ton PC et donner ton IP publique. Cela ne fonctionne pas derrière un CGNAT, ce qui arrive avec certains opérateurs et en 4G.
+**Utilise toujours Tailscale.** N'ouvre pas le port du salon sur ta box (redirection de port) : le salon n'est pas chiffré et n'est protégé que par un code de 6 caractères. Tailscale chiffre la connexion et ne laisse entrer que vos appareils.
 
 ## 3. Première fois (une seule fois)
 
@@ -95,9 +100,12 @@ C'est tout. Ensuite il n'y a **plus rien à faire** :
    Tu peux régler la qualité dans les Réglages, ou choisir une source à la main avec **Sources** sur la fiche.
    - **Série** : chaque épisode de la fiche a son bouton **Sources**. Dans la fenêtre des sources, sur PC, les saisons et tous les épisodes sont à gauche et les sources de l'épisode choisi à droite ; sur téléphone, saisons et épisodes sont en pastilles. La version choisie (même équipe de publication) passe en priorité pour les épisodes suivants (« Même version »).
    - Chaque source affiche sa qualité, sa langue, si elle est instantanée, sa taille et le nom exact du fichier.
-2. Le film s'ouvre **chez vous deux**. Chacun peut mettre en pause, reprendre ou avancer : l'autre suit.
+2. Le film s'ouvre **chez vous deux** et **démarre tout seul dès que vous l'avez ouvert tous les deux** (pas de clic en plus). Si l'un appuie sur Lecture pendant que l'autre charge encore, le salon l'attend. Chacun peut ensuite mettre en pause, reprendre ou avancer : l'autre suit.
 3. Le badge en haut du lecteur indique l'état : **Synchro** (vert), *Attente de… / Rattrapage…* (orange) ou *Décalé* (rouge).
 4. En pause, « **Mis en pause par …** » s'affiche au-dessus du bouton pause.
+5. **Fin d'épisode** : « Épisode suivant dans 10 s » avec **Maintenant** et **Annuler** (pour vous deux). La source du suivant est cherchée à l'avance, dans la même version.
+6. **Pistes et réglages** (icône sous-titres) : décalage des sous-titres et du son (par 0,1 s ou 0,5 s, touche le chiffre pour revenir à 0), taille des sous-titres. Le volume et la taille sont gardés d'une fois à l'autre.
+7. **Image dans l'image** (bouton dans le lecteur) : sur PC, la fenêtre devient petite, en bas à droite, au premier plan (double-clic ou « Agrandir » pour revenir) ; sur Android, en quittant l'app pendant la lecture. Sur Android, les commandes de lecture apparaissent aussi sur l'écran verrouillé et dans les notifications (Android 13+ demande l'autorisation une fois).
 
 **Reprendre un autre jour** : la position est enregistrée toutes les 10 secondes. La rangée **Reprendre** de l'accueil relance le film au bon endroit, ou l'épisode suivant d'une série. Sur la fiche, **Recommencer** repart du début.
 
@@ -180,18 +188,18 @@ Corrections automatiques du lecteur :
 - **Son illisible** (TrueHD de certains Blu-ray) : passage tout seul à une autre piste audio, dans la même langue si possible.
 - **Sous-titres en image** (PGS de Blu-ray, non gérés par le lecteur) : passage à d'autres sous-titres dans la même langue, sinon désactivés. Ils sont signalés « en image » dans la liste des pistes.
 - **Casque ou enceinte changé** (Windows) : le son est rechargé au lieu de couper.
-- **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis un message pour choisir une autre source.
+- **Lien qui ne répond pas** (serveur TorBox lent) : deux nouvelles tentatives au même endroit, puis passage automatique à la source suivante (même version si possible), au même endroit, pour vous deux. Aussi pour une vidéo bloquée en chargement 90 s ou coupée en route. Au plus 3 changements par vidéo.
 - **Reconnexion au salon** (Wi-Fi qui saute) : la vidéo n'est plus rechargée depuis le début, on se recale juste.
 
 ## Développement
 
 ```bash
 flutter pub get
-flutter test            # tests de la synchro et du relais
+flutter test            # synchro, salon, relais, liens sans clé, jeu, sauvegardes, écrans
 flutter run -d windows  # ou : flutter run (téléphone Android branché)
 ```
 
-Publication : GitHub Actions construit l'APK et le zip à chaque push, avec le numéro de build `github.run_number`, puis publie `version.json` (build, empreintes, derniers commits) dans la release `latest`, en dernier. L'APK est signé avec la clé dont le contenu (base64) et le mot de passe sont dans les Secrets du dépôt `ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD` (alias `choupiflix`). **Garde une copie du keystore** : sans lui, il faudrait de nouveau tout désinstaller. Le protocole du salon a un numéro (`lib/sync/protocol.dart`), à augmenter seulement quand un message change de forme.
+Publication : GitHub Actions construit et teste l'APK et le zip à chaque push, sur toutes les branches, avec le numéro de build `github.run_number`. **Seule `main` est publiée** (une branche d'essai n'est jamais proposée comme mise à jour), une publication à la fois, et seulement si le commit est toujours le dernier de `main` et plus récent que la version en ligne. Elle publie `version.json` (build, empreintes, derniers commits) dans la release `latest`, en dernier. L'APK est signé avec la clé dont le contenu (base64) et le mot de passe sont dans les Secrets du dépôt `ANDROID_KEYSTORE_BASE64` et `ANDROID_KEYSTORE_PASSWORD` (alias `choupiflix`). **Garde une copie du keystore** : sans lui, il faudrait de nouveau tout désinstaller. Le protocole du salon a un numéro (`lib/sync/protocol.dart`), à augmenter seulement quand un message change de forme.
 
 Architecture :
 

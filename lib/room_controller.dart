@@ -16,6 +16,8 @@ import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/episodes.dart';
 import 'services/library.dart';
+import 'services/media_controls.dart';
+import 'services/pip.dart';
 import 'services/track_fallback.dart';
 import 'services/meta_cache.dart';
 import 'services/settings.dart';
@@ -25,6 +27,7 @@ import 'services/tmdb.dart';
 import 'services/update.dart';
 import 'sync/playback_sync.dart';
 import 'sync/protocol.dart';
+import 'sync/secret_links.dart';
 import 'sync/sync_client.dart';
 import 'sync/host_services.dart';
 import 'sync/sync_server.dart';
@@ -54,12 +57,14 @@ class RoomController extends ChangeNotifier {
       player.stream.error.listen(_onPlayerError),
       player.stream.log.listen(_onMpvLog),
       player.stream.playing.listen((playing) {
+        _updateSystemControls();
         if (!playing) {
           _saveProgress();
           library.flush();
         }
         notifyListeners();
       }),
+      player.stream.volume.listen(_rememberVolume),
       player.stream.completed.listen((done) {
         if (!done) return;
         _saveProgress();
@@ -67,12 +72,18 @@ class RoomController extends ChangeNotifier {
       }),
     ]);
     unawaited(_tunePlayer());
-    _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _correctDrift());
+    unawaited(player.setVolume(settings.volume));
+    _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _reportReady();
+      _correctDrift();
+    });
     _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveProgress());
     _endTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _checkEpisodeEnd();
       _watchSource();
+      _updateSystemControls();
     });
+    MediaControls.onAction = _onSystemAction;
     if (settings.testMode) library.useTestProfile(true);
   }
 
@@ -94,6 +105,9 @@ class RoomController extends ChangeNotifier {
   /// Moteur du jeu : n'existe que sur l'hôte (le serveur du salon).
   GameEngine? _engine;
   GameStore? _store;
+
+  /// Le fichier du jeu n'a pas pu être lu au démarrage : ce qui s'est passé.
+  final storeWarning = ValueNotifier<String?>(null);
 
   /// Dernière vue du jeu envoyée par le serveur (points, notes, paris…).
   final gameView = ValueNotifier<Map<String, dynamic>?>(null);
@@ -198,8 +212,8 @@ class RoomController extends ChangeNotifier {
   /// Le lien n'a pas pu s'ouvrir pendant l'ouverture en cours.
   bool _openFailed = false;
 
-  /// Relancer la lecture une fois la nouvelle source ouverte (salon, hôte).
-  bool _resumeAfterSwitch = false;
+  /// Dernier « vidéo ouverte » envoyé au salon (voir _reportReady).
+  String? _readySent;
   int _stalledSince = 0;
   int _lastNetworkError = 0;
 
@@ -208,6 +222,23 @@ class RoomController extends ChangeNotifier {
   ({String videoId, MediaInfo media})? _preparedNext;
   Future<MediaInfo?>? _preparingNext;
   String? _nextFailedFor;
+
+  /// Compte à rebours de l'épisode suivant annulé pour cette vidéo.
+  String? _nextCancelledFor;
+
+  // ------------------------------------------------- Réglages de lecture
+
+  /// Décalage des sous-titres et du son, en secondes (pour la vidéo en cours).
+  double subDelay = 0;
+  double audioDelay = 0;
+
+  /// Taille des sous-titres (gardée d'un lancement à l'autre).
+  late final subtitleScale = ValueNotifier<double>(settings.subtitleScale);
+  Timer? _volumeSave;
+
+  /// Dernier état envoyé aux commandes du système (écran verrouillé…).
+  String? _systemControlsKey;
+  int _systemControlsAt = 0;
 
   /// Vrai tant que l'écran du lecteur est ouvert : on ne suit la
   /// synchronisation que lorsqu'on regarde.
@@ -359,6 +390,7 @@ class RoomController extends ChangeNotifier {
     _saveProgress();
     library.flush();
     _syncTimer?.cancel();
+    _volumeSave?.cancel();
     _progressTimer?.cancel();
     _endTimer?.cancel();
     if (_engine != null) _store?.saveNow(_engine!.data);

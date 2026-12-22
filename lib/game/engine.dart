@@ -24,8 +24,14 @@ class GameEngine {
     : data = data ?? GameData(),
       now = clock ?? (() => DateTime.now().millisecondsSinceEpoch);
 
-  final GameData data;
+  GameData data;
   final int Function() now;
+
+  /// Remplace toutes les données (import d'une sauvegarde).
+  void restore(GameData d) {
+    data = d;
+    _changed();
+  }
 
   /// Appelé après chaque modification (sauvegarde + envoi aux apps).
   void Function() onChange = () {};

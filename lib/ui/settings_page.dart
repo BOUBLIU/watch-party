@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../main.dart' show appVersion;
+import '../game/engine.dart' show GameError;
+import '../game/store.dart' show GameBackup;
 import '../room_controller.dart';
 import '../services/addons.dart';
 import '../services/diag.dart';
@@ -378,6 +381,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: settings.launchAnimation ? (v) => setState(() => settings.launchSound = v) : null,
                 ),
               ]),
+              _section('Sauvegardes du jeu', [
+                ListenableBuilder(
+                  listenable: widget.room,
+                  builder: (context, _) => _GameBackups(room: widget.room),
+                ),
+              ]),
               _section('Mode test', [
                 ListenableBuilder(listenable: widget.room, builder: (context, _) => _testSection(context)),
               ]),
@@ -541,6 +550,123 @@ class _SettingsPageState extends State<SettingsPage> {
     if (uri == null) return url;
     final segs = uri.pathSegments.map((s) => s.length > 12 ? '${s.substring(0, 4)}…' : s).join('/');
     return '${uri.host}/$segs';
+  }
+}
+
+/// Historique du jeu (points, notes, paris, souvenirs) : gardé sur le PC de
+/// l'hôte, avec une copie datée par jour. Export et retour en arrière.
+class _GameBackups extends StatefulWidget {
+  const _GameBackups({required this.room});
+  final RoomController room;
+
+  @override
+  State<_GameBackups> createState() => _GameBackupsState();
+}
+
+class _GameBackupsState extends State<_GameBackups> {
+  bool _busy = false;
+
+  static String _date(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  Future<void> _export() async {
+    setState(() => _busy = true);
+    try {
+      final f = await widget.room.exportGame();
+      notify('Historique exporté : ${f.path}');
+      if (Platform.isWindows) unawaited(Process.run('explorer.exe', ['/select,', f.path]));
+    } on GameError catch (e) {
+      notify(e.message);
+    } catch (e) {
+      notify('Export impossible : $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restore() async {
+    final list = await widget.room.gameBackups();
+    if (!mounted) return;
+    if (list.isEmpty) {
+      notify('Aucune sauvegarde pour l\'instant : la première est faite aujourd\'hui.');
+      return;
+    }
+    final pick = await showDialog<GameBackup>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('Revenir à une sauvegarde'),
+        children: [
+          for (final b in list)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, b),
+              child: ListTile(
+                leading: Icon(b.file.path.contains('export') ? Icons.file_present : Icons.history),
+                title: Text(_date(b.date)),
+                subtitle: Text(b.file.uri.pathSegments.last, style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (pick == null || !mounted) return;
+    final ok = await confirm(
+      context,
+      title: 'Revenir au ${_date(pick.date)} ?',
+      message:
+          'Les points, notes, paris et souvenirs redeviennent ceux de cette sauvegarde, pour vous deux. '
+          'L\'historique actuel est gardé à côté du fichier du jeu (« avant-import »).',
+      confirmLabel: 'Revenir à cette sauvegarde',
+      destructive: true,
+    );
+    if (!ok) return;
+    setState(() => _busy = true);
+    try {
+      await widget.room.importGame(pick.file);
+      notify('Sauvegarde du ${_date(pick.date)} rechargée.');
+    } on GameError catch (e) {
+      notify(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const dim = TextStyle(color: AppColors.textDim, fontSize: 13, height: 1.4);
+    if (!widget.room.isHost || widget.room.testMode) {
+      return const Text(
+        'Votre historique (points, notes, paris, souvenirs) est gardé sur le PC de l\'hôte, avec une copie par jour '
+        '(les 7 derniers jours). Export et retour en arrière se font depuis ses réglages, salon ouvert.',
+        style: dim,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Une copie datée est faite chaque jour (les 7 derniers jours sont gardés). Si le fichier du jeu est '
+          'abîmé, la dernière copie lisible est rechargée toute seule et un message te prévient.',
+          style: dim,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.download),
+              label: const Text('Exporter l\'historique'),
+              onPressed: _busy ? null : _export,
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.restore),
+              label: const Text('Revenir à une sauvegarde…'),
+              onPressed: _busy ? null : _restore,
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
 

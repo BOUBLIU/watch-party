@@ -111,6 +111,7 @@ class _ShellState extends State<Shell> {
     _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
     _gameSub = widget.room.gameEvents.listen(_onGameEvent);
     widget.room.addListener(_onRoom);
+    widget.room.storeWarning.addListener(_onStoreWarning);
     widget.room.gameView.addListener(_onGameView);
     // Salon ouvert / rejoint automatiquement : aucune manipulation.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -143,6 +144,7 @@ class _ShellState extends State<Shell> {
     _sub?.cancel();
     _gameSub?.cancel();
     widget.room.removeListener(_onRoom);
+    widget.room.storeWarning.removeListener(_onStoreWarning);
     widget.room.gameView.removeListener(_onGameView);
     super.dispose();
   }
@@ -176,6 +178,25 @@ class _ShellState extends State<Shell> {
       });
       return;
     }
+  }
+
+  /// Le fichier du jeu était abîmé au démarrage : on le dit clairement.
+  void _onStoreWarning() {
+    final text = widget.room.storeWarning.value;
+    if (text == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = navigatorKey.currentContext;
+      if (ctx == null) return;
+      showDialog<void>(
+        context: ctx,
+        builder: (dialog) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber),
+          title: const Text('Historique du jeu'),
+          content: Text('$text\n\nLes sauvegardes sont dans Réglages → Sauvegardes du jeu.'),
+          actions: [FilledButton(onPressed: () => Navigator.pop(dialog), child: const Text('Compris'))],
+        ),
+      );
+    });
   }
 
   void _onRoom() {

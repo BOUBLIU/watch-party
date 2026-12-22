@@ -350,7 +350,8 @@ class StreamSource {
       addonName: addonName,
       name: (json['name'] ?? addonName).toString(),
       description: (json['description'] ?? json['title'] ?? '').toString().trim(),
-      url: url is String && url.startsWith('http') ? url : null,
+      // « choupiflix-src:… » : source vue depuis l'autre appareil (lien caché par l'hôte).
+      url: url is String && (url.startsWith('http') || url.startsWith('choupiflix-src:')) ? url : null,
       infoHash: infoHash?.toString(),
       httpHeaders: headers,
     );

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../game/engine.dart' show GameError;
 import '../services/addons.dart';
+import 'secret_links.dart';
 
 /// Ce que le PC de l'hôte fait pour l'autre appareil, pour qu'il ait le moins
 /// possible à faire et à stocker :
@@ -66,7 +67,7 @@ class HostServices {
       case 'host.diag':
         final lines = [
           for (final l in (data['lines'] as List? ?? const []).take(maxDiagLines))
-            if (l is String) l.length > 2000 ? l.substring(0, 2000) : l,
+            if (l is String) LinkSecrets.redact(l.length > 2000 ? l.substring(0, 2000) : l),
         ];
         if (lines.isEmpty) return null;
         final f = diagFile(userId);

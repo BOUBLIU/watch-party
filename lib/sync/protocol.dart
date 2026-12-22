@@ -3,4 +3,6 @@
 /// À augmenter à la main, uniquement quand un message change de forme : deux
 /// appareils de versions différentes refusent alors de se connecter et
 /// proposent la mise à jour, au lieu de se comprendre de travers.
-const protocolVersion = 1;
+// 2 : liens sans clé TorBox (références, relais obligatoire), message
+//     `ready` et démarrage quand tout le monde a ouvert la vidéo.
+const protocolVersion = 2;

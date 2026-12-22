@@ -14,8 +14,10 @@ import '../game/engine.dart' show GameError;
 import 'chat_view.dart';
 import 'episode_end_page.dart' show EpisodeEndPage, gameEpisode;
 import 'pact_ui.dart' show pactAllowsSolo;
+import 'player_controls.dart';
 import 'theme.dart';
 import 'xray_panel.dart';
+import '../services/pip.dart';
 import '../services/track_fallback.dart' show isImageSubtitle;
 
 class PlayerPage extends StatefulWidget {
@@ -45,10 +47,17 @@ class _PlayerPageState extends State<PlayerPage> {
   final _floating = <_FloatingReaction>[];
   StreamSubscription? _reactionSub;
 
+  /// Image dans l'image possible sur cet appareil.
+  bool _pipSupported = false;
+  bool _pipHover = false;
+
   @override
   void initState() {
     super.initState();
     room.setWatching(true);
+    Pip.supported().then((v) {
+      if (mounted) setState(() => _pipSupported = v);
+    });
     if (Platform.isAndroid) {
       // Libère la mémoire des affiches pour laisser la place à la vidéo.
       PaintingBinding.instance.imageCache.clear();
@@ -68,6 +77,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _xrayTimer?.cancel();
     _focus.dispose();
     room.setWatching(false);
+    unawaited(Pip.exit());
     if (_fullscreen) defaultExitNativeFullscreen();
     super.dispose();
   }
@@ -141,10 +151,66 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   Future<void> _setFullscreen(bool value) async {
+    if (value && Platform.isWindows) await Pip.exit();
     _fullscreen = value;
     value ? await defaultEnterNativeFullscreen() : await defaultExitNativeFullscreen();
     if (mounted) setState(() {});
   }
+
+  Future<void> _enterPip() async {
+    // Sur PC, l'image dans l'image remplace le plein écran.
+    if (_fullscreen && !Platform.isAndroid) await _setFullscreen(false);
+    setState(() => _chat = false);
+    await Pip.enter(width: player.state.width ?? 16, height: player.state.height ?? 9);
+  }
+
+  /// Image dans l'image : la vidéo seule. Sur PC, au survol : lecture/pause et
+  /// « Agrandir ».
+  Widget _pipView() => MouseRegion(
+    onEnter: (_) => setState(() => _pipHover = true),
+    onExit: (_) => setState(() => _pipHover = false),
+    child: GestureDetector(
+      onDoubleTap: Platform.isWindows ? Pip.exit : null,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ValueListenableBuilder<double>(
+            valueListenable: room.subtitleScale,
+            builder: (context, scale, _) => Video(
+              controller: room.video,
+              controls: NoVideoControls,
+              pauseUponEnteringBackgroundMode: false,
+              subtitleViewConfiguration: SubtitleViewConfiguration(
+                style: TextStyle(
+                  fontSize: 30 * scale,
+                  color: Colors.white,
+                  shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
+                ),
+              ),
+            ),
+          ),
+          if (Platform.isWindows && _pipHover)
+            Container(
+              color: Colors.black38,
+              child: Center(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _PlayButton(room: room, size: 40),
+                    const SizedBox(width: 12),
+                    IconButton.filledTonal(
+                      tooltip: 'Agrandir',
+                      icon: const Icon(Icons.open_in_full),
+                      onPressed: Pip.exit,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 
   void _showReaction(String from, String emoji) {
     if (!mounted) return;
@@ -176,7 +242,12 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: Pip.active,
+    builder: (context, pip, _) => pip ? Scaffold(backgroundColor: Colors.black, body: _pipView()) : _fullView(context),
+  );
+
+  Widget _fullView(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final video = Focus(
       focusNode: _focus,
@@ -198,15 +269,18 @@ class _PlayerPageState extends State<PlayerPage> {
             fit: StackFit.expand,
             children: [
               RepaintBoundary(
-                child: Video(
-                  controller: room.video,
-                  controls: NoVideoControls,
-                  pauseUponEnteringBackgroundMode: false,
-                  subtitleViewConfiguration: const SubtitleViewConfiguration(
-                    style: TextStyle(
-                      fontSize: 44,
-                      color: Colors.white,
-                      shadows: [Shadow(blurRadius: 6, color: Colors.black)],
+                child: ValueListenableBuilder<double>(
+                  valueListenable: room.subtitleScale,
+                  builder: (context, scale, _) => Video(
+                    controller: room.video,
+                    controls: NoVideoControls,
+                    pauseUponEnteringBackgroundMode: false,
+                    subtitleViewConfiguration: SubtitleViewConfiguration(
+                      style: TextStyle(
+                        fontSize: 44 * scale,
+                        color: Colors.white,
+                        shadows: const [Shadow(blurRadius: 6, color: Colors.black)],
+                      ),
                     ),
                   ),
                 ),
@@ -223,6 +297,8 @@ class _PlayerPageState extends State<PlayerPage> {
                 duration: const Duration(milliseconds: 200),
                 child: IgnorePointer(ignoring: !_controls, child: _overlay(context)),
               ),
+              // Fin d'épisode : « Épisode suivant dans 10 s ».
+              Positioned(right: 24, bottom: 120, child: _NextCountdown(room: room)),
               // X-Ray : glisse depuis le haut à gauche à la pause.
               Positioned(
                 left: 16,
@@ -340,6 +416,12 @@ class _PlayerPageState extends State<PlayerPage> {
                     icon: const Icon(Icons.favorite_border, color: Colors.white),
                     onPressed: _markMoment,
                   ),
+                if (_pipSupported)
+                  IconButton(
+                    tooltip: 'Image dans l\'image',
+                    icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                    onPressed: _enterPip,
+                  ),
                 IconButton(
                   tooltip: 'Pistes audio et sous-titres',
                   icon: const Icon(Icons.subtitles, color: Colors.white),
@@ -412,7 +494,7 @@ class _PlayerPageState extends State<PlayerPage> {
                     icon: const Icon(Icons.forward_10, color: Colors.white),
                     onPressed: () => room.seekBy(10),
                   ),
-                  _VolumeButton(player: player),
+                  _VolumeButton(room: room),
                 ],
                 const SizedBox(width: 8),
                 // Se met à jour quand la position OU la durée change (la durée arrive
@@ -503,6 +585,8 @@ class _PlayerPageState extends State<PlayerPage> {
                 _onlineSubtitles(this.context);
               },
             ),
+            const Divider(),
+            _PlaybackTuning(room: room),
             if (room.inRoom && !room.isHost) ...[
               const Divider(),
               SwitchListTile(
@@ -644,6 +728,140 @@ class _RateButtonState extends State<_RateButton> {
   }
 }
 
+/// Décalage des sous-titres et du son, taille des sous-titres.
+class _PlaybackTuning extends StatelessWidget {
+  const _PlaybackTuning({required this.room});
+  final RoomController room;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: room,
+    builder: (context, _) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const ListTile(title: Text('Réglages'), leading: Icon(Icons.tune)),
+        DelayStepper(
+          icon: Icons.subtitles_outlined,
+          title: 'Décalage des sous-titres',
+          help: 'En avance sur la voix : « + ». En retard : « − ». Touche le chiffre pour remettre à 0.',
+          value: room.subDelay,
+          onChanged: room.setSubDelay,
+        ),
+        DelayStepper(
+          icon: Icons.graphic_eq,
+          title: 'Décalage du son',
+          help: 'Son en avance sur l\'image : « + ». En retard : « − ».',
+          value: room.audioDelay,
+          onChanged: room.setAudioDelay,
+        ),
+        ValueListenableBuilder<double>(
+          valueListenable: room.subtitleScale,
+          builder: (context, scale, _) => ListTile(
+            leading: const Icon(Icons.format_size),
+            title: const Text('Taille des sous-titres'),
+            subtitle: Slider(
+              value: scale,
+              min: 0.5,
+              max: 2.5,
+              divisions: 20,
+              label: '${(scale * 100).round()} %',
+              onChanged: room.setSubtitleScale,
+            ),
+            trailing: Text('${(scale * 100).round()} %'),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Fin d'épisode : « Épisode suivant dans 10 s », lancé tout seul pour vous
+/// deux (par le PC de l'hôte), avec « Maintenant » et « Annuler ».
+class _NextCountdown extends StatefulWidget {
+  const _NextCountdown({required this.room});
+  final RoomController room;
+
+  @override
+  State<_NextCountdown> createState() => _NextCountdownState();
+}
+
+class _NextCountdownState extends State<_NextCountdown> {
+  Timer? _tick;
+  DateTime? _since;
+  String? _for;
+  bool _launching = false;
+
+  RoomController get room => widget.room;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => _update());
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _update() {
+    if (!mounted) return;
+    final id = room.current?.videoId;
+    if (id != _for) {
+      _for = id;
+      _since = null;
+      _launching = false;
+    }
+    if (!room.nextCountdownDue) {
+      if (_since != null) setState(() => _since = null);
+      return;
+    }
+    _since ??= DateTime.now();
+    final elapsed = DateTime.now().difference(_since!);
+    // L'hôte (ou seul·e) lance à 0 ; l'invité·e seulement si rien n'est venu 4 s après.
+    final limit = RoomSources.nextCountdown + (room.launchesNext ? Duration.zero : const Duration(seconds: 4));
+    if (elapsed >= limit && !_launching) {
+      unawaited(_go());
+      return;
+    }
+    setState(() {});
+  }
+
+  Future<void> _go() async {
+    final m = room.current;
+    if (m == null || m.nextVideoId == null || m.metaId == null || _launching) return;
+    setState(() => _launching = true);
+    final ok = await pactAllowsSolo(
+      context,
+      room,
+      metaId: m.metaId!,
+      videoId: m.nextVideoId!,
+      episodeLabel: m.nextLabel ?? 'Épisode suivant',
+    );
+    if (!ok || !await room.playNext()) {
+      room.cancelNextCountdown();
+      if (mounted) setState(() => _launching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final since = _since;
+    if (since == null) return const SizedBox.shrink();
+    final total = RoomSources.nextCountdown.inMilliseconds;
+    final left = (total - DateTime.now().difference(since).inMilliseconds).clamp(0, total);
+    return NextEpisodeCard(
+      secondsLeft: (left / 1000).ceil(),
+      progress: 1 - left / total,
+      label: room.current?.nextLabel,
+      launching: _launching,
+      onNow: _go,
+      onCancel: room.cancelNextCountdown,
+    );
+  }
+}
+
 /// « Épisode suivant » : vers la fin d'un épisode de série. La source est
 /// cherchée à l'avance, le lancement est donc quasi immédiat (pour vous deux).
 class _NextEpisodeButton extends StatefulWidget {
@@ -661,7 +879,8 @@ class _NextEpisodeButtonState extends State<_NextEpisodeButton> {
     final room = widget.room;
     final m = room.current;
     final d = room.player.state.duration.inMilliseconds;
-    if (m?.nextVideoId == null || d <= 0) return false;
+    // À la toute fin, le compte à rebours prend le relais.
+    if (m?.nextVideoId == null || d <= 0 || room.nextCountdownDue) return false;
     return room.player.state.position.inMilliseconds / d >= GameConfig.episodeEndFraction;
   }
 
@@ -782,8 +1001,9 @@ class _PlayButton extends StatelessWidget {
 }
 
 class _VolumeButton extends StatelessWidget {
-  const _VolumeButton({required this.player});
-  final Player player;
+  const _VolumeButton({required this.room});
+  final RoomController room;
+  Player get player => room.player;
 
   @override
   Widget build(BuildContext context) => StreamBuilder<double>(
@@ -796,7 +1016,7 @@ class _VolumeButton extends StatelessWidget {
           IconButton(
             tooltip: v == 0 ? 'Remettre le son' : 'Couper le son',
             icon: Icon(v == 0 ? Icons.volume_off : Icons.volume_up, color: Colors.white),
-            onPressed: () => player.setVolume(v == 0 ? 100 : 0),
+            onPressed: () => v == 0 ? room.unmute() : player.setVolume(0),
           ),
           SizedBox(
             width: 100,

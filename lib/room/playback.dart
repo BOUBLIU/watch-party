@@ -73,12 +73,13 @@ extension RoomPlayback on RoomController {
     _saveProgress();
     // Choix fait à la main : les sources essayées automatiquement sont oubliées.
     _triedSources.remove(media.videoId ?? media.metaId ?? media.url);
-    _resumeAfterSwitch = false;
     _openRetries = 0;
     if (inRoom) {
+      // Le salon démarre tout seul dès que tout le monde a ouvert la vidéo.
       _client!.send({'type': 'load', 'media': media.toJson(), 'position': startAt});
     } else {
       _loadedVersion = -1;
+      _resetDelays();
       current = media;
       usingRelay = false;
       remote = PlaybackState();
@@ -97,7 +98,25 @@ extension RoomPlayback on RoomController {
     library.record(m, _localPosition, d.inMilliseconds / 1000.0);
   }
 
-  String _urlFor(MediaInfo media) => usingRelay && _client != null ? _client!.relayUri.toString() : media.url;
+  /// Lien à ouvrir : celui du salon, ou le relais du PC de l'hôte (choisi, ou
+  /// imposé quand l'hôte ne peut pas partager le lien sans sa clé TorBox).
+  String _urlFor(MediaInfo media) =>
+      (usingRelay || media.url == LinkSecrets.relayOnly) && _client != null ? _client!.relayUri.toString() : media.url;
+
+  /// Le salon impose le relais pour ce média.
+  bool _relayOnly(MediaInfo media) => !isHost && media.url == LinkSecrets.relayOnly;
+
+  /// Dit au salon que la vidéo de cette version est ouverte ici (le départ
+  /// attend que tout le monde le soit). Vérifié toutes les 0,5 s.
+  void _reportReady() {
+    final c = _client;
+    if (c == null || !inRoom || _opening || remote.media == null || remote.version != _loadedVersion) return;
+    if (player.state.duration == Duration.zero) return;
+    final mark = '${identityHashCode(c)}:$_loadedVersion';
+    if (_readySent == mark) return;
+    _readySent = mark;
+    c.send({'type': 'ready', 'version': _loadedVersion});
+  }
 
   double get _localPosition => player.state.position.inMilliseconds / 1000.0;
 
@@ -133,7 +152,8 @@ extension RoomPlayback on RoomController {
     _loadedVersion = remote.version;
     current = media;
     if (!keepSource) {
-      usingRelay = !isHost && settings.preferRelay;
+      _resetDelays();
+      usingRelay = !isHost && (settings.preferRelay || media.url == LinkSecrets.relayOnly);
       _openRetries = 0;
     }
     _notify();
@@ -156,7 +176,7 @@ extension RoomPlayback on RoomController {
           await player.open(
             Media(
               _urlFor(m),
-              httpHeaders: usingRelay ? null : m.httpHeaders,
+              httpHeaders: usingRelay || _relayOnly(m) ? null : m.httpHeaders,
               start: start > 1 ? RoomController._dur(start) : null,
             ),
             play: false,
@@ -180,7 +200,6 @@ extension RoomPlayback on RoomController {
       _openFailure(current!);
       return;
     }
-    await _resumeIfSwitched();
     await _applyRemote();
   }
 
@@ -188,6 +207,8 @@ extension RoomPlayback on RoomController {
   Future<void> setRelay(bool relay) async {
     settings.preferRelay = relay;
     if (current == null || isHost || !inRoom || relay == usingRelay) return;
+    // Lien que seul le PC de l'hôte peut ouvrir : on reste sur le relais.
+    if (!relay && _relayOnly(current!)) return;
     usingRelay = relay;
     _loadedVersion = -1;
     await _openRemote(current!, keepSource: true);
@@ -254,6 +275,7 @@ extension RoomPlayback on RoomController {
   }
 
   void setWatching(bool value) {
+    scheduleMicrotask(_updateSystemControls);
     if (!value) {
       _saveProgress();
       library.flush();

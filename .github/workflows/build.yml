@@ -97,17 +97,46 @@ jobs:
 
   release:
     needs: [android, windows]
+    # Seule la branche principale devient une mise à jour : une branche d'essai
+    # est construite et testée, mais jamais proposée aux appareils.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Une publication à la fois, dans l'ordre d'arrivée (jamais annulée en
+    # plein envoi, ce qui laisserait une release à moitié remplacée).
+    concurrency:
+      group: release-latest
+      cancel-in-progress: false
     steps:
+      # Deux envois rapprochés peuvent finir dans le désordre : on ne publie que
+      # si ce commit est toujours le dernier de main et plus récent que la
+      # version en ligne.
+      - name: Toujours la dernière version ?
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          online=$(curl -sfL "https://github.com/${{ github.repository }}/releases/download/latest/version.json" | python3 -c "import json,sys; print(json.load(sys.stdin).get('build', 0))" 2>/dev/null || echo 0)
+          echo "main=$head, ce commit=$GITHUB_SHA, en ligne=$online, ce build=$BUILD"
+          if [ "$head" != "$GITHUB_SHA" ] || [ "$BUILD" -le "$online" ]; then
+            echo "::notice::Version plus récente déjà en route ou en ligne : publication ignorée."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       # L'historique sert au « Quoi de neuf » affiché dans l'app.
       - uses: actions/checkout@v4
+        if: steps.fresh.outputs.publish == 'true'
         with:
           fetch-depth: 60
           path: src
       - uses: actions/download-artifact@v4
+        if: steps.fresh.outputs.publish == 'true'
         with:
           merge-multiple: true
       - name: version.json
+        if: steps.fresh.outputs.publish == 'true'
         env:
           BUILD: ${{ github.run_number }}
           SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
@@ -135,6 +164,7 @@ jobs:
           PY
           head -c 600 version.json
       - name: Publier dans la release "latest"
+        if: steps.fresh.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

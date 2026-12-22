@@ -182,4 +182,12 @@ class Settings {
 
   bool get frenchFirst => _prefs.getBool('frenchFirst') ?? true;
   set frenchFirst(bool v) => _prefs.setBool('frenchFirst', v);
+
+  /// Volume du lecteur (0–100), gardé d'un lancement à l'autre.
+  double get volume => (_prefs.getDouble('volume') ?? 100).clamp(0, 100).toDouble();
+  set volume(double v) => _prefs.setDouble('volume', v.clamp(0, 100).toDouble());
+
+  /// Taille des sous-titres (1 = normale).
+  double get subtitleScale => (_prefs.getDouble('subtitleScale') ?? 1).clamp(0.5, 2.5).toDouble();
+  set subtitleScale(double v) => _prefs.setDouble('subtitleScale', v.clamp(0.5, 2.5).toDouble());
 }

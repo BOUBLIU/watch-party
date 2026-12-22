@@ -1,3 +1,5 @@
+import '../sync/secret_links.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -47,6 +49,8 @@ class Diag {
   }
 
   static void log(String message) {
+    // Jamais de clé TorBox (ou autre) dans le journal : il est copié, collé, envoyé.
+    message = LinkSecrets.redact(message);
     final now = DateTime.now().millisecondsSinceEpoch;
     // Le même message répété (ex. avertissement audio du lecteur) : écrit une
     // fois par minute au plus, pour ne pas solliciter le disque en boucle.

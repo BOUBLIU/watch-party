@@ -120,10 +120,9 @@ extension RoomSources on RoomController {
       Diag.log('Source : passage à ${SourcePicker.release(next)} (à ${at.round()} s)');
       final media = m.withSource(next.url!, next.httpHeaders);
       if (inRoom) {
-        // Le serveur relance la vidéo chez tout le monde, au même endroit ;
-        // la lecture reprend dès que la nouvelle source est ouverte ici.
-        _resumeAfterSwitch = resume;
-        _client!.send({'type': 'load', 'media': media.toJson(), 'position': at});
+        // Le serveur relance la vidéo chez tout le monde, au même endroit, et
+        // reprend dès que tout le monde l'a ouverte (sauf si on était en pause).
+        _client!.send({'type': 'load', 'media': media.toJson(), 'position': at, 'autoplay': resume});
       } else {
         current = media;
         _openRetries = 0;
@@ -140,15 +139,6 @@ extension RoomSources on RoomController {
     } finally {
       _switchingSource = false;
     }
-  }
-
-  /// Après un changement de source en salon : la nouvelle est ouverte ici
-  /// (PC de l'hôte), on relance la lecture pour tout le monde.
-  Future<void> _resumeIfSwitched() async {
-    if (!_resumeAfterSwitch || !isHost || !inRoom || player.state.duration == Duration.zero) return;
-    _resumeAfterSwitch = false;
-    _sendTransport('play', remote.position, playing: true);
-    await _applyRemote();
   }
 
   // ---------------------------------------------------- Épisode suivant
@@ -219,4 +209,37 @@ extension RoomSources on RoomController {
     await launch(media, startAt: startAt);
     return true;
   }
+
+  // ------------------------------------------- Compte à rebours de fin
+
+  /// Durée du compte à rebours avant l'épisode suivant.
+  static const nextCountdown = Duration(seconds: 10);
+
+  /// Le compte à rebours de fin d'épisode doit-il s'afficher ? (dernières
+  /// secondes ou vidéo terminée, s'il y a un épisode suivant et qu'il n'a pas
+  /// été refusé).
+  bool get nextCountdownDue {
+    final m = current;
+    final next = m?.nextVideoId;
+    final d = player.state.duration;
+    if (m == null || next == null || d == Duration.zero || _opening) return false;
+    if (_nextCancelledFor == (m.videoId ?? m.url)) return false;
+    final left = d - player.state.position;
+    return player.state.completed || left <= nextCountdown;
+  }
+
+  /// « Pas maintenant » : arrête le compte à rebours, pour tout le salon.
+  void cancelNextCountdown() {
+    final m = current;
+    if (m == null) return;
+    final id = m.videoId ?? m.url;
+    _nextCancelledFor = id;
+    if (inRoom) _client?.send({'type': 'nextCancel', 'videoId': id});
+    _notify();
+  }
+
+  /// Qui lance l'épisode suivant à la fin du compte : le PC de l'hôte (ou cet
+  /// appareil seul·e), pour ne pas le lancer deux fois. L'invité·e le lance
+  /// quand même si l'hôte ne l'a pas fait quelques secondes après.
+  bool get launchesNext => !inRoom || isHost;
 }

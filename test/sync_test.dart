@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/models.dart';
 import 'package:watch_party/services/addons.dart';
 import 'package:watch_party/sync/sync_client.dart';
+import 'package:watch_party/sync/secret_links.dart';
 import 'package:watch_party/sync/sync_server.dart';
 
 Future<Map<String, dynamic>> nextOf(SyncClient c, String type) =>
@@ -15,6 +16,8 @@ Future<PlaybackState> stateWhere(SyncClient c, bool Function(PlaybackState) test
       .timeout(const Duration(seconds: 5));
   return PlaybackState.fromJson(m['state']);
 }
+
+bool _hostNext = true;
 
 void main() {
   late SyncServer server;
@@ -51,8 +54,16 @@ void main() {
 
     // L'hôte lance un film : l'invitée reçoit le lien.
     final guestState = nextOf(guest, 'state');
-    host.send({'type': 'load', 'media': MediaInfo(title: 'Dune', url: 'https://example.com/dune.mkv').toJson()});
+    host.send({
+      'type': 'load',
+      'media': MediaInfo(title: 'Dune', url: 'https://example.com/dune.mkv').toJson(),
+      'autoplay': false,
+    });
     var st = PlaybackState.fromJson((await guestState)['state']);
+    // Les deux ont ouvert la vidéo.
+    for (final c in [host, guest]) {
+      c.send({'type': 'ready', 'version': 1});
+    }
     expect(st.media!.title, 'Dune');
     expect(st.media!.url, 'https://example.com/dune.mkv');
     expect(st.playing, isFalse);
@@ -126,8 +137,11 @@ void main() {
     await w;
 
     final loaded = stateWhere(host, (s) => s.media != null);
-    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson()});
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson(), 'autoplay': false});
     await loaded;
+    for (final c in [host, guest]) {
+      c.send({'type': 'ready', 'version': 1});
+    }
     final playing = stateWhere(host, (s) => s.playing);
     host.send({'type': 'play', 'position': 100.0});
     final p = await playing;
@@ -157,6 +171,179 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(server.state.playing, isFalse);
 
+    await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('lancement : démarre tout seul quand les deux ont ouvert la vidéo', () async {
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+
+    final waiting = stateWhere(host, (s) => s.media != null && !s.playing && s.waitingFor != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson(), 'position': 30.0});
+    final ws = await waiting;
+    expect(ws.waitingFor, 'Léa', reason: 'on affiche l\'autre appareil');
+
+    // L'hôte est prêt, pas encore elle : rien ne démarre.
+    host.send({'type': 'ready', 'version': ws.version});
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(server.state.playing, isFalse);
+
+    // Elle aussi : départ programmé, pour tout le monde, à 30 s.
+    final started = stateWhere(guest, (s) => s.playing);
+    guest.send({'type': 'ready', 'version': ws.version});
+    final st = await started;
+    expect(st.position, 30.0);
+    expect(st.waitingFor, isNull);
+    expect(st.updatedAt - SyncServer.now(), greaterThan(0));
+    await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('« Lecture » pendant que l\'autre ouvre encore la vidéo : on l\'attend', () async {
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+
+    final loaded = stateWhere(host, (s) => s.media != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson(), 'autoplay': false});
+    final v = (await loaded).version;
+    host.send({'type': 'ready', 'version': v});
+
+    final waits = stateWhere(host, (s) => !s.playing && s.waitingFor == 'Léa');
+    host.send({'type': 'play', 'position': 5.0});
+    await waits;
+    final go = stateWhere(host, (s) => s.playing);
+    guest.send({'type': 'ready', 'version': v});
+    expect((await go).position, 5.0);
+    await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('clé TorBox : l\'invitée ne reçoit jamais le lien qui la contient', () async {
+    await server.stop();
+    const key = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+    const resolve =
+        'https://torrentio.strem.fun/resolve/torbox/$key/aabbccddeeff00112233445566778899aabbccdd/null/0/Film.mkv';
+    var finalUrl = 'https://cdn.torbox.example/dl/abc/Film.mkv?token=dl123';
+    server = SyncServer(
+      // Seul « Boub » est l'hôte : l'invitée se connecte aussi en local ici.
+      isHostAddress: (_) => _hostNext,
+      resolveLink: (url, headers) async {
+        expect(url, resolve);
+        return finalUrl;
+      },
+    );
+    await server.start(port: 0);
+    final host = client();
+    final guest = client();
+    _hostNext = true;
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    _hostNext = false;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+    final seen = <String>[];
+    guest.messages.listen((m) => seen.add(m.toString()));
+
+    // L'hôte lance la source : l'invitée reçoit le lien final, sans la clé.
+    var gs = stateWhere(guest, (s) => s.media != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'Film', url: resolve).toJson(), 'autoplay': false});
+    expect((await gs).media!.url, finalUrl);
+
+    // Lien final impossible à obtenir sans clé : l'invitée passe par le relais.
+    finalUrl = resolve;
+    gs = stateWhere(guest, (s) => s.version == 2);
+    final hs = stateWhere(host, (s) => s.version == 2);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'Film', url: resolve).toJson(), 'autoplay': false});
+    expect((await gs).media!.url, LinkSecrets.relayOnly);
+    expect((await hs).media!.url, resolve, reason: 'l\'hôte garde le vrai lien');
+
+    // Ses sources passent par l'hôte : références opaques à la place des liens.
+    final ref = server.links.hide(resolve, null);
+    expect(ref, isNot(contains(key)));
+    finalUrl = 'https://cdn.torbox.example/dl/xyz/Film.mkv';
+    gs = stateWhere(guest, (s) => s.version == 3);
+    guest.send({'type': 'load', 'media': MediaInfo(title: 'Film', url: ref).toJson(), 'autoplay': false});
+    expect((await gs).media!.url, finalUrl);
+
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(seen.where((m) => m.contains(key)), isEmpty);
+    await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('coupure pendant le départ : on démarre sans celle qui est partie', () async {
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+
+    final waiting = stateWhere(host, (s) => s.waitingFor == 'Léa');
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson()});
+    final v = (await waiting).version;
+    host.send({'type': 'ready', 'version': v});
+    final started = stateWhere(host, (s) => s.playing);
+    await guest.close();
+    expect((await started).waitingFor, isNull);
+    await host.close();
+  });
+
+  test('reconnexion : elle retrouve la vidéo en cours, au bon endroit, et le salon l\'attend', () async {
+    final host = client();
+    var guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+
+    final loaded = stateWhere(host, (s) => s.media != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'https://e.x/x.mkv').toJson(), 'autoplay': false});
+    final v = (await loaded).version;
+    for (final c in [host, guest]) {
+      c.send({'type': 'ready', 'version': v});
+    }
+    final playing = stateWhere(host, (s) => s.playing);
+    host.send({'type': 'play', 'position': 50.0});
+    await playing;
+
+    // Wi-Fi qui saute chez elle : la lecture continue chez l'hôte.
+    await guest.close();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(server.state.playing, isTrue);
+
+    // Elle revient : même vidéo (même version, rien à recharger), position qui a avancé.
+    guest = client();
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    final back = PlaybackState.fromJson((await w)['state']);
+    expect(back.version, v);
+    expect(back.playing, isTrue);
+    expect(back.positionAt(SyncServer.now()), greaterThan(50.0));
+
+    // Le temps de rouvrir la vidéo, elle charge : le salon l'attend, puis repart.
+    final paused = stateWhere(host, (s) => !s.playing && s.waitingFor == 'Léa');
+    guest.send({'type': 'status', 'buffering': true});
+    await paused;
+    final resumed = stateWhere(host, (s) => s.playing);
+    guest.send({'type': 'ready', 'version': v});
+    guest.send({'type': 'status', 'buffering': false});
+    await resumed;
     await Future.wait([host.close(), guest.close()]);
   });
 

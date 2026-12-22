@@ -7,7 +7,56 @@ extension RoomGame on RoomController {
     final store = GameStore(File('${dir.path}/choupiflix-jeu.json'));
     final engine = GameEngine(data: store.load());
     _store = store;
+    if (store.warning != null) {
+      Diag.log('Jeu : ${store.warning}');
+      storeWarning.value = store.warning;
+    }
     return engine;
+  }
+
+  /// Dossier où l'export est écrit (Téléchargements sur PC).
+  Future<Directory> _exportDir() async {
+    if (!Platform.isAndroid) {
+      final d = await getDownloadsDirectory();
+      if (d != null) return d;
+    }
+    return getApplicationDocumentsDirectory();
+  }
+
+  /// Sauvegardes du jeu disponibles sur le PC de l'hôte : copies datées puis
+  /// exports trouvés dans le dossier des téléchargements.
+  Future<List<GameBackup>> gameBackups() async {
+    final store = _store;
+    if (store == null) return const [];
+    final out = [...store.backups()];
+    try {
+      final dir = await _exportDir();
+      for (final f in dir.listSync().whereType<File>()) {
+        final name = f.uri.pathSegments.last;
+        if (name.startsWith('choupiflix-jeu') && name.endsWith('.json')) out.add(GameBackup(f, f.lastModifiedSync()));
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// Exporte l'historique du jeu dans un fichier (sur le PC de l'hôte).
+  Future<File> exportGame() async {
+    final store = _store, engine = _engine;
+    if (store == null || engine == null || !isHost || testMode) throw GameError('Seul le PC de l\'hôte garde le jeu.');
+    final dir = await _exportDir();
+    return store.export(engine.data, File('${dir.path}/${store.exportName()}'));
+  }
+
+  /// Remplace l'historique du jeu par [source] (le fichier actuel est gardé à côté).
+  Future<void> importGame(File source) async {
+    final store = _store, engine = _engine;
+    if (store == null || engine == null || !isHost || testMode) throw GameError('Seul le PC de l\'hôte garde le jeu.');
+    try {
+      engine.restore(store.import(source));
+    } on FormatException catch (e) {
+      throw GameError('Fichier illisible : ${e.message}');
+    }
+    Diag.log('Jeu : sauvegarde importée (${source.uri.pathSegments.last})');
   }
 
   /// Après chaque changement : envoi aux apps (branché par le serveur) puis

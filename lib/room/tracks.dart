@@ -76,4 +76,116 @@ extension RoomTracks on RoomController {
 
   Future<void> useSubtitle(SubtitleSource s) =>
       player.setSubtitleTrack(SubtitleTrack.uri(s.url, title: s.lang, language: s.lang));
+
+  // ------------------------------------------------- Réglages de lecture
+
+  Future<void> _setMpv(String name, String value) async {
+    final native = player.platform;
+    if (native is! NativePlayer) return;
+    try {
+      await native.setProperty(name, value);
+    } catch (e) {
+      Diag.log('Lecteur : réglage $name impossible ($e)');
+    }
+  }
+
+  static double _step(double v) => (v * 20).round() / 20; // pas de 50 ms
+
+  /// Décale les sous-titres : positif = plus tard, négatif = plus tôt.
+  Future<void> setSubDelay(double seconds) async {
+    subDelay = _step(seconds.clamp(-60, 60).toDouble());
+    await _setMpv('sub-delay', subDelay.toStringAsFixed(2));
+    _notify();
+  }
+
+  /// Décale le son (vidéo mal calée, enceinte Bluetooth…).
+  Future<void> setAudioDelay(double seconds) async {
+    audioDelay = _step(seconds.clamp(-10, 10).toDouble());
+    await _setMpv('audio-delay', audioDelay.toStringAsFixed(2));
+    _notify();
+  }
+
+  /// Nouvelle vidéo : les décalages repartent de zéro.
+  void _resetDelays() {
+    if (subDelay != 0) unawaited(setSubDelay(0));
+    if (audioDelay != 0) unawaited(setAudioDelay(0));
+  }
+
+  void setSubtitleScale(double scale) {
+    settings.subtitleScale = scale;
+    subtitleScale.value = settings.subtitleScale;
+  }
+
+  /// Volume gardé pour le prochain lancement (pas le silence : couper le son
+  /// reste une action du moment).
+  void _rememberVolume(double v) {
+    if (v <= 0) return;
+    _volumeSave?.cancel();
+    _volumeSave = Timer(const Duration(milliseconds: 600), () => settings.volume = v);
+  }
+
+  /// Rétablit le son après l'avoir coupé.
+  Future<void> unmute() => player.setVolume(settings.volume > 0 ? settings.volume : 100);
+
+  // --------------------------- Écran verrouillé et image dans l'image
+
+  /// Met à jour les commandes du système (Android) et l'image dans l'image
+  /// automatique : seulement quand le lecteur est ouvert sur une vidéo.
+  void _updateSystemControls() {
+    final m = current;
+    final show = m != null && watching;
+    final playing = player.state.playing;
+    if (!show) {
+      if (_systemControlsKey != null) {
+        _systemControlsKey = null;
+        unawaited(MediaControls.clear());
+        unawaited(Pip.setAutoEnter(false));
+      }
+      return;
+    }
+    final d = player.state.duration;
+    // Envoyé quand quelque chose change (le système fait avancer la position
+    // tout seul pendant la lecture), et toutes les 30 s pour rester calé.
+    final key = '${m.url}|$playing|${d.inSeconds}|${m.nextVideoId}';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (key == _systemControlsKey && now - _systemControlsAt < 30000) return;
+    if (_systemControlsKey == null && MediaControls.supported && settings.raw('askedNotifications') == null) {
+      settings.setRaw('askedNotifications', '1');
+      unawaited(MediaControls.askPermission());
+    }
+    _systemControlsKey = key;
+    _systemControlsAt = now;
+    unawaited(
+      MediaControls.update(
+        title: m.name ?? m.title,
+        subtitle: m.episodeLabel ?? (inRoom ? 'Choupiflix · en salon' : 'Choupiflix'),
+        playing: playing,
+        position: player.state.position,
+        duration: d,
+        hasNext: m.nextVideoId != null,
+      ),
+    );
+    final w = player.state.width, h = player.state.height;
+    unawaited(Pip.setAutoEnter(playing, width: w ?? 16, height: h ?? 9));
+  }
+
+  /// Bouton de l'écran verrouillé, de la notification ou de l'image dans l'image.
+  void _onSystemAction(String action, int? positionMs) {
+    switch (action) {
+      case 'play':
+        if (!player.state.playing) unawaited(togglePlay());
+      case 'pause':
+        if (player.state.playing) unawaited(togglePlay());
+      case 'rewind':
+        unawaited(seekBy(-10));
+      case 'forward':
+        unawaited(seekBy(10));
+      case 'seek':
+        if (positionMs != null) unawaited(seekTo(Duration(milliseconds: positionMs)));
+      case 'next':
+        unawaited(playNext());
+    }
+    _systemControlsKey = null; // renvoie l'état tout de suite
+    Timer(const Duration(milliseconds: 300), _updateSystemControls);
+  }
 }

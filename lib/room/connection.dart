@@ -312,6 +312,9 @@ extension RoomConnection on RoomController {
               : c.completeError(GameError((msg['error'] as String?) ?? 'Action refusée.'));
         }
         return;
+      case 'nextCancel':
+        final v = msg['videoId'];
+        if (v is String) _nextCancelledFor = v;
       case 'reaction':
         _reactions.add(((msg['from'] as String?) ?? '', (msg['emoji'] as String?) ?? ''));
     }
