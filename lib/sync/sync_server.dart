@@ -13,7 +13,8 @@ import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
 import 'host_services.dart';
 import 'protocol.dart';
-import 'secret_links.dart';
+import '../services/room_code.dart';
+import '../services/secret_links.dart';
 
 /// Serveur de salon, lancé directement par l'app sur le PC de l'hôte.
 ///
@@ -224,12 +225,6 @@ class SyncServer {
   bool get running => _http != null;
   PlaybackState get state => _state;
   int get memberCount => _clients.where((c) => c.name != null).length;
-
-  static String generateCode() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    final r = Random.secure();
-    return List.generate(6, (_) => chars[r.nextInt(chars.length)]).join();
-  }
 
   static int now() => DateTime.now().millisecondsSinceEpoch;
 

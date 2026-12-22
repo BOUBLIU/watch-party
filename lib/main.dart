@@ -9,13 +9,13 @@ import 'services/diag.dart';
 import 'services/library.dart';
 import 'services/settings.dart';
 import 'services/windows_installer.dart';
-import 'ui/components.dart';
-import 'ui/launch_animation.dart';
-import 'ui/onboarding_page.dart';
-import 'ui/shell.dart';
-import 'ui/test_banner.dart';
-import 'ui/update_ui.dart';
-import 'ui/theme.dart';
+import 'ui/common/components.dart';
+import 'ui/app/launch_animation.dart';
+import 'ui/app/onboarding_page.dart';
+import 'ui/app/shell.dart';
+import 'ui/app/test_banner.dart';
+import 'ui/app/update_ui.dart';
+import 'ui/common/theme.dart';
 
 Future<void> main(List<String> args) async {
   // Mode installation d'une mise à jour (Windows) : pas d'interface.
