@@ -54,8 +54,14 @@ class Pip {
     _wire();
     try {
       await _channel.invokeMethod('setAllowed', {'allowed': allowed, 'width': width, 'height': height});
-    } catch (_) {}
+    } catch (e) {
+      // Appelé toutes les 30 s pendant la lecture : on ne le note qu'une fois.
+      if (!_autoEnterFailed) Diag.log('Image dans l\'image automatique impossible : $e');
+      _autoEnterFailed = true;
+    }
   }
+
+  static bool _autoEnterFailed = false;
 
   static Future<void> enter({int width = 16, int height = 9}) async {
     try {
@@ -287,7 +293,10 @@ class _WindowsPip {
       } finally {
         calloc.free(v);
       }
-    } catch (_) {}
+    } catch (e) {
+      // Seulement l'arrondi des coins : la petite fenêtre marche sans.
+      Diag.log('Coins arrondis de la petite fenêtre impossibles : $e');
+    }
   }
 
   static double _scale(int hwnd) {

@@ -18,6 +18,7 @@ import 'next_episode.dart';
 import 'playback_tuning.dart';
 import 'player_buttons.dart';
 import 'player_overlays.dart';
+import 'pip_view.dart';
 
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key, required this.room});
@@ -48,7 +49,6 @@ class _PlayerPageState extends State<PlayerPage> {
 
   /// Image dans l'image possible sur cet appareil.
   bool _pipSupported = false;
-  bool _pipHover = false;
 
   @override
   void initState() {
@@ -186,100 +186,7 @@ class _PlayerPageState extends State<PlayerPage> {
       ),
     );
     if (!pc) return video;
-    return Focus(
-      focusNode: _focus,
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _pipHover = true),
-        onHover: (_) {
-          if (!_pipHover) setState(() => _pipHover = true);
-        },
-        onExit: (_) => setState(() => _pipHover = false),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanStart: (_) => Pip.dragMove(),
-              onDoubleTap: Pip.exit,
-              child: MouseRegion(cursor: SystemMouseCursors.move, child: video),
-            ),
-            if (_pipHover) ...[
-              const IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.black54, Colors.black12, Colors.black54],
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 4,
-                right: 4,
-                child: IconButton(
-                  tooltip: 'Agrandir (double-clic)',
-                  icon: const Icon(Icons.open_in_full, color: Colors.white, size: 20),
-                  onPressed: Pip.exit,
-                ),
-              ),
-              Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Reculer de 10 s (←)',
-                      iconSize: 30,
-                      icon: const Icon(Icons.replay_10, color: Colors.white),
-                      onPressed: () => room.seekBy(-10),
-                    ),
-                    const SizedBox(width: 6),
-                    PlayPauseButton(room: room, size: 40),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Avancer de 10 s (→)',
-                      iconSize: 30,
-                      icon: const Icon(Icons.forward_10, color: Colors.white),
-                      onPressed: () => room.seekBy(10),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(left: 10, right: 10, bottom: 8, child: PipProgress(player: player)),
-            ],
-            // Bords et coins : on tire pour agrandir ou rétrécir.
-            for (final (h, v) in const [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)])
-              _resizeHandle(h, v),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _resizeHandle(int h, int v) {
-    const edge = 6.0, corner = 14.0;
-    final cursor = switch ((h, v)) {
-      (0, _) => SystemMouseCursors.resizeUpDown,
-      (_, 0) => SystemMouseCursors.resizeLeftRight,
-      (-1, -1) || (1, 1) => SystemMouseCursors.resizeUpLeftDownRight,
-      _ => SystemMouseCursors.resizeUpRightDownLeft,
-    };
-    final isCorner = h != 0 && v != 0;
-    return Positioned(
-      left: h == 1 ? null : (h == -1 ? 0 : (isCorner ? null : corner)),
-      right: h == -1 ? null : (h == 1 ? 0 : (isCorner ? null : corner)),
-      top: v == 1 ? null : (v == -1 ? 0 : corner),
-      bottom: v == -1 ? null : (v == 1 ? 0 : corner),
-      width: h == 0 ? null : (isCorner ? corner : edge),
-      height: v == 0 ? null : (isCorner ? corner : edge),
-      child: MouseRegion(
-        cursor: cursor,
-        child: GestureDetector(behavior: HitTestBehavior.opaque, onPanStart: (_) => Pip.dragResize(h, v)),
-      ),
-    );
+    return PipWindow(room: room, video: video, focusNode: _focus, onKey: _onKey);
   }
 
   void _showReaction(String from, String emoji) {

@@ -42,7 +42,7 @@ GitHub Actions construit et teste l'APK et le zip à chaque push, sur toutes les
 | `lib/ui/common/` | Thème, composants et widgets partagés, couleur des affiches |
 | `lib/ui/app/` | Coque (onglets), animation de lancement, premier lancement, bandeau du mode test, fenêtres de mise à jour |
 | `lib/ui/catalog/` | Accueil, Films/Séries, fiche, choix des sources |
-| `lib/ui/player/` | Lecteur (`player_page.dart`) et ses morceaux : barre de progression, épisode suivant, réglages, boutons, surimpressions, X-Ray |
+| `lib/ui/player/` | Lecteur (`player_page.dart`) et ses morceaux : barre de progression, épisode suivant, réglages, boutons, surimpressions, petite fenêtre PC (`pip_view.dart`), X-Ray |
 | `lib/ui/room/` | Regarder ensemble, discussion |
 | `lib/ui/game/` | Onglet « Nous » : frise, paris, boutique, pacte, stats, fin d'épisode |
 | `lib/ui/swipe/`, `lib/ui/settings/` | Swipe, Réglages |
