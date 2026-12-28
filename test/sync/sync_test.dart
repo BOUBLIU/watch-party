@@ -511,6 +511,27 @@ void main() {
     await upstream.close(force: true);
   });
 
+  test('relais : source injoignable = erreur 502, pas une vidéo vide « réussie »', () async {
+    final dead = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final deadPort = dead.port;
+    await dead.close(force: true);
+
+    final c = client();
+    final w = nextOf(c, 'welcome');
+    await c.connect(name: 'Boub', isHost: true);
+    await w;
+    final s = nextOf(c, 'state');
+    c.send({'type': 'load', 'media': MediaInfo(title: 'X', url: 'http://127.0.0.1:$deadPort/x.mkv').toJson()});
+    await s;
+
+    final http = HttpClient();
+    final res = await (await http.getUrl(c.relayUri)).close();
+    expect(res.statusCode, HttpStatus.badGateway);
+    await res.drain<void>();
+    http.close(force: true);
+    await c.close();
+  });
+
   test('normalisation des URLs d\'addon', () {
     expect(AddonService.normalize('stremio://stremio.torbox.app/abc/manifest.json'), 'https://stremio.torbox.app/abc');
     expect(AddonService.normalize(' https://x.y/conf/manifest.json '), 'https://x.y/conf');

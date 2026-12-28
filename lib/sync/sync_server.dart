@@ -296,10 +296,18 @@ class SyncServer {
           ..write('Choupiflix : le serveur fonctionne.');
         await req.response.close();
       }
-    } catch (_) {
+    } catch (e) {
+      Diag.log('Salon : requête $path en erreur (${e.runtimeType})');
+      try {
+        req.response.statusCode = HttpStatus.internalServerError;
+      } on StateError {
+        // En-têtes déjà partis (vidéo en cours d'envoi) : on ne peut plus que fermer.
+      }
       try {
         await req.response.close();
-      } catch (_) {}
+      } catch (_) {
+        // Connexion déjà coupée par l'appareil : rien de plus à faire.
+      }
     }
   }
 
@@ -754,14 +762,23 @@ class SyncServer {
       req.response.statusCode = HttpStatus.notFound;
       return req.response.close();
     }
-    final upstreamReq = req.method == 'HEAD'
-        ? await client.headUrl(Uri.parse(url))
-        : await client.getUrl(Uri.parse(url));
-    upstreamReq.followRedirects = true;
-    (p != null ? p.headers : media.httpHeaders)?.forEach(upstreamReq.headers.set);
-    final range = req.headers.value(HttpHeaders.rangeHeader);
-    if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
-    final upstream = await upstreamReq.close();
+    final HttpClientResponse upstream;
+    try {
+      final upstreamReq = req.method == 'HEAD'
+          ? await client.headUrl(Uri.parse(url))
+          : await client.getUrl(Uri.parse(url));
+      upstreamReq.followRedirects = true;
+      (p != null ? p.headers : media.httpHeaders)?.forEach(upstreamReq.headers.set);
+      final range = req.headers.value(HttpHeaders.rangeHeader);
+      if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
+      upstream = await upstreamReq.close();
+    } catch (e) {
+      // Source injoignable : le lecteur doit le savoir (502), pas recevoir une
+      // vidéo vide qui a l'air réussie. Seul le nom du site est noté.
+      Diag.log('Relais : source injoignable (${Uri.tryParse(url)?.host ?? '?'}, ${e.runtimeType})');
+      req.response.statusCode = HttpStatus.badGateway;
+      return req.response.close();
+    }
 
     final res = req.response;
     res.statusCode = upstream.statusCode;
