@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/config.dart';
 import '../../game/engine.dart';
+import '../../game/model.dart' show BetStatus;
 import '../../game/views.dart';
 import '../../room_controller.dart';
 import 'bets_widgets.dart';
@@ -32,12 +33,11 @@ class EpisodeEndPage extends StatelessWidget {
         builder: (context, view, _) {
           final ep = gameEpisode(view, episodeKey);
           // Paris qui portaient sur cet épisode : résultats d'abord.
-          final results = (view?['bets'] as List? ?? const [])
-              .cast<Map<String, dynamic>>()
+          final results = (view == null ? const <BetView>[] : GameView(view).bets)
               .where(
                 (b) =>
-                    b['targetKey'] == episodeKey &&
-                    (b['awaitingResults'] == true || (b['status'] == 'settled' && b['decidedBy'] != 'sans mise')),
+                    b.targetKey == episodeKey &&
+                    (b.awaitingResults || (b.status == BetStatus.settled && b.decidedBy != 'sans mise')),
               )
               .toList();
           if (ep == null && results.isEmpty) return const Center(child: CircularProgressIndicator());
@@ -50,7 +50,7 @@ class EpisodeEndPage extends StatelessWidget {
                   if (results.isNotEmpty) ...[
                     const Text('Résultats des paris', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 10),
-                    for (final b in results) BetCard(key: ValueKey(b['id']), room: room, bet: b, view: view!),
+                    for (final b in results) BetCard(key: ValueKey(b.id), room: room, bet: b, view: view!),
                     const SizedBox(height: 24),
                   ],
                   if (ep != null) ...[

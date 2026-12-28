@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/game/engine.dart';
+import 'package:watch_party/game/model.dart' show BetStatus, Verdict;
 import 'package:watch_party/game/views.dart';
 
 import 'helpers.dart';
@@ -121,6 +122,72 @@ void main() {
     });
   }
 
+  for (final (name, transport) in [
+    ('PC de l\'hôte', (Map<String, dynamic> v) => v),
+    ('invitée (JSON)', (Map<String, dynamic> v) => jsonDecode(jsonEncode(v)) as Map<String, dynamic>),
+  ]) {
+    test('un pari, de la mise au résultat : $name', () {
+      clock = FakeClock();
+      final g = newGame(clock);
+      g.episodeEnded(a, ep(1), together: true);
+      final id = g.proposeBet(a, 'tt1:1:1', 'Darcy sourit', 0.15).id;
+      g.wager(a, id, yes: true, stake: 20);
+      g.wager(b, id, yes: false, stake: 10);
+      BetView bet(String me) => GameView(transport(g.view(me))).bets.firstWhere((x) => x.id == id);
+
+      // Ouvert : chez B, la mise de A est cachée.
+      final open = bet(b);
+      keysPresent(open.json, [
+        'id',
+        'text',
+        'authorName',
+        'byMe',
+        'probability',
+        'sourceKey',
+        'targetKey',
+        'targetLabel',
+        'oddsYes',
+        'oddsNo',
+        'status',
+        'awaitingResults',
+        'mine',
+        'others',
+        'myClaim',
+        'otherClaims',
+        'disputed',
+        'verdict',
+        'explanation',
+        'decidedBy',
+        'gain',
+      ], 'pari');
+      expect((open.text, open.authorName, open.byMe), ('Darcy sourit', 'Boub', false));
+      expect((open.sourceKey, open.targetKey, open.targetLabel), ('tt1:1:1', 'tt1:1:2', 'S1:É2'));
+      expect((open.probability, open.oddsYes, open.status), (0.15, 6.7, BetStatus.open));
+      expect((open.mine!.yes, open.mine!.stake), (false, 10));
+      expect(open.others[a]!.yes, isNull, reason: 'mise de A cachée tant que le pari est ouvert');
+      expect(bet(a).byMe, isTrue);
+
+      // L'épisode visé se lance : mises révélées.
+      g.episodeLaunched('tt1:1:2');
+      expect((bet(b).status, bet(b).others[a]!.yes, bet(b).others[a]!.stake), (BetStatus.closed, true, 20));
+
+      // Fini : chacun répond, réponse de l'autre cachée jusqu'à la sienne.
+      g.episodeEnded(a, ep(2), together: true);
+      g.claim(a, id, realized: true);
+      expect(bet(b).awaitingResults, isTrue);
+      expect(bet(b).otherClaims, {a: null});
+      expect(bet(a).myClaim, isTrue);
+      g.claim(b, id, realized: true);
+      final done = bet(a);
+      expect(
+        (done.status, done.verdict, done.decidedBy, done.disputed),
+        (BetStatus.settled, Verdict.realise, 'accord', false),
+      );
+      expect(done.otherClaims, {b: true});
+      expect(done.gain, 134);
+    });
+  }
+
   test('vue vide ou incomplète : des valeurs vides, pas de plantage', () {
     const v = GameView({});
     expect(v.me, '');
@@ -135,5 +202,9 @@ void main() {
     expect(e.mine, isNull);
     expect(e.others, isEmpty);
     expect(e.moments, isEmpty);
+    const bet = BetView({});
+    expect((bet.status, bet.verdict, bet.mine, bet.gain, bet.oddsYes), (BetStatus.closed, null, null, 0, 1.0));
+    expect(bet.others, isEmpty);
+    expect(bet.otherClaims, isEmpty);
   });
 }
