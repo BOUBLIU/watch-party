@@ -263,7 +263,9 @@ class SyncServer {
     _clients.clear();
     try {
       await Future.wait(closing).timeout(const Duration(seconds: 2));
-    } catch (_) {}
+    } catch (_) {
+      // Un appareil ne répond plus : le salon se ferme sans l'attendre.
+    }
     _relayClient?.close(force: true);
     _relayClient = null;
     await _http?.close(force: true);
@@ -328,7 +330,10 @@ class SyncServer {
         try {
           final msg = jsonDecode(data);
           if (msg is Map) _onMessage(client, msg);
-        } catch (_) {}
+        } catch (e, st) {
+          // Message illisible ou erreur en le traitant : le salon continue. Seul le type est noté (jamais le contenu).
+          Diag.log('Salon : message ignoré (${e.runtimeType}) ${st.toString().split("\n").first}');
+        }
       },
       onDone: () => _detach(client),
       onError: (_) => _detach(client),

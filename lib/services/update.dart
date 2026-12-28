@@ -156,7 +156,9 @@ class UpdateService extends ChangeNotifier {
     try {
       final tmp = await getTemporaryDirectory();
       await removeDownloads(Directory('${tmp.path}${Platform.pathSeparator}updates'), installedBuild);
-    } catch (_) {}
+    } catch (_) {
+      // Ménage seulement : retenté au prochain lancement.
+    }
     if (!Platform.isWindows) return;
     await removeLeftovers(File(Platform.resolvedExecutable).parent);
     try {
@@ -167,10 +169,14 @@ class UpdateService extends ChangeNotifier {
         if (e is Directory && base.startsWith(stagingPrefix) || e is File && oldScript) {
           try {
             await e.delete(recursive: true);
-          } catch (_) {}
+          } catch (_) {
+            // Encore utilisé (Windows) : retenté au prochain lancement.
+          }
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Dossier temporaire illisible : rien à ranger.
+    }
   }
 
   /// Supprime les fichiers mis de côté pendant l'installation (`*.choupiflix-old`).
@@ -187,10 +193,14 @@ class UpdateService extends ChangeNotifier {
           if (f is File && f.path.endsWith(leftoverSuffix)) {
             try {
               await f.delete();
-            } catch (_) {}
+            } catch (_) {
+              // Encore utilisé (Windows) : retenté au prochain lancement.
+            }
           }
         }
-      } catch (_) {}
+      } catch (_) {
+        // Dossier illisible : on passe au suivant.
+      }
     }
   }
 
@@ -203,7 +213,9 @@ class UpdateService extends ChangeNotifier {
       if (f is File && n != null && n <= installed) {
         try {
           await f.delete();
-        } catch (_) {}
+        } catch (_) {
+          // Encore ouvert : retenté au prochain lancement.
+        }
       }
     }
   }

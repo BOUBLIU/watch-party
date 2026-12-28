@@ -38,7 +38,9 @@ extension RoomHostLink on RoomController {
     try {
       await game('host.diag', {'lines': fresh});
       settings.setRaw('diagSentLast', fresh.last);
-    } catch (_) {}
+    } catch (_) {
+      // Hôte injoignable : diagSentLast ne bouge pas, ces lignes repartent au prochain envoi.
+    }
   }
 
   /// Sources pour un titre : cherchées par le PC de l'hôte quand le salon est

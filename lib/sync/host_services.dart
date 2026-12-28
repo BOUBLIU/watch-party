@@ -92,7 +92,9 @@ class HostServices {
       try {
         final first = f.readAsLinesSync().firstOrNull ?? '';
         if (first.startsWith('# Journal de ')) name = first.substring('# Journal de '.length);
-      } catch (_) {}
+      } catch (_) {
+        // Première ligne illisible : on garde le nom du fichier.
+      }
       out.add((name: name, file: f));
     }
     return out;
