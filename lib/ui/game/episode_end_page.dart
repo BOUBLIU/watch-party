@@ -24,7 +24,7 @@ class EpisodeEndPage extends StatelessWidget {
         title: ValueListenableBuilder<Map<String, dynamic>?>(
           valueListenable: room.gameView,
           builder: (context, view, _) =>
-              Text(gameEpisode(view, episodeKey)?['isSeries'] == false ? 'Fin du film' : 'Fin de l\'épisode'),
+              Text(gameEpisode(view, episodeKey)?.isSeries == false ? 'Fin du film' : 'Fin de l\'épisode'),
         ),
       ),
       body: ValueListenableBuilder<Map<String, dynamic>?>(
@@ -54,10 +54,7 @@ class EpisodeEndPage extends StatelessWidget {
                     const SizedBox(height: 24),
                   ],
                   if (ep != null) ...[
-                    Text(
-                      ep['title'] as String? ?? '',
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-                    ),
+                    Text(ep.title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 20),
                     RatingCard(room: room, episode: ep, view: view!),
                     const SizedBox(height: 28),
@@ -73,21 +70,14 @@ class EpisodeEndPage extends StatelessWidget {
   }
 }
 
-Map<String, dynamic>? gameEpisode(Map<String, dynamic>? view, String key) {
-  final list = view?['episodes'];
-  if (list is! List) return null;
-  for (final e in list) {
-    if (e is Map<String, dynamic> && e['key'] == key) return e;
-  }
-  return null;
-}
+EpisodeView? gameEpisode(Map<String, dynamic>? view, String key) => view == null ? null : GameView(view).episode(key);
 
 /// Note sur 5 à l'aveugle.
 class RatingCard extends StatefulWidget {
   const RatingCard({super.key, required this.room, required this.episode, required this.view});
 
   final RoomController room;
-  final Map<String, dynamic> episode;
+  final EpisodeView episode;
   final Map<String, dynamic> view;
 
   @override
@@ -109,7 +99,7 @@ class _RatingCardState extends State<RatingCard> {
     setState(() => _sending = true);
     try {
       await widget.room.game('rate', {
-        'key': widget.episode['key'],
+        'key': widget.episode.key,
         'stars': _stars,
         if (_comment.text.trim().isNotEmpty) 'comment': _comment.text.trim(),
       });
@@ -123,9 +113,9 @@ class _RatingCardState extends State<RatingCard> {
   @override
   Widget build(BuildContext context) {
     final ep = widget.episode;
-    final mine = ep['mine'] as Map?;
-    final revealed = ep['revealed'] == true;
-    final others = (ep['others'] as Map?) ?? const {};
+    final mine = ep.mine;
+    final revealed = ep.revealed;
+    final others = ep.others;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12)),
@@ -136,7 +126,7 @@ class _RatingCardState extends State<RatingCard> {
             children: [
               const Text('Ta note', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const Spacer(),
-              if (ep['bigDisagreement'] == true)
+              if (ep.bigDisagreement)
                 const StatusChip(icon: Icons.bolt, label: 'Gros désaccord', color: AppColors.warning),
             ],
           ),
@@ -161,21 +151,21 @@ class _RatingCardState extends State<RatingCard> {
               child: Text(_sending ? 'Envoi…' : 'Valider ma note (+${GameConfig.ratingReward} points)'),
             ),
           ] else ...[
-            _RatingLine(name: 'Toi', stars: (mine['stars'] as num).toInt(), comment: mine['comment'] as String?),
+            _RatingLine(name: 'Toi', stars: mine.stars ?? 0, comment: mine.comment),
             const Divider(height: 24),
             for (final e in others.entries)
               revealed
                   ? _RatingLine(
-                      name: GameView(widget.view).nameOf(e.key as String) ?? '?',
-                      stars: ((e.value as Map)['stars'] as num).toInt(),
-                      comment: (e.value as Map)['comment'] as String?,
+                      name: GameView(widget.view).nameOf(e.key) ?? '?',
+                      stars: e.value.stars ?? 0,
+                      comment: e.value.comment,
                     )
                   : Row(
                       children: [
                         const Icon(Icons.lock, size: 18, color: AppColors.textDim),
                         const SizedBox(width: 8),
                         Text(
-                          '${GameView(widget.view).nameOf(e.key as String) ?? '?'} a voté — révélation quand vous aurez tous les deux voté',
+                          '${GameView(widget.view).nameOf(e.key) ?? '?'} a voté — révélation quand vous aurez tous les deux voté',
                         ),
                       ],
                     ),

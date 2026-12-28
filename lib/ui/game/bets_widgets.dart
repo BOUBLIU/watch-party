@@ -344,13 +344,13 @@ class NextBetsSection extends StatelessWidget {
 
   final RoomController room;
   final Map<String, dynamic> view;
-  final Map<String, dynamic> episode;
+  final EpisodeView episode;
   final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
-    final key = episode['key'];
-    if (episode['isSeries'] == false) return const SizedBox.shrink();
+    final key = episode.key;
+    if (!episode.isSeries) return const SizedBox.shrink();
     // La vue liste les paris du plus récent au plus ancien : on remet l'ordre d'écriture.
     final bets = (view['bets'] as List)
         .cast<Map<String, dynamic>>()
@@ -358,9 +358,9 @@ class NextBetsSection extends StatelessWidget {
         .toList()
         .reversed
         .toList();
-    final target = episode['nextLabel'] as String?;
-    final canPropose = episode['canPropose'] == true;
-    final left = (episode['proposalsLeft'] as num?)?.toInt() ?? 0;
+    final target = episode.nextLabel;
+    final canPropose = episode.canPropose;
+    final left = episode.proposalsLeft;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -372,11 +372,11 @@ class NextBetsSection extends StatelessWidget {
         const SizedBox(height: 10),
         if (!canPropose && bets.isEmpty)
           Text(
-            episode['betsBlocked'] as String? ?? 'Pas de paris pour cet épisode.',
+            episode.betsBlocked ?? 'Pas de paris pour cet épisode.',
             style: const TextStyle(color: AppColors.textDim),
           ),
         for (final b in bets) BetCard(key: ValueKey(b['id']), room: room, bet: b, view: view),
-        if (canPropose && left > 0) ProposeBetForm(room: room, episodeKey: key as String, left: left),
+        if (canPropose && left > 0) ProposeBetForm(room: room, episodeKey: key, left: left),
       ],
     );
   }
@@ -519,10 +519,7 @@ class BetsTab extends StatelessWidget {
             ],
           );
     // Dernier épisode vu ensemble sur lequel on peut encore écrire des paris.
-    final open = (view['episodes'] as List)
-        .cast<Map<String, dynamic>>()
-        .where((e) => e['canPropose'] == true && ((e['proposalsLeft'] as num?) ?? 0) > 0)
-        .firstOrNull;
+    final open = GameView(view).episodes.where((e) => e.canPropose && e.proposalsLeft > 0).firstOrNull;
     if (bets.isEmpty && open == null) {
       return const EmptyState(
         icon: Icons.casino_outlined,
@@ -539,9 +536,9 @@ class BetsTab extends StatelessWidget {
         if (open != null) ...[
           Padding(
             padding: const EdgeInsets.only(top: Space.lg),
-            child: SectionTitle('Écrire un pari · ${open['seriesName']} ${open['nextLabel'] ?? ''}'),
+            child: SectionTitle('Écrire un pari · ${open.seriesName ?? ''} ${open.nextLabel ?? ''}'),
           ),
-          ProposeBetForm(room: room, episodeKey: open['key'] as String, left: (open['proposalsLeft'] as num).toInt()),
+          ProposeBetForm(room: room, episodeKey: open.key, left: open.proposalsLeft),
         ],
         section('En cours', running),
         section('Terminés', done),
