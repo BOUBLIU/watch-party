@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/game/engine.dart';
 import 'package:watch_party/game/views.dart';
 
 import 'helpers.dart';
@@ -56,6 +57,70 @@ void main() {
     });
   }
 
+  for (final (name, transport) in [
+    ('PC de l\'hôte', (Map<String, dynamic> v) => v),
+    ('invitée (JSON)', (Map<String, dynamic> v) => jsonDecode(jsonEncode(v)) as Map<String, dynamic>),
+  ]) {
+    test('épisodes vus ensemble, notes cachées puis révélées : $name', () {
+      clock = FakeClock();
+      final g = newGame(clock);
+      g.episodeEnded(a, ep(1), together: true);
+      g.addMoment(
+        a,
+        videoId: 'tt1:1:1',
+        metaId: 'tt1',
+        type: 'series',
+        title: 'Pride',
+        position: 61.5,
+        note: 'Ce baiser',
+      );
+      g.rate(a, 'tt1:1:1', 5, 'Génial');
+
+      // Chez B : A a noté, mais sa note est cachée.
+      final vb = GameView(transport(g.view(b)));
+      final eb = vb.episode('tt1:1:1')!;
+      keysPresent(eb.json, [
+        'key',
+        'title',
+        'seriesName',
+        'metaId',
+        'isSeries',
+        'season',
+        'episode',
+        'moments',
+        'watchedTogetherAt',
+        'revealed',
+        'bigDisagreement',
+        'nextLabel',
+        'canPropose',
+        'proposalsLeft',
+        'mine',
+        'others',
+      ], 'épisode');
+      expect(eb.title, 'Pride · S1:É1');
+      expect(eb.seriesName, 'Pride');
+      expect((eb.isSeries, eb.season, eb.episode, eb.nextLabel), (true, 1, 1, 'S1:É2'));
+      expect(eb.watchedTogetherAt, greaterThan(0));
+      expect(eb.revealed, isFalse);
+      expect(eb.mine, isNull);
+      expect(eb.others.keys, [a]);
+      expect(eb.others[a]!.stars, isNull, reason: 'note de A encore cachée chez B');
+      final m = eb.moments.single;
+      keysPresent(m.json, ['author', 'mine', 'position', 'note'], 'moment');
+      expect((m.author, m.mine, m.position, m.note), ('Boub', false, 61.5, 'Ce baiser'));
+
+      // B note : tout est révélé chez A.
+      g.rate(b, 'tt1:1:1', 3, null);
+      final ea = GameView(transport(g.view(a))).episode('tt1:1:1')!;
+      expect(ea.revealed, isTrue);
+      keysPresent(ea.mine!.json, ['stars'], 'note');
+      expect((ea.mine!.stars, ea.mine!.comment), (5, 'Génial'));
+      expect((ea.others[b]!.stars, ea.others[b]!.comment), (3, null));
+      expect(ea.moments.single.mine, isTrue);
+      expect(GameView(transport(g.view(a))).episode('inconnu'), isNull);
+    });
+  }
+
   test('vue vide ou incomplète : des valeurs vides, pas de plantage', () {
     const v = GameView({});
     expect(v.me, '');
@@ -64,5 +129,11 @@ void main() {
     expect(v.partner, isNull);
     expect(v.ledger, isEmpty);
     expect(v.notices, isEmpty);
+    expect(v.episodes, isEmpty);
+    const e = EpisodeView({});
+    expect((e.key, e.isSeries, e.proposalsLeft), ('', true, 0));
+    expect(e.mine, isNull);
+    expect(e.others, isEmpty);
+    expect(e.moments, isEmpty);
   });
 }
