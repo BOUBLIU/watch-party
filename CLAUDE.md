@@ -43,6 +43,8 @@ GitHub Actions construit et teste chaque branche ; seule `main` est publiée com
 
 - Un sujet par branche, jamais de push direct sur `main`, toujours une PR.
 - Un bug corrigé = un test qui échoue sans la correction.
+- `lib/room/`, `lib/sync/` ou `room_controller.dart` modifiés → un test dans la branche (sinon la CI échoue),
+  ou une ligne « Sans test : <raison> » dans un message de commit.
 - À vérifier à chaque changement : seul / en salon, hôte / invitée, mode test, relais, reconnexion,
   pause, fin d'épisode, petite fenêtre.
 - Le mode test ne lit et n'écrit jamais les vraies données.
