@@ -1,0 +1,188 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:youtube/youtube.dart';
+
+/// À lancer sous Windows : vérifie le vrai navigateur intégré.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dossier;
+  late Navigateur web;
+
+  setUpAll(() async {
+    dossier = Directory.systemTemp.createTempSync('essai_youtube');
+    web = (await Navigateur.creer('${dossier.path}/navigateur'))!;
+  });
+
+  testWidgets('le script passe avant ceux de la page, dans la page', (t) async {
+    final serveur = await HttpServer.bind('localhost', 0);
+    final vu = Completer<String>();
+    serveur.listen((r) {
+      if (r.uri.path == '/vu') vu.complete(r.uri.query);
+      r.response.headers.contentType = ContentType.html;
+      r.response.write(
+        r.uri.path == '/vu'
+            ? ''
+            : '<html><body><script>fetch("/vu?" + (window.marque || "rien"));</script></body></html>',
+      );
+      r.response.close();
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: PageYoutube(
+          navigateur: web,
+          filtres: Filtres('essai', 'window.marque = "avant";'),
+          demande: (id: null, numero: 1),
+          site: 'http://localhost:${serveur.port}',
+        ),
+      ),
+    );
+    expect(await vu.future.timeout(const Duration(seconds: 60)), 'avant');
+    await t.pumpWidget(const SizedBox());
+    await serveur.close(force: true);
+  });
+
+  testWidgets('le monde isolé : change un script de la page avant qu\'il parte, et masque un élément', (t) async {
+    final serveur = await HttpServer.bind('localhost', 0);
+    final vu = Completer<String>();
+    serveur.listen((r) {
+      if (r.uri.path == '/vu') vu.complete(r.uri.query);
+      // Comme YouTube : la page elle-même n'a pas le droit de changer un script.
+      r.response.headers.set('content-security-policy', "require-trusted-types-for 'script'");
+      r.response.headers.contentType = ContentType.html;
+      r.response.write(
+        r.uri.path == '/vu'
+            ? ''
+            : '<html><body><p class="pub">pub</p><p id="film">film</p><script>window.etat = "origine";</script>'
+                  '<script>const v = (s) => document.querySelector(s).getClientRects().length;'
+                  'fetch("/vu?" + window.etat + "-" + v(".pub") + "-" + v("#film") + "-" + typeof window.cache);'
+                  '</script></body></html>',
+      );
+      r.response.close();
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: PageYoutube(
+          navigateur: web,
+          filtres: Filtres(
+            'essai',
+            '/* rien */',
+            isole: """window.cache = 1; ${scriptMasquage(['.pub'])}
+new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
+  if (n.nodeName === 'SCRIPT' && n.textContent.includes('origine')) {
+    n.textContent = trustedTypes.createPolicy('essai', {createScript: (s) => s}).createScript('window.etat = "change";');
+  }
+}))).observe(document, {childList: true, subtree: true});""",
+          ),
+          demande: (id: null, numero: 1),
+          site: 'http://localhost:${serveur.port}',
+        ),
+      ),
+    );
+    // Script changé à temps, pub masquée, film visible, et rien de tout ça vu par la page.
+    expect(await vu.future.timeout(const Duration(seconds: 60)), 'change-0-1-undefined');
+    await t.pumpWidget(const SizedBox());
+    await serveur.close(force: true);
+  });
+
+  testWidgets('la vidéo obéit à l\'app, sans aucun clic', (t) async {
+    final page = File('test/pages/fausse_page.html').readAsStringSync();
+    final serveur = await HttpServer.bind('localhost', 0);
+    serveur.listen((r) {
+      r.response.headers.contentType = ContentType.html;
+      r.response.write(page);
+      r.response.close();
+    });
+    final lecteur = LecteurYoutube();
+    final suspendu = ValueNotifier(false);
+    final suivi = Suivi((_, _, [_]) {});
+    await t.pumpWidget(
+      MaterialApp(
+        home: PageYoutube(
+          navigateur: web,
+          filtres: Filtres('essai', '/* pas de filtres sur la fausse page */'),
+          demande: (id: 'aqz-KE-bpKQ', numero: 1),
+          suivi: suivi,
+          lecteur: lecteur,
+          suspendu: suspendu,
+          site: 'http://localhost:${serveur.port}',
+        ),
+      ),
+    );
+    Future<void> attendre(String quoi, bool Function() vrai) async {
+      final limite = DateTime.now().add(const Duration(seconds: 30));
+      while (!vrai()) {
+        if (DateTime.now().isAfter(limite)) fail('Toujours pas : $quoi');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> pendant(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+
+    await attendre('vidéo prête', () => lecteur.duration > 0 && !lecteur.buffering);
+    expect(lecteur.videoId, 'aqz-KE-bpKQ');
+    await lecteur.play();
+    await attendre('lecture', () => lecteur.playing && lecteur.position > 1);
+    await lecteur.seek(30);
+    expect(lecteur.position, closeTo(30, 0.5));
+    await attendre('avance finie', () => !lecteur.buffering);
+    await lecteur.setRate(1.05);
+    await pendant(3000);
+    expect(lecteur.rate, closeTo(1.05, 0.001));
+    debugPrint('RÉSULTAT ESTIMATION : écart max ${((lecteur.ecartEstimation ?? -1) * 1000).round()} ms');
+    // Ce que vise la synchro de Choupiflix (PlaybackSync.toleranceS).
+    expect(lecteur.ecartEstimation, isNotNull);
+    expect(lecteur.ecartEstimation, lessThan(0.04));
+    await lecteur.pause();
+    final arret = lecteur.position;
+    await pendant(1000);
+    expect(lecteur.playing, isFalse);
+    expect(lecteur.position, closeTo(arret, 0.05));
+    suivi.dispose();
+
+    // Un film se lance : tout s'arrête et le reste, même si la page veut relancer.
+    await lecteur.play();
+    await attendre('reprise', () => lecteur.playing);
+    suspendu.value = true;
+    await attendre('arrêt', () => !lecteur.playing);
+    await lecteur.play();
+    await pendant(1500);
+    expect(lecteur.playing, isFalse);
+    suspendu.value = false;
+    await pendant(500);
+    expect(lecteur.playing, isFalse, reason: 'ne repart pas tout seul');
+    await lecteur.play();
+    await attendre('lecture de nouveau possible', () => lecteur.playing);
+    await t.pumpWidget(const SizedBox());
+    await serveur.close(force: true);
+  });
+
+  testWidgets('vraie page YouTube : filtres téléchargés, vidéo signalée par la page', (t) async {
+    final filtres = await DepotFiltres(File('${dossier.path}/filtres.js'), http.Client()).telecharger();
+    final notes = <String>[];
+    final suivi = Suivi((type, id, [detail]) => notes.add([type, id, ?detail].join(' | ')));
+    await t.pumpWidget(
+      MaterialApp(
+        home: PageYoutube(
+          navigateur: web,
+          filtres: filtres,
+          demande: (id: 'aqz-KE-bpKQ', numero: 1),
+          suivi: suivi,
+          lecteur: LecteurYoutube(),
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(seconds: 40));
+    // Depuis les machines de GitHub, YouTube peut refuser la vidéo (« robot ») :
+    // on exige seulement que la page parle à l'app, le reste est affiché.
+    debugPrint('RÉSULTAT YOUTUBE (filtres ${filtres.commit.substring(0, 7)}) : $notes');
+    expect(notes, contains('video | aqz-KE-bpKQ'));
+    expect(Directory('${dossier.path}/navigateur').listSync(), isNotEmpty, reason: 'données du navigateur gardées');
+    suivi.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+}

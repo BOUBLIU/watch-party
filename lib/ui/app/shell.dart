@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart';
@@ -20,12 +22,17 @@ import '../room/room_page.dart';
 import '../settings/settings_page.dart';
 import '../swipe/swipe_page.dart';
 import '../common/theme.dart';
+import '../youtube/youtube_tab.dart';
 
 /// Écran principal : Accueil, Films, Séries, Ma liste, Recherche.
 class Shell extends StatefulWidget {
-  const Shell({super.key, required this.room});
+  Shell({super.key, required this.room, bool? youtubeSupported})
+    : youtubeSupported = youtubeSupported ?? Platform.isWindows;
 
   final RoomController room;
+
+  /// L'onglet YouTube n'existe que sur Windows (et s'il est allumé dans les réglages).
+  final bool youtubeSupported;
 
   @override
   State<Shell> createState() => _ShellState();
@@ -106,11 +113,22 @@ class _ShellState extends State<Shell> {
     (Icons.search, Icons.search, 'Recherche'),
     (Icons.favorite_border, Icons.favorite, 'Nous'),
     (Icons.style_outlined, Icons.style, 'Swipe'),
+    (Icons.smart_display_outlined, Icons.smart_display, 'YouTube'),
   ];
+  static const _youtubeTab = 7;
 
   /// Onglets du haut (PC) et du bas (téléphone, où « Ma liste » est sur l'accueil).
-  static const _wideTabs = [0, 1, 2, 3, 6, 5];
-  static const _phoneTabs = [0, 1, 2, 6, 5, 4];
+  List<int> get _wideTabs => [0, 1, 2, 3, 6, 5, if (_youtube) _youtubeTab];
+  List<int> get _phoneTabs => [0, 1, 2, 6, 5, 4, if (_youtube) _youtubeTab];
+
+  bool get _youtube => widget.youtubeSupported && widget.room.settings.youtubeTab.value;
+
+  /// Onglet YouTube allumé ou éteint dans les réglages : éteint, il se ferme aussitôt.
+  void _onYoutubeSetting() => setState(() {
+    if (!_youtube && _tab == _youtubeTab) _tab = 0;
+  });
+
+  late bool _testMode = widget.room.testMode;
 
   @override
   void initState() {
@@ -119,6 +137,7 @@ class _ShellState extends State<Shell> {
     _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
     _gameSub = widget.room.gameEvents.listen(_onGameEvent);
     widget.room.addListener(_onRoom);
+    widget.room.settings.youtubeTab.addListener(_onYoutubeSetting);
     widget.room.storeWarning.addListener(_onStoreWarning);
     widget.room.gameView.addListener(_onGameView);
     // Salon ouvert / rejoint automatiquement : aucune manipulation.
@@ -153,6 +172,7 @@ class _ShellState extends State<Shell> {
     _sub?.cancel();
     _gameSub?.cancel();
     widget.room.removeListener(_onRoom);
+    widget.room.settings.youtubeTab.removeListener(_onYoutubeSetting);
     widget.room.storeWarning.removeListener(_onStoreWarning);
     widget.room.gameView.removeListener(_onGameView);
     super.dispose();
@@ -226,6 +246,8 @@ class _ShellState extends State<Shell> {
   }
 
   void _onRoom() {
+    // L'onglet YouTube change de dossier avec le mode test.
+    if (_testMode != widget.room.testMode) setState(() => _testMode = widget.room.testMode);
     final choices = widget.room.identityChoices;
     if (choices != null && !_askingIdentity) {
       _askingIdentity = true;
@@ -278,39 +300,37 @@ class _ShellState extends State<Shell> {
     3 => MyListView(room: widget.room, onOpen: _open),
     5 => TogetherPage(room: widget.room, embedded: true),
     6 => SwipePage(room: widget.room),
+    _youtubeTab => YoutubeTab(key: ValueKey('youtube-$_testMode'), filmOpen: playerOpen, testMode: _testMode),
     _ => SearchView(room: widget.room, onOpen: _open),
   };
 
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    if (wide) {
-      return Scaffold(
-        body: Stack(
-          children: [
-            Positioned.fill(child: _page()),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: _TopBar(room: widget.room, tab: _tab, onTab: (i) => setState(() => _tab = i)),
-            ),
-          ],
-        ),
-      );
-    }
+    final bar = _TopBar(
+      room: widget.room,
+      tab: _tab,
+      tabs: _wideTabs,
+      compact: !wide,
+      onTab: (i) => setState(() => _tab = i),
+    );
+    // La page YouTube commence sous la barre ; les autres passent derrière.
+    final body = _tab == _youtubeTab
+        ? Column(
+            children: [
+              bar,
+              Expanded(child: _page()),
+            ],
+          )
+        : Stack(
+            children: [
+              Positioned.fill(child: _page()),
+              Positioned(top: 0, left: 0, right: 0, child: bar),
+            ],
+          );
+    if (wide) return Scaffold(body: body);
     return Scaffold(
-      body: Stack(
-        children: [
-          Positioned.fill(child: _page()),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: _TopBar(room: widget.room, tab: _tab, compact: true, onTab: (i) => setState(() => _tab = i)),
-          ),
-        ],
-      ),
+      body: body,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _phoneTabs.contains(_tab) ? _phoneTabs.indexOf(_tab) : 0,
         onDestinationSelected: (i) => setState(() => _tab = _phoneTabs[i]),
@@ -328,10 +348,13 @@ class _ShellState extends State<Shell> {
 }
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.room, required this.tab, required this.onTab, this.compact = false});
+  const _TopBar({required this.room, required this.tab, required this.tabs, required this.onTab, this.compact = false});
 
   final RoomController room;
   final int tab;
+
+  /// Onglets montrés sur grand écran.
+  final List<int> tabs;
   final ValueChanged<int> onTab;
   final bool compact;
 
@@ -358,33 +381,47 @@ class _TopBar extends StatelessWidget {
           ),
           if (!compact) ...[
             const SizedBox(width: 36),
-            for (final i in _ShellState._wideTabs)
-              Semantics(
-                selected: tab == i,
-                child: TextButton(
-                  onPressed: () => onTab(i),
-                  style: TextButton.styleFrom(
-                    foregroundColor: tab == i ? Colors.white : AppColors.textDim,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  // Onglet actif : gras ET souligné (pas seulement plus clair).
-                  child: AnimatedContainer(
-                    duration: Motion.fast,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: tab == i ? AppColors.accentText : Colors.transparent, width: 2),
+            // Fenêtre trop étroite pour tous les onglets : ils défilent, et les
+            // boutons de droite restent visibles.
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final i in tabs)
+                      Semantics(
+                        selected: tab == i,
+                        child: TextButton(
+                          onPressed: () => onTab(i),
+                          style: TextButton.styleFrom(
+                            foregroundColor: tab == i ? Colors.white : AppColors.textDim,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          // Onglet actif : gras ET souligné (pas seulement plus clair).
+                          child: AnimatedContainer(
+                            duration: Motion.fast,
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: tab == i ? AppColors.accentText : Colors.transparent,
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              _ShellState._tabs[i].$3,
+                              style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, fontSize: 15),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      _ShellState._tabs[i].$3,
-                      style: TextStyle(fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500, fontSize: 15),
-                    ),
-                  ),
+                  ],
                 ),
               ),
-          ],
-          const Spacer(),
+            ),
+          ] else
+            const Spacer(),
           if (!compact)
             IconButton(
               tooltip: 'Rechercher',
@@ -455,13 +492,19 @@ class RoomPill extends StatelessWidget {
   }
 }
 
-bool _playerOpen = false;
+final _playerOpen = ValueNotifier(false);
+
+/// Vrai tant que l'écran du lecteur est ouvert : seul·e ou en salon, tout film
+/// passe par [openPlayer].
+ValueListenable<bool> get playerOpen => _playerOpen;
 
 /// Ouvre l'écran du lecteur (une seule fois à la fois).
 void openPlayer(RoomController room) {
-  if (_playerOpen) return;
+  if (_playerOpen.value) return;
   final nav = navigatorKey.currentState;
   if (nav == null) return;
-  _playerOpen = true;
-  nav.push(MaterialPageRoute<void>(builder: (_) => PlayerPage(room: room))).whenComplete(() => _playerOpen = false);
+  _playerOpen.value = true;
+  nav
+      .push(MaterialPageRoute<void>(builder: (_) => PlayerPage(room: room)))
+      .whenComplete(() => _playerOpen.value = false);
 }

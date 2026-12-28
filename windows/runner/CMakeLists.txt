@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
+  "youtube_plugin.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
   "runner.exe.manifest"
@@ -35,6 +36,16 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# Onglet YouTube : son plugin n'est ni chargé ni démarré avec l'app, mais à la
+# première ouverture de l'onglet (youtube_plugin.cpp). Dans le fichier généré,
+# son enregistrement est donc remplacé, et sa DLL n'est lue qu'au premier appel.
+set_source_files_properties("${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
+  PROPERTIES COMPILE_DEFINITIONS
+  "FlutterInappwebviewWindowsPluginCApiRegisterWithRegistrar=ChoupiflixKeepYoutubeRegistrar")
+target_link_libraries(${BINARY_NAME} PRIVATE "delayimp.lib")
+target_link_options(${BINARY_NAME} PRIVATE
+  "/DELAYLOAD:flutter_inappwebview_windows_plugin.dll")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)

@@ -1,0 +1,116 @@
+name: Essai YouTube
+
+# Le paquet YouTube, l'app d'essai et l'onglet dans Choupiflix. Rien d'ici n'est
+# publié : l'app est construite et publiée par build.yml.
+on:
+  push:
+    paths:
+      - "essai_youtube/**"
+      - "packages/youtube/**"
+      - "lib/ui/youtube/**"
+      - "lib/ui/app/shell.dart"
+      - "tool/essai_onglet_youtube.dart"
+      - "windows/**"
+      - "pubspec.lock"
+      - ".github/workflows/essai-youtube.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+defaults:
+  run:
+    working-directory: essai_youtube
+
+jobs:
+  paquet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/youtube
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  # Le vrai Choupiflix, piloté sous Windows : onglet éteint, rien de YouTube
+  # n'est chargé ; ouvert, la page s'affiche ; quitté, le navigateur se ferme.
+  onglet:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release -t tool/essai_onglet_youtube.dart
+      - name: Essai
+        shell: pwsh
+        run: |
+          $env:RESULTAT = "$pwd\resultat.txt"
+          $p = Start-Process build\windows\x64\runner\Release\Choupiflix.exe -PassThru
+          $p.WaitForExit(300000) | Out-Null
+          if (Test-Path resultat.txt) { Get-Content resultat.txt }
+          if (!$p.HasExited) { $p.Kill(); throw "Choupiflix ne s'est pas terminé" }
+          if ($p.ExitCode -ne 0) { throw "Code de sortie $($p.ExitCode)" }
+          if (!(Select-String -Quiet "^FIN 0" resultat.txt)) { throw "Essai incomplet" }
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai-youtube-windows
+          path: essai_youtube/build/windows/x64/runner/Release
+
+  navigateur:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter test integration_test -d windows

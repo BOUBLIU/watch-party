@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'room_code.dart';
@@ -163,6 +164,11 @@ class Settings {
   /// maison) sans Tailscale. Désactivé : Tailscale et cet appareil seulement.
   bool get allowLocalNetwork => _prefs.getBool('allowLocalNetwork') ?? false;
   set allowLocalNetwork(bool v) => _prefs.setBool('allowLocalNetwork', v);
+
+  /// Onglet YouTube (Windows seulement) : éteint tant qu'on ne l'a pas demandé.
+  /// L'écran principal suit ce réglage en direct.
+  late final ValueNotifier<bool> youtubeTab = ValueNotifier(_prefs.getBool('youtubeTab') ?? false)
+    ..addListener(() => _prefs.setBool('youtubeTab', youtubeTab.value));
 
   /// Lancer et connecter Tailscale automatiquement à l'ouverture de l'app (PC).
   bool get autoTailscale => _prefs.getBool('autoTailscale') ?? true;

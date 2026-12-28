@@ -257,6 +257,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ]),
+              if (Platform.isWindows) _section('YouTube', [YoutubeTabSwitch(settings: settings)]),
               _section('Lecture', [
                 const Text('Qualité choisie automatiquement'),
                 const SizedBox(height: 8),
@@ -716,5 +717,25 @@ class _ReceivedDiagnostics extends StatelessWidget {
         ),
       );
     },
+  );
+}
+
+/// Interrupteur de l'onglet YouTube (Windows). L'écran principal le suit en direct.
+class YoutubeTabSwitch extends StatelessWidget {
+  const YoutubeTabSwitch({super.key, required this.settings});
+  final Settings settings;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: settings.youtubeTab,
+    builder: (context, on, _) => SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Onglet YouTube'),
+      subtitle: const Text(
+        'Pour regarder YouTube seul·e, avec les filtres d\'uBlock. Éteint, rien de YouTube ne démarre.',
+      ),
+      value: on,
+      onChanged: (v) => settings.youtubeTab.value = v,
+    ),
   );
 }
