@@ -17,6 +17,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pour comparer la branche à main
+      # Le salon et le lecteur (lib/room, lib/sync, room_controller.dart) ne
+      # changent pas sans un test. Exception possible, mais écrite : une ligne
+      # « Sans test : <raison> » dans un message de commit de la branche.
+      - name: Un test avec chaque changement du salon
+        if: github.ref != 'refs/heads/main'
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          changed=$(git diff --name-only "$base" HEAD)
+          if echo "$changed" | grep -qE '^lib/(room|sync)/|^lib/room_controller\.dart$' \
+             && ! echo "$changed" | grep -q '^test/'; then
+            if git log --format=%B "$base..HEAD" | grep -q '^Sans test : '; then
+              echo "::notice::Salon modifié sans test, justifié dans un commit (« Sans test : … »)."
+            else
+              echo "::error::lib/room, lib/sync ou room_controller.dart modifié sans aucun test. Ajoute un test, ou écris pourquoi dans un commit : « Sans test : <raison> »."
+              exit 1
+            fi
+          fi
       # Épinglé sur un commit (v2) : une action d'un tiers ne change pas sans qu'on le décide.
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
