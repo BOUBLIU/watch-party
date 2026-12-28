@@ -5,7 +5,20 @@ formatter:
   page_width: 120
 
 analyzer:
+  # Types vérifiés sans exception : pas de conversion implicite depuis dynamic,
+  # pas de type deviné en silence, pas de List/Map/Future sans paramètre.
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
   exclude:
     - build/**
     - android/**
     - windows/**
+
+linter:
+  rules:
+    # Une future oubliée perd ses erreurs : l'attendre, ou écrire unawaited(…).
+    - unawaited_futures
+    # Un abonnement jamais annulé continue après la fermeture de l'écran.
+    - cancel_subscriptions

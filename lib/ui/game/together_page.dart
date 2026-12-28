@@ -54,7 +54,8 @@ class TogetherPage extends StatelessWidget {
                 action: FilledButton.icon(
                   icon: const Icon(Icons.group_add_outlined),
                   label: const Text('Regarder ensemble'),
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RoomPage(room: room))),
                 ),
               );
             }
@@ -89,14 +90,14 @@ class _ExtraProfileBanner extends StatelessWidget {
   final RoomController room;
   final Map<String, dynamic> view;
 
-  List<Map> get _players => (view['players'] as List).cast<Map>();
+  List<Map<dynamic, dynamic>> get _players => (view['players'] as List).cast<Map<dynamic, dynamic>>();
 
-  String _label(Map p) => '${p['id'] == view['me'] ? 'Moi' : p['name']} (🪙 ${p['balance']})';
+  String _label(Map<dynamic, dynamic> p) => '${p['id'] == view['me'] ? 'Moi' : p['name']} (🪙 ${p['balance']})';
 
   Future<void> _fix(BuildContext context) async {
     final me = view['me'];
     // On ne peut pas supprimer son propre profil depuis son appareil.
-    final from = await showDialog<Map>(
+    final from = await showDialog<Map<dynamic, dynamic>>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('Quel profil est en trop ?'),
@@ -177,8 +178,8 @@ class PointsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final players = (view['players'] as List).cast<Map>();
-    final ledger = (view['ledger'] as List).cast<Map>();
+    final players = (view['players'] as List).cast<Map<dynamic, dynamic>>();
+    final ledger = (view['ledger'] as List).cast<Map<dynamic, dynamic>>();
     return ListView(
       controller: controller,
       padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
@@ -245,7 +246,7 @@ class NoticesButton extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
     valueListenable: room.gameView,
     builder: (context, view, _) {
-      final notices = (view?['notices'] as List? ?? const []).cast<Map>();
+      final notices = (view?['notices'] as List? ?? const []).cast<Map<dynamic, dynamic>>();
       final unread = notices.where((n) => n['read'] != true).length;
       if (view == null) return const SizedBox.shrink();
       return IconButton(

@@ -154,12 +154,12 @@ class SyncServer {
     ],
   });
 
-  Future<void> _onGame(_Client c, Map msg) async {
+  Future<void> _onGame(_Client c, Map<dynamic, dynamic> msg) async {
     final req = msg['req'];
     final api = _api;
     final u = c.userId;
     try {
-      final data = msg['data'] is Map ? msg['data'] as Map : const {};
+      final data = msg['data'] is Map ? msg['data'] as Map : const <dynamic, dynamic>{};
       final action = (msg['action'] as String?) ?? '';
       final host = hostServices;
       final Object? result;
@@ -199,7 +199,7 @@ class SyncServer {
     };
   }
 
-  static Map<String, String>? _headersOf(Map s) {
+  static Map<String, String>? _headersOf(Map<dynamic, dynamic> s) {
     final hints = s['behaviorHints'];
     if (hints is! Map) return null;
     final proxy = hints['proxyHeaders'];
@@ -506,7 +506,7 @@ class SyncServer {
     _waitTimer?.cancel();
   }
 
-  void _onMessage(_Client c, Map msg) {
+  void _onMessage(_Client c, Map<dynamic, dynamic> msg) {
     final type = msg['type'];
     if (type == 'ping') {
       c.send({'type': 'pong', 't0': msg['t0'], 'server': now()});
@@ -653,7 +653,7 @@ class SyncServer {
   /// monde a ouvert la vidéo (sauf `autoplay: false`).
   /// [_load] tourne sans être attendu : sans ce filet, une erreur y
   /// disparaissait et la vidéo ne se lançait simplement pas.
-  Future<void> _safeLoad(_Client c, Map msg) async {
+  Future<void> _safeLoad(_Client c, Map<dynamic, dynamic> msg) async {
     try {
       await _load(c, msg);
     } catch (e, st) {
@@ -674,7 +674,7 @@ class SyncServer {
     }
   }
 
-  Future<void> _load(_Client c, Map msg) async {
+  Future<void> _load(_Client c, Map<dynamic, dynamic> msg) async {
     final media = MediaInfo.fromJson(msg['media']);
     if (media == null) return;
     final seq = ++_loadSeq;

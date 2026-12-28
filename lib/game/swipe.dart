@@ -335,7 +335,7 @@ class SwipeRules {
     if (!engine.data.players.containsKey(me)) throw GameError('Joueur inconnu.');
     var count = 0, matches = 0;
     final oldest = _now - GameConfig.swipeOfflineMaxDays * Duration.millisecondsPerDay;
-    for (final v in votes.whereType<Map>().take(GameConfig.swipeOfflineMax)) {
+    for (final v in votes.whereType<Map<dynamic, dynamic>>().take(GameConfig.swipeOfflineMax)) {
       final id = v['metaId'];
       final choice = SwipeChoice.parse(v['choice']);
       if (id is! String || !id.startsWith('tt') || choice == null) continue;
@@ -420,7 +420,7 @@ class SwipeRules {
   /// « Ma liste » d'un appareil : elle alimente le paquet.
   void setList(String me, List<Object?> items) {
     _s.lists[me] = [
-      for (final i in items.whereType<Map>().take(200))
+      for (final i in items.whereType<Map<dynamic, dynamic>>().take(200))
         if (i['id'] is String && i['name'] is String)
           {
             'id': i['id'],

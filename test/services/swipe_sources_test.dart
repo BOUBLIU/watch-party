@@ -76,10 +76,10 @@ void main() {
           {'id': 1399},
         ],
       },
-      'find/tt0000404' => {'movie_results': []},
+      'find/tt0000404' => {'movie_results': <Object?>[]},
       'movie/157336' => movie(157336, 'tt0816692', 'Interstellar', recos: [27205, 404]),
       'movie/27205' => movie(27205, 'tt1375666', 'Inception'),
-      'movie/404' => {'id': 404, 'title': 'Sans IMDb', 'external_ids': {}},
+      'movie/404' => {'id': 404, 'title': 'Sans IMDb', 'external_ids': <String, Object?>{}},
       'tv/1399' => {
         'id': 1399,
         'name': 'Game of Thrones',

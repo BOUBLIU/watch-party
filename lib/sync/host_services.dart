@@ -33,7 +33,7 @@ class HostServices {
   File _backup(String userId) => File('${dir.path}/choupiflix-sauvegarde-${_safe(userId)}.json');
   File diagFile(String userId) => File('${dir.path}/choupiflix-journal-${_safe(userId)}.log');
 
-  Future<Object?> handle(String userId, String name, String action, Map data) async {
+  Future<Object?> handle(String userId, String name, String action, Map<dynamic, dynamic> data) async {
     switch (action) {
       case 'host.streams':
         final urls = addonUrls();

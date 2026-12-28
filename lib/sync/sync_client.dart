@@ -68,7 +68,7 @@ class SyncClient {
 
   void _ping() => send({'type': 'ping', 't0': DateTime.now().millisecondsSinceEpoch});
 
-  void _onPong(Map msg) {
+  void _onPong(Map<dynamic, dynamic> msg) {
     final t0 = (msg['t0'] as num?)?.toInt();
     final server = (msg['server'] as num?)?.toInt();
     if (t0 == null || server == null) return;

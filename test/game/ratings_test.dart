@@ -97,7 +97,10 @@ void main() {
     expect((await endB)['event']['key'], 'tt1:1:1');
 
     // A vote : B ne voit pas la note.
-    var viewB = next(cb, (m) => m['type'] == 'gameView' && (m['view']['episodes'] as List).first['others'].isNotEmpty);
+    var viewB = next(
+      cb,
+      (m) => m['type'] == 'gameView' && ((m['view']['episodes'] as List).first['others'] as Map).isNotEmpty,
+    );
     ca.send({
       'type': 'game',
       'action': 'rate',

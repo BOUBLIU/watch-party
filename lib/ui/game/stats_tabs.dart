@@ -62,7 +62,7 @@ class _Duel {
 }
 
 /// Désigne le joueur au plus grand (ou plus petit) [key], s'il se démarque.
-String? _leader(List<Map> players, String key, {bool lowest = false}) {
+String? _leader(List<Map<dynamic, dynamic>> players, String key, {bool lowest = false}) {
   final known = players.where((p) => p[key] != null).toList();
   if (known.length < 2) return null;
   known.sort((x, y) => (x[key] as num).compareTo(y[key] as num));
@@ -247,7 +247,7 @@ class _Section extends StatelessWidget {
 /// Classement des séries par note moyenne, avec une barre sur 5.
 class _Ranking extends StatelessWidget {
   const _Ranking(this.rows);
-  final List<Map> rows;
+  final List<Map<dynamic, dynamic>> rows;
 
   @override
   Widget build(BuildContext context) => _Card(
@@ -317,8 +317,10 @@ class StatsBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = stats;
-    final players = (s['players'] as Map).values.cast<Map>().toList();
-    Map<String, String> per(String Function(Map p) f) => {for (final p in players) p['name'] as String: f(p)};
+    final players = (s['players'] as Map).values.cast<Map<dynamic, dynamic>>().toList();
+    Map<String, String> per(String Function(Map<dynamic, dynamic> p) f) => {
+      for (final p in players) p['name'] as String: f(p),
+    };
 
     final binge = s['bingeRecord'] as Map?;
     final streak = s['weekStreak'] as Map;
@@ -327,7 +329,7 @@ class StatsBlock extends StatelessWidget {
     final compat = s['compatibility'] as Map?;
     final dis = s['biggestDisagreement'] as Map?;
     final best = s['bestEpisode'] as Map?;
-    final ranking = (s['seriesRanking'] as List).cast<Map>();
+    final ranking = (s['seriesRanking'] as List).cast<Map<dynamic, dynamic>>();
     final collapse = s['collapse'] as Map?;
     final long = s['longshot'] as Map?;
     final unpredictable = s['unpredictable'] as Map?;
@@ -691,12 +693,12 @@ class _StatsTabState extends State<StatsTab> {
 
 class _SeriesCard extends StatelessWidget {
   const _SeriesCard({required this.card});
-  final Map card;
+  final Map<dynamic, dynamic> card;
 
   @override
   Widget build(BuildContext context) {
     final best = card['bestEpisode'] as Map?;
-    final moments = (card['moments'] as List).cast<Map>();
+    final moments = (card['moments'] as List).cast<Map<dynamic, dynamic>>();
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(18),
@@ -740,9 +742,9 @@ class MemoriesTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final memories = (view['memories'] as List).cast<Map>();
-    final moments = (view['moments'] as List).cast<Map>();
-    final cards = (view['seriesCards'] as List).cast<Map>();
+    final memories = (view['memories'] as List).cast<Map<dynamic, dynamic>>();
+    final moments = (view['moments'] as List).cast<Map<dynamic, dynamic>>();
+    final cards = (view['seriesCards'] as List).cast<Map<dynamic, dynamic>>();
     return ListView(
       padding: contentPadding(context),
       children: [
@@ -767,7 +769,7 @@ class MemoriesTab extends StatelessWidget {
               subtitle: Text('${m['author']}${m['note'] != null ? ' : « ${m['note']} »' : ''}'),
               trailing: const Icon(Icons.play_circle_outline),
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
+                MaterialPageRoute<void>(
                   builder: (_) => DetailPage(
                     room: room,
                     item: MetaItem(

@@ -49,7 +49,8 @@ int? _minutes(Object? details) {
   final r = details['runtime'];
   if (r is num && r > 0) return r.toInt();
   final list = details['episode_run_time'];
-  if (list is List && list.isNotEmpty && list.first is num && list.first > 0) return (list.first as num).toInt();
+  final first = list is List && list.isNotEmpty ? list.first : null;
+  if (first is num && first > 0) return first.toInt();
   return null;
 }
 
@@ -135,12 +136,14 @@ class Tmdb {
 
   Future<Object?> _fetch(Uri uri, Map<String, String> headers, String cacheKey) async {
     final res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+    // En cas d'échec, cette requête même est retirée du cache (sans l'attendre :
+    // c'est elle qui tourne) pour que la prochaine demande réessaie.
     if (res.statusCode == 401) {
-      _cache.remove(cacheKey);
+      unawaited(_cache.remove(cacheKey));
       throw Exception('Clé TMDB refusée : vérifie-la dans Réglages → X-Ray.');
     }
     if (res.statusCode != 200) {
-      _cache.remove(cacheKey);
+      unawaited(_cache.remove(cacheKey));
       throw Exception('TMDB : erreur ${res.statusCode}');
     }
     return jsonDecode(utf8.decode(res.bodyBytes));
@@ -157,10 +160,10 @@ class Tmdb {
     }
   }
 
-  static List<Map> _list(Object? json, String field) =>
-      json is Map && json[field] is List ? (json[field] as List).whereType<Map>().toList() : const [];
+  static List<Map<dynamic, dynamic>> _list(Object? json, String field) =>
+      json is Map && json[field] is List ? (json[field] as List).whereType<Map<dynamic, dynamic>>().toList() : const [];
 
-  static CastMember _cast(Map c) => CastMember(
+  static CastMember _cast(Map<dynamic, dynamic> c) => CastMember(
     id: (c['id'] as num).toInt(),
     name: (c['name'] ?? '').toString(),
     character: (c['character'] as String?)?.trim().isEmpty ?? true ? null : c['character'] as String,

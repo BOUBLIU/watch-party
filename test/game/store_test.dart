@@ -113,7 +113,7 @@ void main() {
   });
 
   test('copie de test laissée par une ancienne version : mise de côté, jamais rechargée', () {
-    bool foreign(d) => d.players.containsKey('test-moi');
+    bool foreign(GameData d) => d.players.containsKey('test-moi');
     today = DateTime(2026, 12, 1, 20);
     var real = GameStore(File('${dir.path}/choupiflix-jeu.json'), clock: () => today, isForeign: foreign);
     final e = GameEngine(data: real.load())..ensurePlayer('a', 'Boub');

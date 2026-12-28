@@ -172,12 +172,14 @@ class RoomController extends ChangeNotifier {
   Timer? _bufferingDebounce;
   bool _reportedBuffering = false;
 
-  final _subs = <StreamSubscription>[];
+  final _subs = <StreamSubscription<Object?>>[];
   Timer? _syncTimer;
 
   SyncServer? _server;
   SyncClient? _client;
-  StreamSubscription? _msgSub;
+  // Annulé dans room/connection.dart (leave), que l'analyseur ne voit pas d'ici.
+  // ignore: cancel_subscriptions
+  StreamSubscription<Map<String, dynamic>>? _msgSub;
 
   RoomStatus status = RoomStatus.idle;
   String? error;

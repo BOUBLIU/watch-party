@@ -132,7 +132,7 @@ extension RoomGame on RoomController {
   void _checkEpisodeEnd() {
     if (!nearEnd || _endReported == _endMark) return;
     unawaited(
-      reportEnd().catchError((e) {
+      reportEnd().catchError((Object e) {
         Diag.log('Jeu : fin d\'épisode non enregistrée ($e)');
         return null;
       }),

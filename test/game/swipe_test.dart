@@ -370,7 +370,7 @@ void main() {
       final r = await api.handle(a, 'swipeDeck', {
         'filters': {'type': 'series'},
       }, together: true) as Map;
-      final cards = (r['cards'] as List).cast<Map>();
+      final cards = (r['cards'] as List).cast<Map<dynamic, dynamic>>();
       expect(cards, isNotEmpty);
       expect(cards.every((c) => c['type'] == 'series'), isTrue);
       final id = cards.first['id'] as String;

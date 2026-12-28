@@ -106,7 +106,7 @@ class _BetCardState extends State<BetCard> {
     return 'l\'autre';
   }
 
-  List<Widget> _open(Map? mine) {
+  List<Widget> _open(Map<dynamic, dynamic>? mine) {
     final balance = (widget.view['balance'] as num).toInt() + ((mine?['stake'] as num?)?.toInt() ?? 0);
     final maxStake = balance.clamp(0, GameConfig.maxStake);
     final otherPlaced = (bet['others'] as Map).isNotEmpty;
@@ -218,9 +218,10 @@ class _BetCardState extends State<BetCard> {
     if (ok == true && context.mounted) await _act(context, () => room.game('deleteBet', {'betId': bet['id']}));
   }
 
-  String _wagerText(Map? w) => w == null ? 'pas de pari' : '${w['yes'] == true ? 'OUI' : 'NON'} · ${w['stake']} pts';
+  String _wagerText(Map<dynamic, dynamic>? w) =>
+      w == null ? 'pas de pari' : '${w['yes'] == true ? 'OUI' : 'NON'} · ${w['stake']} pts';
 
-  List<Widget> _closed(Map? mine) {
+  List<Widget> _closed(Map<dynamic, dynamic>? mine) {
     final others = (bet['others'] as Map);
     final verdict = bet['verdict'] as String?;
     final otherClaims = bet['otherClaims'] as Map;
