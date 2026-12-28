@@ -121,10 +121,8 @@ extension RoomGame on RoomController {
 
   /// Prénom de l'autre joueur (d'après la vue du jeu).
   String? get otherPlayerName {
-    for (final p in (gameView.value?['players'] as List? ?? const [])) {
-      if (p is Map && p['id'] != userId) return p['name'] as String?;
-    }
-    return null;
+    final v = gameView.value;
+    return v == null ? null : GameView(v).players.where((p) => p.id != userId).firstOrNull?.name;
   }
 
   /// Vers la fin (90 %) d'un épisode ou d'un film : on l'enregistre comme vu
@@ -132,7 +130,7 @@ extension RoomGame on RoomController {
   void _checkEpisodeEnd() {
     if (!nearEnd || _endReported == _endMark) return;
     unawaited(
-      reportEnd().catchError((e) {
+      reportEnd().catchError((Object e) {
         Diag.log('Jeu : fin d\'épisode non enregistrée ($e)');
         return null;
       }),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../game/views.dart';
 import '../../room_controller.dart';
 import 'episode_end_page.dart';
 import '../common/components.dart';
@@ -25,10 +26,10 @@ String _day(DateTime d) => '${d.day} ${_months[d.month - 1].toLowerCase()}';
 
 /// Affiche de secours pour les anciens épisodes (avant l'enregistrement des
 /// affiches) : celle de Cinemeta, à partir de l'identifiant IMDb.
-String? posterOf(Map<String, dynamic> e) {
-  final p = e['poster'] as String?;
-  if (p != null && p.isNotEmpty) return p;
-  final id = e['metaId'] as String?;
+String? posterOf(EpisodeView e) {
+  final p = e.poster;
+  if (p != null) return p;
+  final id = e.metaId;
   if (id != null && RegExp(r'^tt\d+$').hasMatch(id)) return 'https://images.metahub.space/poster/medium/$id/img';
   return null;
 }
@@ -42,7 +43,7 @@ class FriseTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final eps = (view['episodes'] as List).cast<Map<String, dynamic>>();
+    final eps = GameView(view).episodes;
     if (eps.isEmpty) {
       return const Center(
         child: Padding(
@@ -61,7 +62,7 @@ class FriseTab extends StatelessWidget {
     String? month;
     for (var i = 0; i < eps.length; i++) {
       final e = eps[i];
-      final d = DateTime.fromMillisecondsSinceEpoch((e['watchedTogetherAt'] as num).toInt());
+      final d = DateTime.fromMillisecondsSinceEpoch(e.watchedTogetherAt);
       final m = '${_months[d.month - 1]} ${d.year}';
       if (m != month) {
         month = m;
@@ -105,16 +106,16 @@ class _FriseItem extends StatelessWidget {
 
   final RoomController room;
   final Map<String, dynamic> view;
-  final Map<String, dynamic> episode;
+  final EpisodeView episode;
   final DateTime date;
   final bool last;
 
   String get _subtitle {
     final e = episode;
-    if (e['isSeries'] == false) return 'Film';
-    final s = e['season'], n = e['episode'];
+    if (!e.isSeries) return 'Film';
+    final s = e.season, n = e.episode;
     if (s != null && n != null) return 'Saison $s · Épisode $n';
-    final title = e['title'] as String? ?? '';
+    final title = e.title;
     final i = title.indexOf(' · ');
     return i >= 0 ? title.substring(i + 3) : title;
   }
@@ -122,13 +123,10 @@ class _FriseItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = episode;
-    final mine = e['mine'] as Map?;
-    final others = (e['others'] as Map? ?? const {}).cast<String, dynamic>();
-    final otherIds = [
-      for (final p in (view['players'] as List).cast<Map>())
-        if (p['id'] != view['me']) p['id'] as String,
-    ].take(1);
-    final moments = (e['moments'] as List? ?? const []).cast<Map>();
+    final mine = e.mine;
+    final others = e.others;
+    final otherIds = [?GameView(view).partner?.id];
+    final moments = e.moments;
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -162,8 +160,8 @@ class _FriseItem extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => EpisodeEndPage(room: room, episodeKey: e['key'] as String),
+                    MaterialPageRoute<void>(
+                      builder: (_) => EpisodeEndPage(room: room, episodeKey: e.key),
                     ),
                   ),
                   child: Padding(
@@ -179,7 +177,7 @@ class _FriseItem extends StatelessWidget {
                             height: 108,
                             placeholder: ColoredBox(
                               color: AppColors.surfaceHigh,
-                              child: Icon(e['isSeries'] == false ? Icons.movie : Icons.tv, color: AppColors.textDim),
+                              child: Icon(e.isSeries ? Icons.tv : Icons.movie, color: AppColors.textDim),
                             ),
                           ),
                         ),
@@ -189,7 +187,7 @@ class _FriseItem extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                e['seriesName'] as String? ?? e['title'] as String? ?? '',
+                                e.seriesName ?? e.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
@@ -203,13 +201,13 @@ class _FriseItem extends StatelessWidget {
                               _RatingLine(name: 'Toi', rating: mine, missing: 'Pas encore noté', showRate: true),
                               for (final id in otherIds)
                                 _RatingLine(
-                                  name: playerName(view, id),
-                                  rating: others[id] is Map ? (others[id] as Map) : null,
+                                  name: GameView(view).nameOf(id) ?? '?',
+                                  rating: others[id],
                                   missing: others[id] == null
                                       ? 'Pas encore noté'
                                       : 'A noté 🤫 (visible quand tu auras noté)',
                                 ),
-                              if (e['bigDisagreement'] == true)
+                              if (e.bigDisagreement)
                                 const Padding(
                                   padding: EdgeInsets.only(top: Space.sm),
                                   child: StatusChip(
@@ -222,8 +220,8 @@ class _FriseItem extends StatelessWidget {
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
-                                    '♡ ${m['mine'] == true ? 'Toi' : m['author']} · ${_clock((m['position'] as num).toDouble())}'
-                                    '${m['note'] != null ? ' — « ${m['note']} »' : ''}',
+                                    '♡ ${m.mine ? 'Toi' : m.author} · ${_clock(m.position)}'
+                                    '${m.note != null ? ' — « ${m.note} »' : ''}',
                                     style: const TextStyle(color: AppColors.textDim, fontSize: 13),
                                   ),
                                 ),
@@ -255,14 +253,14 @@ class _FriseItem extends StatelessWidget {
 class _RatingLine extends StatelessWidget {
   const _RatingLine({required this.name, required this.rating, required this.missing, this.showRate = false});
   final String name;
-  final Map? rating;
+  final RatingView? rating;
   final String missing;
   final bool showRate;
 
   @override
   Widget build(BuildContext context) {
     final r = rating;
-    final stars = (r?['stars'] as num?)?.toInt();
+    final stars = r?.stars;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
@@ -295,10 +293,10 @@ class _RatingLine extends StatelessWidget {
                 ),
             ],
           ),
-          if (r?['comment'] != null)
+          if (r?.comment case final comment?)
             Padding(
               padding: const EdgeInsets.only(left: 64, top: 2),
-              child: Text('« ${r!['comment']} »', style: const TextStyle(fontStyle: FontStyle.italic)),
+              child: Text('« $comment »', style: const TextStyle(fontStyle: FontStyle.italic)),
             ),
         ],
       ),

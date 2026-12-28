@@ -14,20 +14,20 @@ class GameApi {
   /// Catalogue et recommandations pour le paquet de cartes (réseau de l'hôte).
   final SwipeSources? swipeSources;
 
-  static String _str(Map d, String k) {
+  static String _str(Map<dynamic, dynamic> d, String k) {
     final v = d[k];
     if (v is! String || v.isEmpty) throw GameError('Paramètre manquant : $k');
     return v;
   }
 
-  static int _int(Map d, String k) {
+  static int _int(Map<dynamic, dynamic> d, String k) {
     final v = d[k];
     if (v is! num) throw GameError('Paramètre manquant : $k');
     return v.toInt();
   }
 
   /// [together] : nombre de joueurs connectés >= 2 au moment de la demande.
-  Future<Object?> handle(String userId, String action, Map data, {required bool together}) async {
+  Future<Object?> handle(String userId, String action, Map<dynamic, dynamic> data, {required bool together}) async {
     final e = engine;
     switch (action) {
       case 'episodeEnd':

@@ -205,7 +205,7 @@ class Member {
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'buffering': buffering, 'host': host};
 
-  static Member fromJson(Map json) => Member(
+  static Member fromJson(Map<dynamic, dynamic> json) => Member(
     id: json['id'].toString(),
     name: (json['name'] as String?) ?? '?',
     buffering: json['buffering'] == true,
@@ -222,7 +222,7 @@ class ChatMessage {
 
   Map<String, dynamic> toJson() => {'from': from, 'text': text, 'at': at, 'system': system};
 
-  static ChatMessage fromJson(Map json) => ChatMessage(
+  static ChatMessage fromJson(Map<dynamic, dynamic> json) => ChatMessage(
     from: (json['from'] as String?) ?? '?',
     text: (json['text'] as String?) ?? '',
     at: (json['at'] as num?)?.toInt() ?? 0,

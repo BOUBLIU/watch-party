@@ -31,7 +31,7 @@ class _LaunchAnimationState extends State<LaunchAnimation> with SingleTickerProv
 
   Player? _player;
   VideoController? _video;
-  final _subs = <StreamSubscription>[];
+  final _subs = <StreamSubscription<Object?>>[];
   Timer? _safety;
   bool _visible = false;
   bool _firstFrame = false;
@@ -152,7 +152,7 @@ class _LaunchAnimationState extends State<LaunchAnimation> with SingleTickerProv
                                 ).createShader(r),
                                 child: Video(
                                   controller: _video!,
-                                  controls: NoVideoControls,
+                                  controls: null,
                                   fill: launchBackground,
                                   wakelock: false,
                                 ),

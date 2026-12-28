@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../game/engine.dart' show GameError;
+import '../../game/views.dart';
 import '../../room_controller.dart';
 import 'bets_widgets.dart';
 import '../common/components.dart';
@@ -54,7 +55,8 @@ class TogetherPage extends StatelessWidget {
                 action: FilledButton.icon(
                   icon: const Icon(Icons.group_add_outlined),
                   label: const Text('Regarder ensemble'),
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
+                  onPressed: () =>
+                      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RoomPage(room: room))),
                 ),
               );
             }
@@ -67,7 +69,7 @@ class TogetherPage extends StatelessWidget {
                 MemoriesTab(room: room, view: view),
               ],
             );
-            if ((view['players'] as List).length <= 2) return tabs;
+            if (GameView(view).players.length <= 2) return tabs;
             return Column(
               children: [
                 _ExtraProfileBanner(room: room, view: view),
@@ -89,14 +91,14 @@ class _ExtraProfileBanner extends StatelessWidget {
   final RoomController room;
   final Map<String, dynamic> view;
 
-  List<Map> get _players => (view['players'] as List).cast<Map>();
+  List<PlayerView> get _players => GameView(view).players;
 
-  String _label(Map p) => '${p['id'] == view['me'] ? 'Moi' : p['name']} (🪙 ${p['balance']})';
+  String _label(PlayerView p) => '${p.id == GameView(view).me ? 'Moi' : p.name} (🪙 ${p.balance})';
 
   Future<void> _fix(BuildContext context) async {
-    final me = view['me'];
+    final me = GameView(view).me;
     // On ne peut pas supprimer son propre profil depuis son appareil.
-    final from = await showDialog<Map>(
+    final from = await showDialog<PlayerView>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('Quel profil est en trop ?'),
@@ -106,7 +108,7 @@ class _ExtraProfileBanner extends StatelessWidget {
             child: Text('Celui créé par l\'appareil en plus (tablette…).', style: TextStyle(color: AppColors.textDim)),
           ),
           for (final p in _players)
-            if (p['id'] != me) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p), child: Text(_label(p))),
+            if (p.id != me) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p), child: Text(_label(p))),
         ],
       ),
     );
@@ -114,26 +116,25 @@ class _ExtraProfileBanner extends StatelessWidget {
     final into = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text('À qui appartient « ${from['name']} » ?'),
+        title: Text('À qui appartient « ${from.name} » ?'),
         children: [
           Container(
             constraints: const BoxConstraints(maxWidth: 420),
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
             child: Text(
-              'Ses points, notes et paris seront ajoutés à ce profil, puis « ${from['name']} » disparaîtra. '
+              'Ses points, notes et paris seront ajoutés à ce profil, puis « ${from.name} » disparaîtra. '
               'L\'appareil concerné demandera qui l\'utilise.',
               style: const TextStyle(color: AppColors.textDim),
             ),
           ),
           for (final p in _players)
-            if (p['id'] != from['id'])
-              SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p['id'] as String), child: Text(_label(p))),
+            if (p.id != from.id) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p.id), child: Text(_label(p))),
         ],
       ),
     );
     if (into == null) return;
     try {
-      await room.game('mergePlayer', {'from': from['id'], 'into': into});
+      await room.game('mergePlayer', {'from': from.id, 'into': into});
     } on GameError catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
@@ -152,7 +153,7 @@ class _ExtraProfileBanner extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Text(
-            'Il y a ${_players.length} profils (${_players.map((p) => p['name']).join(', ')}) : '
+            'Il y a ${_players.length} profils (${_players.map((p) => p.name).join(', ')}) : '
             'un appareil en plus en a créé un. Le jeu se joue à deux.',
           ),
         ),
@@ -177,8 +178,9 @@ class PointsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final players = (view['players'] as List).cast<Map>();
-    final ledger = (view['ledger'] as List).cast<Map>();
+    final v = GameView(view);
+    final players = v.players;
+    final ledger = v.ledger;
     return ListView(
       controller: controller,
       padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
@@ -196,18 +198,15 @@ class PointsTab extends StatelessWidget {
                 width: 220,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: p['id'] == view['me'] ? const Color(0xFF4A3346) : AppColors.surfaceHigh,
+                  color: p.id == v.me ? const Color(0xFF4A3346) : AppColors.surfaceHigh,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      p['id'] == view['me'] ? 'Toi' : (p['name'] as String),
-                      style: const TextStyle(color: AppColors.textDim),
-                    ),
+                    Text(p.id == v.me ? 'Toi' : p.name, style: const TextStyle(color: AppColors.textDim)),
                     const SizedBox(height: 4),
-                    Text('🪙 ${p['balance']}', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
+                    Text('🪙 ${p.balance}', style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
                   ],
                 ),
               ),
@@ -220,14 +219,14 @@ class PointsTab extends StatelessWidget {
           ListTile(
             contentPadding: EdgeInsets.zero,
             dense: true,
-            title: Text(e['reason'] as String? ?? ''),
-            subtitle: Text(formatDate((e['at'] as num).toInt())),
+            title: Text(e.reason),
+            subtitle: Text(formatDate(e.at)),
             trailing: Text(
-              '${(e['amount'] as num) > 0 ? '+' : ''}${e['amount']}',
+              '${e.amount > 0 ? '+' : ''}${e.amount}',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 16,
-                color: (e['amount'] as num) > 0 ? AppColors.green : AppColors.danger,
+                color: e.amount > 0 ? AppColors.green : AppColors.danger,
               ),
             ),
           ),
@@ -245,8 +244,8 @@ class NoticesButton extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<Map<String, dynamic>?>(
     valueListenable: room.gameView,
     builder: (context, view, _) {
-      final notices = (view?['notices'] as List? ?? const []).cast<Map>();
-      final unread = notices.where((n) => n['read'] != true).length;
+      final notices = view == null ? const <NoticeView>[] : GameView(view).notices;
+      final unread = notices.where((n) => !n.read).length;
       if (view == null) return const SizedBox.shrink();
       return IconButton(
         tooltip: unread > 0 ? 'Notifications ($unread non lues)' : 'Notifications',
@@ -276,17 +275,15 @@ class NoticesButton extends StatelessWidget {
                             contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
                             // Non lue : point rouge ET texte en gras ET mot « Nouveau ».
                             leading: Icon(
-                              n['read'] == true ? Icons.notifications_none : Icons.circle,
-                              size: n['read'] == true ? 20 : 12,
-                              color: n['read'] == true ? AppColors.textDim : AppColors.danger,
+                              n.read ? Icons.notifications_none : Icons.circle,
+                              size: n.read ? 20 : 12,
+                              color: n.read ? AppColors.textDim : AppColors.danger,
                             ),
                             title: Text(
-                              n['text'] as String? ?? '',
-                              style: TextStyle(fontWeight: n['read'] == true ? FontWeight.w400 : FontWeight.w700),
+                              n.text,
+                              style: TextStyle(fontWeight: n.read ? FontWeight.w400 : FontWeight.w700),
                             ),
-                            subtitle: Text(
-                              '${n['read'] == true ? '' : 'Nouveau · '}${formatDate((n['at'] as num).toInt())}',
-                            ),
+                            subtitle: Text('${n.read ? '' : 'Nouveau · '}${formatDate(n.at)}'),
                           ),
                       ],
                     ),
@@ -332,7 +329,7 @@ class PointsChip extends StatelessWidget {
               ),
               // Le solde s'anime quand il change (gain ou dépense).
               child: TweenAnimationBuilder<double>(
-                tween: Tween(end: (view['balance'] as num).toDouble()),
+                tween: Tween(end: GameView(view).balance.toDouble()),
                 duration: const Duration(milliseconds: 600),
                 curve: Motion.curve,
                 builder: (_, v, _) =>

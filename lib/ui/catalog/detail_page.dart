@@ -232,7 +232,7 @@ class _DetailPageState extends State<DetailPage> {
         FilledButton(
           onPressed: () {
             Navigator.pop(dialog);
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsPage(room: room)));
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsPage(room: room)));
           },
           child: const Text('Ouvrir les réglages'),
         ),

@@ -330,7 +330,9 @@ class _MatchesRow extends StatelessWidget {
     valueListenable: room.gameView,
     builder: (context, view, _) {
       final swipe = view?['swipe'];
-      final matches = swipe is Map ? ((swipe['matches'] as List?) ?? const []).cast<Map>() : const <Map>[];
+      final matches = swipe is Map
+          ? ((swipe['matches'] as List?) ?? const []).cast<Map<dynamic, dynamic>>()
+          : const <Map<dynamic, dynamic>>[];
       if (matches.isEmpty) return const SizedBox.shrink();
       return MediaRow(
         title: 'Vos matchs 💞',

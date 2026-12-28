@@ -10,7 +10,7 @@ double _d(Object? v, [double d = 0]) => (v as num?)?.toDouble() ?? d;
 String? _s(Object? v) => v is String ? v : null;
 Map<String, dynamic> _m(Object? v) => v is Map ? v.cast<String, dynamic>() : <String, dynamic>{};
 List<Map<String, dynamic>> _l(Object? v) =>
-    v is List ? v.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList() : [];
+    v is List ? v.whereType<Map<dynamic, dynamic>>().map((e) => e.cast<String, dynamic>()).toList() : [];
 
 class Player {
   Player({required this.id, required this.name, required this.joinedAt, this.offersSeeded = false});

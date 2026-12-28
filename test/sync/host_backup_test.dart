@@ -93,9 +93,12 @@ void main() {
     });
 
     test('identifiant dangereux nettoyé', () async {
-      await host.handle('../../etc', 'X', 'host.libraryBackup', {'library': {}});
+      await host.handle('../../etc', 'X', 'host.libraryBackup', {'library': <String, Object?>{}});
       expect(File('${dir.path}/choupiflix-sauvegarde-etc.json').existsSync(), isTrue);
-      expect(() => host.handle('../', 'X', 'host.libraryBackup', {'library': {}}), throwsA(isA<GameError>()));
+      expect(
+        () => host.handle('../', 'X', 'host.libraryBackup', {'library': <String, Object?>{}}),
+        throwsA(isA<GameError>()),
+      );
     });
 
     test('journal de l\'invitée gardé et listé', () async {

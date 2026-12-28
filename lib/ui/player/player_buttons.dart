@@ -87,7 +87,7 @@ class _RateButtonState extends State<RateButton> {
       room.holdNextCountdown(true);
       try {
         await Navigator.of(context).push(
-          MaterialPageRoute(
+          MaterialPageRoute<void>(
             builder: (_) => EpisodeEndPage(room: room, episodeKey: key),
           ),
         );
@@ -114,7 +114,7 @@ class _RateButtonState extends State<RateButton> {
             if (room.player.state.playing || view == null || !room.nearEnd) return const SizedBox.shrink();
             final m = room.current;
             final ep = gameEpisode(view, m?.videoId ?? m?.metaId ?? '');
-            final rated = ep?['mine'] != null;
+            final rated = ep?.mine != null;
             return FilledButton.icon(
               onPressed: _busy ? null : _open,
               style: FilledButton.styleFrom(

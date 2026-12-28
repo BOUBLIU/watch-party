@@ -12,6 +12,7 @@ import 'game/config.dart';
 import 'game/engine.dart';
 import 'game/model.dart' show EpisodeInfo;
 import 'game/store.dart';
+import 'game/views.dart';
 import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/join_diagnosis.dart';
@@ -172,12 +173,14 @@ class RoomController extends ChangeNotifier {
   Timer? _bufferingDebounce;
   bool _reportedBuffering = false;
 
-  final _subs = <StreamSubscription>[];
+  final _subs = <StreamSubscription<Object?>>[];
   Timer? _syncTimer;
 
   SyncServer? _server;
   SyncClient? _client;
-  StreamSubscription? _msgSub;
+  // Annulé dans room/connection.dart (leave), que l'analyseur ne voit pas d'ici.
+  // ignore: cancel_subscriptions
+  StreamSubscription<Map<String, dynamic>>? _msgSub;
 
   RoomStatus status = RoomStatus.idle;
   String? error;

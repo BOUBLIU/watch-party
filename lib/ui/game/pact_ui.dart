@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/config.dart';
 import '../../game/engine.dart';
+import '../../game/views.dart';
 import '../../room_controller.dart';
 import '../common/components.dart';
 import '../common/theme.dart';
@@ -79,7 +80,7 @@ class _PactGateState extends State<_PactGate> {
   Widget build(BuildContext context) {
     final view = room.gameView.value ?? const {};
     final jokers = ((view['shop'] as Map?)?['jokers'] as num?)?.toInt() ?? 0;
-    final balance = (view['balance'] as num?)?.toInt() ?? 0;
+    final balance = GameView(view).balance;
     final soft = widget.pact['mode'] == 'soft';
     final other = room.otherPlayerName ?? 'l\'autre';
     final connected = room.inRoom;
@@ -295,13 +296,6 @@ class _PactInviteDialogState extends State<PactInviteDialog> {
       ],
     );
   }
-}
-
-String? playerNameIn(Map<String, dynamic> view, String? id) {
-  for (final p in (view['players'] as List? ?? const [])) {
-    if (p is Map && p['id'] == id) return p['name'] as String?;
-  }
-  return null;
 }
 
 /// Feuille « Pacte ensemble » sur la fiche d'une série.

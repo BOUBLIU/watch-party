@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/config.dart';
 import '../../game/engine.dart';
+import '../../game/model.dart' show BetStatus, Verdict;
+import '../../game/views.dart';
 import '../../room_controller.dart';
-import 'episode_end_page.dart' show playerName;
 import '../common/components.dart';
 import '../common/theme.dart';
 
@@ -32,7 +33,7 @@ class BetCard extends StatefulWidget {
   const BetCard({super.key, required this.room, required this.bet, required this.view});
 
   final RoomController room;
-  final Map<String, dynamic> bet;
+  final BetView bet;
   final Map<String, dynamic> view;
 
   @override
@@ -44,13 +45,12 @@ class _BetCardState extends State<BetCard> {
   double _stake = 10;
   bool _editing = false;
 
-  Map<String, dynamic> get bet => widget.bet;
+  BetView get bet => widget.bet;
   RoomController get room => widget.room;
 
   @override
   Widget build(BuildContext context) {
-    final status = bet['status'] as String;
-    final mine = bet['mine'] as Map?;
+    final mine = bet.mine;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -64,11 +64,11 @@ class _BetCardState extends State<BetCard> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(color: AppColors.surfaceHigh, borderRadius: BorderRadius.circular(6)),
                 child: Text(
-                  bet['byMe'] == true
+                  bet.byMe
                       ? 'TON PARI'
-                      : bet['authorName'] == null
+                      : bet.authorName == null
                       ? 'PARI'
-                      : 'PARI DE ${(bet['authorName'] as String).toUpperCase()}',
+                      : 'PARI DE ${bet.authorName!.toUpperCase()}',
                   style: const TextStyle(fontSize: 12, letterSpacing: 0.8, color: AppColors.textDim),
                 ),
               ),
@@ -76,8 +76,8 @@ class _BetCardState extends State<BetCard> {
               Expanded(
                 child: Text(
                   [
-                    if (bet['targetLabel'] != null) 'Sur ${bet['targetLabel']}',
-                    if (bet['probability'] != null) likelihoodLabel(bet['probability']),
+                    if (bet.targetLabel != null) 'Sur ${bet.targetLabel}',
+                    if (bet.probability != null) likelihoodLabel(bet.probability),
                   ].join(' · '),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, color: AppColors.textDim),
@@ -85,33 +85,28 @@ class _BetCardState extends State<BetCard> {
               ),
               const SizedBox(width: 8),
               Text(
-                'OUI ${_odds(bet['oddsYes'])} · NON ${_odds(bet['oddsNo'])}',
+                'OUI ${_odds(bet.oddsYes)} · NON ${_odds(bet.oddsNo)}',
                 style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.amber),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          Text(bet['text'] as String? ?? '', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Text(bet.text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
-          if (status == 'open') ..._open(mine) else ..._closed(mine),
+          if (bet.status == BetStatus.open) ..._open(mine) else ..._closed(mine),
         ],
       ),
     );
   }
 
-  String _otherName() {
-    for (final p in (widget.view['players'] as List)) {
-      if (p['id'] != widget.view['me']) return p['name'] as String;
-    }
-    return 'l\'autre';
-  }
+  String _otherName() => GameView(widget.view).partner?.name ?? 'l\'autre';
 
-  List<Widget> _open(Map? mine) {
-    final balance = (widget.view['balance'] as num).toInt() + ((mine?['stake'] as num?)?.toInt() ?? 0);
+  List<Widget> _open(WagerView? mine) {
+    final balance = GameView(widget.view).balance + (mine?.stake ?? 0);
     final maxStake = balance.clamp(0, GameConfig.maxStake);
-    final otherPlaced = (bet['others'] as Map).isNotEmpty;
+    final otherPlaced = bet.others.isNotEmpty;
     final showForm = mine == null || _editing;
-    final odds = (_yes ?? true) ? bet['oddsYes'] : bet['oddsNo'];
+    final odds = (_yes ?? true) ? bet.oddsYes : bet.oddsNo;
     final stake = _stake.round().clamp(
       GameConfig.minStake,
       maxStake < GameConfig.minStake ? GameConfig.minStake : maxStake,
@@ -122,8 +117,8 @@ class _BetCardState extends State<BetCard> {
           children: [
             Expanded(
               child: Text(
-                'Ton pari : ${mine['yes'] == true ? 'OUI' : 'NON'} · ${mine['stake']} pts → '
-                '${GameEngine.payout((mine['stake'] as num).toInt(), (((mine['yes'] == true ? bet['oddsYes'] : bet['oddsNo']) as num) * 10).round())} pts si tu gagnes',
+                'Ton pari : ${mine.yes == true ? 'OUI' : 'NON'} · ${mine.stake} pts → '
+                '${GameEngine.payout(mine.stake, ((mine.yes == true ? bet.oddsYes : bet.oddsNo) * 10).round())} pts si tu gagnes',
                 style: const TextStyle(color: AppColors.green, fontWeight: FontWeight.w600),
               ),
             ),
@@ -143,7 +138,7 @@ class _BetCardState extends State<BetCard> {
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
-                    label: Text('${yes ? 'OUI' : 'NON'} ${_odds(yes ? bet['oddsYes'] : bet['oddsNo'])}'),
+                    label: Text('${yes ? 'OUI' : 'NON'} ${_odds(yes ? bet.oddsYes : bet.oddsNo)}'),
                     selected: _yes == yes,
                     onSelected: (_) => setState(() => _yes = yes),
                   ),
@@ -165,7 +160,7 @@ class _BetCardState extends State<BetCard> {
                 ),
                 FilledButton(
                   onPressed: () => _act(context, () async {
-                    await room.game('wager', {'betId': bet['id'], 'yes': _yes, 'stake': stake});
+                    await room.game('wager', {'betId': bet.id, 'yes': _yes, 'stake': stake});
                     if (mounted) setState(() => _editing = false);
                     return null;
                   }),
@@ -174,7 +169,7 @@ class _BetCardState extends State<BetCard> {
               ],
             ),
             Text(
-              'Gain possible : ${GameEngine.payout(stake, ((odds as num) * 10).round())} points',
+              'Gain possible : ${GameEngine.payout(stake, (odds * 10).round())} points',
               style: const TextStyle(color: AppColors.textDim, fontSize: 13),
             ),
           ],
@@ -192,7 +187,7 @@ class _BetCardState extends State<BetCard> {
             style: const TextStyle(color: AppColors.textDim, fontSize: 13),
           ),
           const Spacer(),
-          if (bet['byMe'] == true)
+          if (bet.byMe)
             TextButton.icon(
               onPressed: () => _confirmDelete(context),
               icon: const Icon(Icons.delete_outline, size: 16),
@@ -215,26 +210,25 @@ class _BetCardState extends State<BetCard> {
         ],
       ),
     );
-    if (ok == true && context.mounted) await _act(context, () => room.game('deleteBet', {'betId': bet['id']}));
+    if (ok == true && context.mounted) await _act(context, () => room.game('deleteBet', {'betId': bet.id}));
   }
 
-  String _wagerText(Map? w) => w == null ? 'pas de pari' : '${w['yes'] == true ? 'OUI' : 'NON'} · ${w['stake']} pts';
+  String _wagerText(WagerView? w) => w == null ? 'pas de pari' : '${w.yes == true ? 'OUI' : 'NON'} · ${w.stake} pts';
 
-  List<Widget> _closed(Map? mine) {
-    final others = (bet['others'] as Map);
-    final verdict = bet['verdict'] as String?;
-    final otherClaims = bet['otherClaims'] as Map;
-    final myClaim = bet['myClaim'] as bool?;
+  List<Widget> _closed(WagerView? mine) {
+    final others = bet.others;
+    final verdict = bet.verdict;
+    final otherClaims = bet.otherClaims;
+    final myClaim = bet.myClaim;
     Future<void> claim(bool realized) =>
-        _act(context, () => room.game('claim', {'betId': bet['id'], 'realized': realized}));
+        _act(context, () => room.game('claim', {'betId': bet.id, 'realized': realized}));
     return [
       Text('Toi : ${_wagerText(mine)}'),
-      for (final e in others.entries)
-        Text('${playerName(widget.view, e.key as String)} : ${_wagerText(e.value as Map)}'),
+      for (final e in others.entries) Text('${GameView(widget.view).nameOf(e.key) ?? '?'} : ${_wagerText(e.value)}'),
       if (others.isEmpty) Text('${_otherName()} : pas de pari', style: const TextStyle(color: AppColors.textDim)),
       const SizedBox(height: 10),
       if (verdict != null) ..._verdict(verdict),
-      if (verdict == null && bet['awaitingResults'] == true) ...[
+      if (verdict == null && bet.awaitingResults) ...[
         const Text('Alors, c\'est arrivé ?', style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         if (myClaim == null)
@@ -264,12 +258,12 @@ class _BetCardState extends State<BetCard> {
           ),
         for (final e in otherClaims.entries)
           Text(
-            e.value == 'answered'
-                ? '${playerName(widget.view, e.key as String)} a répondu'
-                : '${playerName(widget.view, e.key as String)} : ${e.value == true ? 'Réalisé' : 'Pas réalisé'}',
+            e.value == null
+                ? '${GameView(widget.view).nameOf(e.key) ?? '?'} a répondu'
+                : '${GameView(widget.view).nameOf(e.key) ?? '?'} : ${e.value == true ? 'Réalisé' : 'Pas réalisé'}',
             style: const TextStyle(color: AppColors.textDim),
           ),
-        if (bet['disputed'] == true) ...[
+        if (bet.disputed) ...[
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
@@ -285,7 +279,7 @@ class _BetCardState extends State<BetCard> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: OutlinedButton.icon(
-                    onPressed: () => _act(context, () => room.game('annulBet', {'betId': bet['id']})),
+                    onPressed: () => _act(context, () => room.game('annulBet', {'betId': bet.id})),
                     icon: const Icon(Icons.block, size: 16),
                     label: const Text('Annuler le pari'),
                   ),
@@ -295,18 +289,18 @@ class _BetCardState extends State<BetCard> {
           ),
         ],
       ],
-      if (verdict == null && bet['awaitingResults'] != true)
+      if (verdict == null && !bet.awaitingResults)
         const Text('Paris fermés : réponse à la fin de l\'épisode.', style: TextStyle(color: AppColors.textDim)),
     ];
   }
 
-  List<Widget> _verdict(String verdict) {
+  List<Widget> _verdict(Verdict verdict) {
     final (label, color) = switch (verdict) {
-      'realise' => ('Réalisé', AppColors.green),
-      'pas_realise' => ('Pas réalisé', AppColors.danger),
-      _ => ('Annulé : mises rendues', AppColors.textDim),
+      Verdict.realise => ('Réalisé', AppColors.green),
+      Verdict.pasRealise => ('Pas réalisé', AppColors.danger),
+      Verdict.annule => ('Annulé : mises rendues', AppColors.textDim),
     };
-    final gain = (bet['gain'] as num?)?.toInt() ?? 0;
+    final gain = bet.gain;
     return [
       Row(
         children: [
@@ -326,10 +320,10 @@ class _BetCardState extends State<BetCard> {
             ),
         ],
       ),
-      if (bet['explanation'] != null)
+      if (bet.explanation case final explanation?)
         Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: Text(bet['explanation'] as String, style: const TextStyle(fontStyle: FontStyle.italic)),
+          child: Text(explanation, style: const TextStyle(fontStyle: FontStyle.italic)),
         ),
     ];
   }
@@ -348,23 +342,18 @@ class NextBetsSection extends StatelessWidget {
 
   final RoomController room;
   final Map<String, dynamic> view;
-  final Map<String, dynamic> episode;
+  final EpisodeView episode;
   final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
-    final key = episode['key'];
-    if (episode['isSeries'] == false) return const SizedBox.shrink();
+    final key = episode.key;
+    if (!episode.isSeries) return const SizedBox.shrink();
     // La vue liste les paris du plus récent au plus ancien : on remet l'ordre d'écriture.
-    final bets = (view['bets'] as List)
-        .cast<Map<String, dynamic>>()
-        .where((b) => b['sourceKey'] == key)
-        .toList()
-        .reversed
-        .toList();
-    final target = episode['nextLabel'] as String?;
-    final canPropose = episode['canPropose'] == true;
-    final left = (episode['proposalsLeft'] as num?)?.toInt() ?? 0;
+    final bets = GameView(view).bets.where((b) => b.sourceKey == key).toList().reversed.toList();
+    final target = episode.nextLabel;
+    final canPropose = episode.canPropose;
+    final left = episode.proposalsLeft;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -376,11 +365,11 @@ class NextBetsSection extends StatelessWidget {
         const SizedBox(height: 10),
         if (!canPropose && bets.isEmpty)
           Text(
-            episode['betsBlocked'] as String? ?? 'Pas de paris pour cet épisode.',
+            episode.betsBlocked ?? 'Pas de paris pour cet épisode.',
             style: const TextStyle(color: AppColors.textDim),
           ),
-        for (final b in bets) BetCard(key: ValueKey(b['id']), room: room, bet: b, view: view),
-        if (canPropose && left > 0) ProposeBetForm(room: room, episodeKey: key as String, left: left),
+        for (final b in bets) BetCard(key: ValueKey(b.id), room: room, bet: b, view: view),
+        if (canPropose && left > 0) ProposeBetForm(room: room, episodeKey: key, left: left),
       ],
     );
   }
@@ -504,13 +493,13 @@ class BetsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bets = (view['bets'] as List).cast<Map<String, dynamic>>();
-    final toSettle = bets.where((b) => b['awaitingResults'] == true && b['verdict'] == null).toList();
+    final bets = GameView(view).bets;
+    final toSettle = bets.where((b) => b.awaitingResults && b.verdict == null).toList();
     final running = bets
-        .where((b) => b['status'] == 'open' || (b['status'] == 'closed' && b['awaitingResults'] != true))
+        .where((b) => b.status == BetStatus.open || (b.status == BetStatus.closed && !b.awaitingResults))
         .toList();
-    final done = bets.where((b) => b['status'] == 'settled' && b['decidedBy'] != 'sans mise').take(20).toList();
-    Widget section(String title, List<Map<String, dynamic>> list) => list.isEmpty
+    final done = bets.where((b) => b.status == BetStatus.settled && b.decidedBy != 'sans mise').take(20).toList();
+    Widget section(String title, List<BetView> list) => list.isEmpty
         ? const SizedBox.shrink()
         : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -519,14 +508,11 @@ class BetsTab extends StatelessWidget {
                 padding: const EdgeInsets.only(top: Space.lg),
                 child: SectionTitle('$title (${list.length})'),
               ),
-              for (final b in list) BetCard(key: ValueKey(b['id']), room: room, bet: b, view: view),
+              for (final b in list) BetCard(key: ValueKey(b.id), room: room, bet: b, view: view),
             ],
           );
     // Dernier épisode vu ensemble sur lequel on peut encore écrire des paris.
-    final open = (view['episodes'] as List)
-        .cast<Map<String, dynamic>>()
-        .where((e) => e['canPropose'] == true && ((e['proposalsLeft'] as num?) ?? 0) > 0)
-        .firstOrNull;
+    final open = GameView(view).episodes.where((e) => e.canPropose && e.proposalsLeft > 0).firstOrNull;
     if (bets.isEmpty && open == null) {
       return const EmptyState(
         icon: Icons.casino_outlined,
@@ -543,9 +529,9 @@ class BetsTab extends StatelessWidget {
         if (open != null) ...[
           Padding(
             padding: const EdgeInsets.only(top: Space.lg),
-            child: SectionTitle('Écrire un pari · ${open['seriesName']} ${open['nextLabel'] ?? ''}'),
+            child: SectionTitle('Écrire un pari · ${open.seriesName ?? ''} ${open.nextLabel ?? ''}'),
           ),
-          ProposeBetForm(room: room, episodeKey: open['key'] as String, left: (open['proposalsLeft'] as num).toInt()),
+          ProposeBetForm(room: room, episodeKey: open.key, left: open.proposalsLeft),
         ],
         section('En cours', running),
         section('Terminés', done),

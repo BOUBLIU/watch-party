@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart';
 import '../../game/pact_invites.dart';
+import '../../game/views.dart';
 import '../../models.dart';
 import '../../room_controller.dart';
 import '../../services/diag.dart';
@@ -15,7 +16,7 @@ import '../common/components.dart' show ChoupiflixLogo, afterNextFrame;
 import '../catalog/detail_page.dart';
 import '../game/together_page.dart';
 import '../catalog/home_view.dart';
-import '../game/pact_ui.dart' show PactAnswer, playerNameIn, showPactInvite;
+import '../game/pact_ui.dart' show PactAnswer, showPactInvite;
 import '../player/player_page.dart';
 import '../room/room_page.dart';
 import '../settings/settings_page.dart';
@@ -39,8 +40,8 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _tab = 0;
-  StreamSubscription? _sub;
-  StreamSubscription? _gameSub;
+  StreamSubscription<MediaInfo>? _sub;
+  StreamSubscription<Map<String, dynamic>>? _gameSub;
 
   /// Notification : bandeau en bas de l'écran. (La fin d'épisode n'ouvre plus
   /// rien toute seule : on note avec le bouton « Noter » du lecteur.)
@@ -66,7 +67,7 @@ class _ShellState extends State<Shell> {
   final _shownMatches = <String>{};
 
   /// « C'est un match 💞 », en direct chez vous deux.
-  void _showMatch(Map match) {
+  void _showMatch(Map<dynamic, dynamic> match) {
     final id = '${match['id']}';
     if (!_shownMatches.add(id)) return;
     unawaited(widget.room.game('swipeSeen').catchError((_) => null));
@@ -88,7 +89,7 @@ class _ShellState extends State<Shell> {
     final swipe = view['swipe'];
     if (swipe is! Map) return;
     final fresh = [
-      for (final m in ((swipe['matches'] as List?) ?? const []).cast<Map>())
+      for (final m in ((swipe['matches'] as List?) ?? const []).cast<Map<dynamic, dynamic>>())
         if (m['new'] == true && !_shownMatches.contains('${m['id']}')) m,
     ];
     if (fresh.isEmpty) return;
@@ -156,8 +157,9 @@ class _ShellState extends State<Shell> {
             ),
             action: SnackBarAction(
               label: 'Réglages',
-              onPressed: () =>
-                  navigatorKey.currentState?.push(MaterialPageRoute(builder: (_) => SettingsPage(room: widget.room))),
+              onPressed: () => navigatorKey.currentState?.push(
+                MaterialPageRoute<void>(builder: (_) => SettingsPage(room: widget.room)),
+              ),
             ),
           ),
         );
@@ -209,7 +211,7 @@ class _ShellState extends State<Shell> {
       final answer = await showPactInvite(
         ctx,
         pact: p,
-        from: (view == null ? null : playerNameIn(view, p['proposedBy'] as String?)) ?? 'L\'autre',
+        from: (view == null ? null : GameView(view).nameOf(p['proposedBy'] as String?)) ?? 'L\'autre',
         answer: (accept) => widget.room.game(accept ? 'pactAccept' : 'pactEnd', {'metaId': p['metaId']}),
       );
       Diag.log(
@@ -285,7 +287,7 @@ class _ShellState extends State<Shell> {
 
   void _open(MetaItem item, {bool autoPlay = false}) {
     Navigator.of(context).push(
-      MaterialPageRoute(
+      MaterialPageRoute<void>(
         builder: (_) => DetailPage(room: widget.room, item: item, autoPlay: autoPlay),
       ),
     );
@@ -432,7 +434,8 @@ class _TopBar extends StatelessWidget {
           IconButton(
             tooltip: 'Réglages',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SettingsPage(room: room))),
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsPage(room: room))),
           ),
         ],
       ),
@@ -476,7 +479,7 @@ class RoomPill extends StatelessWidget {
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             ),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RoomPage(room: room))),
             icon: Icon(icon, size: 18, color: dot),
             label: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width < 500 ? 110 : 220),
@@ -501,5 +504,7 @@ void openPlayer(RoomController room) {
   final nav = navigatorKey.currentState;
   if (nav == null) return;
   _playerOpen.value = true;
-  nav.push(MaterialPageRoute(builder: (_) => PlayerPage(room: room))).whenComplete(() => _playerOpen.value = false);
+  nav
+      .push(MaterialPageRoute<void>(builder: (_) => PlayerPage(room: room)))
+      .whenComplete(() => _playerOpen.value = false);
 }

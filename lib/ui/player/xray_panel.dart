@@ -511,7 +511,7 @@ Future<void> _openKnownFor(BuildContext dialog, RoomController room, KnownFor k)
     if (imdb == null) throw Exception();
     nav.pop();
     nav.push(
-      MaterialPageRoute(
+      MaterialPageRoute<void>(
         builder: (_) => DetailPage(
           room: room,
           item: MetaItem(id: imdb, type: k.mediaType == 'tv' ? 'series' : 'movie', name: k.title, poster: k.poster),

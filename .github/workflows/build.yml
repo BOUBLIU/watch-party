@@ -17,6 +17,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pour comparer la branche à main
+      # Le salon et le lecteur (lib/room, lib/sync, room_controller.dart) ne
+      # changent pas sans un test. Exception possible, mais écrite : une ligne
+      # « Sans test : <raison> » dans un message de commit de la branche.
+      - name: Un test avec chaque changement du salon
+        if: github.ref != 'refs/heads/main'
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          changed=$(git diff --name-only "$base" HEAD)
+          if echo "$changed" | grep -qE '^lib/(room|sync)/|^lib/room_controller\.dart$' \
+             && ! echo "$changed" | grep -q '^test/'; then
+            if git log --format=%B "$base..HEAD" | grep -q '^Sans test : '; then
+              echo "::notice::Salon modifié sans test, justifié dans un commit (« Sans test : … »)."
+            else
+              echo "::error::lib/room, lib/sync ou room_controller.dart modifié sans aucun test. Ajoute un test, ou écris pourquoi dans un commit : « Sans test : <raison> »."
+              exit 1
+            fi
+          fi
       # Épinglé sur un commit (v2) : une action d'un tiers ne change pas sans qu'on le décide.
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
@@ -101,11 +120,36 @@ jobs:
           name: choupiflix-windows
           path: choupiflix-windows.zip
 
-  release:
+  # Vérifié AVANT d'entrer dans la file des publications : GitHub n'y garde
+  # qu'une publication en attente, et celle d'un vieux commit pouvait prendre
+  # la place de celle du dernier (plusieurs PR fusionnées d'affilée → rien
+  # n'était publié). Un commit dépassé ne fait plus la queue.
+  fresh:
     needs: [android, windows]
     # Seule la branche principale devient une mise à jour : une branche d'essai
     # est construite et testée, mais jamais proposée aux appareils.
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - name: Toujours le dernier commit de main ?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          echo "main=$head, ce commit=$GITHUB_SHA"
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Un commit plus récent est sur main : il sera publié à sa place."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: fresh
+    if: needs.fresh.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # publier la release « latest »
@@ -115,9 +159,9 @@ jobs:
       group: release-latest
       cancel-in-progress: false
     steps:
-      # Deux envois rapprochés peuvent finir dans le désordre : on ne publie que
-      # si ce commit est toujours le dernier de main et plus récent que la
-      # version en ligne.
+      # Revérifié juste avant d'envoyer (l'attente dans la file peut être
+      # longue) : ce commit est toujours le dernier de main et plus récent que
+      # la version en ligne.
       - name: Toujours la dernière version ?
         id: fresh
         env:
