@@ -3,16 +3,17 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart';
+import '../../game/pact_invites.dart';
 import '../../models.dart';
 import '../../room_controller.dart';
 import '../../services/diag.dart';
 import '../../services/tailscale.dart';
 import '../catalog/browse_view.dart';
-import '../common/components.dart' show ChoupiflixLogo;
+import '../common/components.dart' show ChoupiflixLogo, afterNextFrame;
 import '../catalog/detail_page.dart';
 import '../game/together_page.dart';
 import '../catalog/home_view.dart';
-import '../game/pact_ui.dart' show PactInviteDialog;
+import '../game/pact_ui.dart' show PactAnswer, playerNameIn, showPactInvite;
 import '../player/player_page.dart';
 import '../room/room_page.dart';
 import '../settings/settings_page.dart';
@@ -39,8 +40,14 @@ class _ShellState extends State<Shell> {
   void _onGameEvent(Map<String, dynamic> e) {
     switch (e['kind']) {
       case 'notice':
+        // Proposition de pacte : « Répondre » rouvre la fenêtre Accepter / Refuser.
+        final pact = e['pact'];
         messengerKey.currentState?.showSnackBar(
-          SnackBar(content: Text(e['text'] as String? ?? ''), duration: const Duration(seconds: 6)),
+          SnackBar(
+            content: Text(e['text'] as String? ?? ''),
+            duration: Duration(seconds: pact is String ? 12 : 6),
+            action: pact is String ? SnackBarAction(label: 'Répondre', onPressed: () => _answerPact(pact)) : null,
+          ),
         );
       case 'swipeMatch':
         final m = e['match'];
@@ -56,7 +63,7 @@ class _ShellState extends State<Shell> {
     final id = '${match['id']}';
     if (!_shownMatches.add(id)) return;
     unawaited(widget.room.game('swipeSeen').catchError((_) => null));
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    afterNextFrame(() {
       final ctx = navigatorKey.currentContext;
       if (ctx != null) {
         unawaited(
@@ -151,40 +158,57 @@ class _ShellState extends State<Shell> {
 
   bool _askingIdentity = false;
 
-  /// Propositions de pacte déjà montrées pendant cette session.
-  final _shownPacts = <String>{};
-  bool _showingPact = false;
+  /// Propositions de pacte de l'autre : chacune s'ouvre une fois toute seule.
+  final _pacts = PactInvites();
 
   void _onGameView() {
     final view = widget.room.gameView.value;
     if (view != null) _announceNewMatches(view);
-    if (view == null || _showingPact) return;
-    final me = view['me'];
-    for (final p in (view['pacts'] as List? ?? const []).cast<Map<String, dynamic>>()) {
-      final id = '${p['metaId']}@${p['createdAt']}';
-      if (p['status'] != 'proposed' || p['proposedBy'] == me || _shownPacts.contains(id)) continue;
-      _shownPacts.add(id);
-      _showingPact = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final ctx = navigatorKey.currentContext;
-        if (ctx != null) {
-          await showDialog<void>(
-            context: ctx,
-            builder: (_) => PactInviteDialog(room: widget.room, pact: p),
-          );
-        }
-        _showingPact = false;
-        _onGameView(); // une autre proposition en attente ?
-      });
-      return;
-    }
+    final p = _pacts.next(view);
+    if (p != null) _showPact(p);
+  }
+
+  /// Depuis le bandeau « … te propose un pacte » : rouvre la fenêtre.
+  void _answerPact(String metaId) {
+    final p = PactInvites.pendingFor(widget.room.gameView.value, metaId);
+    if (p != null && !_pacts.showing) _showPact(p);
+  }
+
+  void _showPact(Map<String, dynamic> p) {
+    _pacts.opened(p);
+    final series = p['seriesName'] ?? '?';
+    afterNextFrame(() async {
+      final ctx = navigatorKey.currentContext;
+      if (ctx == null || !mounted) {
+        Diag.log('Jeu : fenêtre du pacte sur $series pas ouverte (écran pas prêt), nouvel essai');
+        _pacts.failed();
+        return;
+      }
+      Diag.log('Jeu : proposition de pacte sur $series, fenêtre ouverte');
+      final view = widget.room.gameView.value;
+      final answer = await showPactInvite(
+        ctx,
+        pact: p,
+        from: (view == null ? null : playerNameIn(view, p['proposedBy'] as String?)) ?? 'L\'autre',
+        answer: (accept) => widget.room.game(accept ? 'pactAccept' : 'pactEnd', {'metaId': p['metaId']}),
+      );
+      Diag.log(
+        'Jeu : pacte sur $series : ${switch (answer) {
+          PactAnswer.accept => 'accepté',
+          PactAnswer.refuse => 'refusé',
+          PactAnswer.later || null => 'plus tard',
+        }}',
+      );
+      _pacts.closed(p);
+      if (mounted) _onGameView(); // une autre proposition en attente ?
+    });
   }
 
   /// Le fichier du jeu était abîmé au démarrage : on le dit clairement.
   void _onStoreWarning() {
     final text = widget.room.storeWarning.value;
     if (text == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    afterNextFrame(() {
       final ctx = navigatorKey.currentContext;
       if (ctx == null) return;
       showDialog<void>(
@@ -203,7 +227,7 @@ class _ShellState extends State<Shell> {
     final choices = widget.room.identityChoices;
     if (choices != null && !_askingIdentity) {
       _askingIdentity = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _askIdentity(choices));
+      afterNextFrame(() => _askIdentity(choices));
     }
   }
 

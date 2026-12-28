@@ -6,6 +6,15 @@ import 'theme.dart';
 
 // ------------------------------------------------------------ Retours
 
+/// Lance [action] juste après la prochaine image, et demande cette image :
+/// sans ça, une fenêtre attendait que quelque chose d'autre bouge à l'écran
+/// (mouvement de souris…) avant de s'ouvrir.
+void afterNextFrame(VoidCallback action) {
+  WidgetsBinding.instance
+    ..addPostFrameCallback((_) => action())
+    ..ensureVisualUpdate();
+}
+
 /// Message bref en bas de l'écran, avec « Annuler » quand l'action est
 /// réversible (et Ctrl+Z, voir [UndoShortcut]).
 void notify(String message, {VoidCallback? undo, Duration duration = const Duration(seconds: 5)}) {

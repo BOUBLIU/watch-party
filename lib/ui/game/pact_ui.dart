@@ -154,12 +154,37 @@ class _PactGateState extends State<_PactGate> {
   }
 }
 
+/// Réponse donnée dans la fenêtre de proposition de pacte.
+enum PactAnswer { accept, refuse, later }
+
+/// Ouvre la fenêtre Accepter / Refuser / Plus tard. Seuls ses boutons la
+/// ferment : un clic à côté (sur la vidéo…) ou Échap ne la fait plus
+/// disparaître sans réponse.
+Future<PactAnswer?> showPactInvite(
+  BuildContext context, {
+  required Map<String, dynamic> pact,
+  required String from,
+  required Future<void> Function(bool accept) answer,
+}) => showDialog<PactAnswer>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => PopScope(
+    canPop: false,
+    child: PactInviteDialog(pact: pact, from: from, answer: answer),
+  ),
+);
+
 /// Pop-up chez l'autre quand un pacte est proposé : affiche de la série,
 /// règles du mode choisi, Accepter / Refuser.
 class PactInviteDialog extends StatefulWidget {
-  const PactInviteDialog({super.key, required this.room, required this.pact});
-  final RoomController room;
+  const PactInviteDialog({super.key, required this.pact, required this.from, required this.answer});
   final Map<String, dynamic> pact;
+
+  /// Prénom de qui propose.
+  final String from;
+
+  /// Envoie la réponse au PC de l'hôte ; lève [GameError] si elle est refusée.
+  final Future<void> Function(bool accept) answer;
 
   @override
   State<PactInviteDialog> createState() => _PactInviteDialogState();
@@ -175,8 +200,8 @@ class _PactInviteDialogState extends State<PactInviteDialog> {
       _error = null;
     });
     try {
-      await widget.room.game(accept ? 'pactAccept' : 'pactEnd', {'metaId': widget.pact['metaId']});
-      if (mounted) Navigator.pop(context);
+      await widget.answer(accept);
+      if (mounted) Navigator.pop(context, accept ? PactAnswer.accept : PactAnswer.refuse);
     } on GameError catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -188,9 +213,7 @@ class _PactInviteDialogState extends State<PactInviteDialog> {
   Widget build(BuildContext context) {
     final p = widget.pact;
     final soft = p['mode'] == 'soft';
-    final from = widget.room.gameView.value == null
-        ? (widget.room.otherPlayerName ?? 'L\'autre')
-        : (playerNameIn(widget.room.gameView.value!, p['proposedBy'] as String?) ?? 'L\'autre');
+    final from = widget.from;
     return AlertDialog(
       contentPadding: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
@@ -263,7 +286,10 @@ class _PactInviteDialogState extends State<PactInviteDialog> {
         ),
       ),
       actions: [
-        TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Plus tard')),
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context, PactAnswer.later),
+          child: const Text('Plus tard'),
+        ),
         TextButton(onPressed: _busy ? null : () => _answer(false), child: const Text('Refuser')),
         FilledButton(onPressed: _busy ? null : () => _answer(true), child: const Text('Accepter')),
       ],
