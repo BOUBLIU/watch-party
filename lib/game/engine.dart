@@ -181,15 +181,17 @@ class GameEngine {
 
   Player _player(String id) => data.players[id] ?? (throw GameError('Joueur inconnu'));
 
-  void notify(String to, String text) {
+  /// [pact] : la série d'une proposition de pacte, pour que l'appareil
+  /// puisse ouvrir la fenêtre Accepter / Refuser depuis le bandeau.
+  void notify(String to, String text, {String? pact}) {
     data.notices.add(Notice(id: _id('n'), toUserId: to, text: text, at: now()));
     if (data.notices.length > 300) data.notices.removeAt(0);
-    onEvent(to, {'kind': 'notice', 'text': text});
+    onEvent(to, {'kind': 'notice', 'text': text, 'pact': ?pact});
   }
 
-  void notifyOthers(String from, String text) {
+  void notifyOthers(String from, String text, {String? pact}) {
     for (final o in othersOf(from)) {
-      notify(o, text);
+      notify(o, text, pact: pact);
     }
   }
 
@@ -653,7 +655,11 @@ class GameEngine {
       createdAt: now(),
       poster: img,
     );
-    notifyOthers(userId, '${nameOf(userId)} te propose un pacte « ensemble » (${_modeLabel(mode)}) sur $seriesName 🤝');
+    notifyOthers(
+      userId,
+      '${nameOf(userId)} te propose un pacte « ensemble » (${_modeLabel(mode)}) sur $seriesName 🤝',
+      pact: metaId,
+    );
     _changed();
   }
 
