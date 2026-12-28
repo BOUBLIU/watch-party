@@ -56,4 +56,34 @@ abstract final class NetworkPolicy {
     }
     return raw;
   }
+
+  /// Adresse qu'un autre appareil ne doit pas faire lire au PC de l'hôte : cet
+  /// appareil, la box et le réseau de la maison, les autres appareils
+  /// Tailscale, multidiffusion, adresse vide.
+  static bool isPrivateTarget(InternetAddress address) {
+    final b = _bytes(address);
+    final v4 = b.length == 4;
+    return _bytesAreLoopback(address) ||
+        isLocalNetwork(address) ||
+        isTailscale(address) ||
+        (v4 ? b[0] == 0 || b[0] >= 224 : b.every((x) => x == 0) || b[0] == 0xff);
+  }
+
+  /// [url] peut-il être lu par le PC de l'hôte à la demande d'un autre
+  /// appareil ? Seulement http(s) vers Internet ; [lookup] trouve les adresses
+  /// d'un nom (toutes doivent être publiques).
+  static Future<bool> publicUrl(String url, Future<List<InternetAddress>> Function(String host) lookup) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https') || uri.host.isEmpty) return false;
+    final literal = InternetAddress.tryParse(uri.host);
+    if (literal != null) return !isPrivateTarget(literal);
+    final name = uri.host.toLowerCase();
+    if (name == 'localhost' || name.endsWith('.localhost') || name.endsWith('.local')) return false;
+    try {
+      final found = await lookup(uri.host);
+      return found.isNotEmpty && !found.any(isPrivateTarget);
+    } on SocketException {
+      return false; // introuvable : le lecteur n'y arriverait pas non plus
+    }
+  }
 }

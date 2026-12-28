@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/models.dart';
 import 'package:watch_party/services/join_diagnosis.dart';
 import 'package:watch_party/sync/network_policy.dart';
 import 'package:watch_party/sync/sync_client.dart';
@@ -62,5 +63,80 @@ void main() {
     expect(res.statusCode, NetworkPolicy.refusedStatus);
     await res.drain<void>();
     http.close(force: true);
+  });
+
+  group('liens qu\'un autre appareil fait lire au PC de l\'hôte', () {
+    Future<List<InternetAddress>> publicDns(String host) async => [InternetAddress('93.184.216.34')];
+    Future<List<InternetAddress>> boxDns(String host) async => [InternetAddress('192.168.1.1')];
+    Future<List<InternetAddress>> noDns(String host) async => throw const SocketException('introuvable');
+
+    test('Internet oui ; box, cet appareil, Tailscale, fichiers non', () async {
+      expect(await NetworkPolicy.publicUrl('https://cdn.example/Film.mkv', publicDns), isTrue);
+      expect(await NetworkPolicy.publicUrl('http://93.184.216.34/Film.mkv', noDns), isTrue);
+      for (final url in [
+        'http://192.168.1.1/',
+        'http://127.0.0.1:8642/stream',
+        'http://[::1]/x',
+        'http://100.100.100.100/',
+        'http://0.0.0.0/',
+        'http://localhost/x',
+        'http://imprimante.local/',
+        'file:///C:/Users/x/secret.txt',
+        'ftp://cdn.example/Film.mkv',
+        'pas un lien',
+      ]) {
+        expect(await NetworkPolicy.publicUrl(url, publicDns), isFalse, reason: url);
+      }
+      expect(await NetworkPolicy.publicUrl('https://box.example/', boxDns), isFalse, reason: 'nom qui mène à la box');
+      expect(await NetworkPolicy.publicUrl('https://inconnu.example/', noDns), isFalse);
+    });
+
+    test('vrai salon : le lien local d\'un autre appareil est refusé, un lien Internet passe', () async {
+      final server = SyncServer(isHostAddress: (_) => false, lookup: publicDns);
+      await server.start(port: 0, loopbackOnly: true);
+      addTearDown(server.stop);
+      final guest = SyncClient(host: '127.0.0.1', port: server.port!, code: server.code);
+      final seen = <Map<String, dynamic>>[];
+      guest.messages.listen(seen.add);
+      await guest.connect(name: 'Léa');
+      addTearDown(guest.close);
+
+      guest.send({
+        'type': 'load',
+        'media': MediaInfo(title: 'Box', url: 'http://192.168.1.1/admin').toJson(),
+        'autoplay': false,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(seen.where((m) => m['type'] == 'state' && (m['state'] as Map)['media'] != null), isEmpty);
+      expect(
+        seen.any((m) => m['type'] == 'chat' && '${(m['message'] as Map)['text']}'.startsWith('Ce lien ne peut pas')),
+        isTrue,
+      );
+
+      guest.send({
+        'type': 'load',
+        'media': MediaInfo(title: 'Film', url: 'https://cdn.example/Film.mkv').toJson(),
+        'autoplay': false,
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final states = seen.where((m) => m['type'] == 'state').map((m) => PlaybackState.fromJson(m['state']));
+      expect(states.last.media?.url, 'https://cdn.example/Film.mkv');
+    });
+
+    test('l\'hôte garde le droit de lancer un addon local (sur son PC)', () async {
+      final server = SyncServer(lookup: noDns); // 127.0.0.1 = cet appareil = l'hôte
+      await server.start(port: 0, loopbackOnly: true);
+      addTearDown(server.stop);
+      final host = SyncClient(host: '127.0.0.1', port: server.port!, code: server.code);
+      final state = host.messages.firstWhere((m) => m['type'] == 'state' && (m['state'] as Map)['media'] != null);
+      await host.connect(name: 'Boub', isHost: true);
+      addTearDown(host.close);
+      host.send({
+        'type': 'load',
+        'media': MediaInfo(title: 'Local', url: 'http://127.0.0.1:11470/x.mkv').toJson(),
+        'autoplay': false,
+      });
+      expect(PlaybackState.fromJson((await state)['state']).media?.url, 'http://127.0.0.1:11470/x.mkv');
+    });
   });
 }
