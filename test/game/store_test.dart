@@ -140,4 +140,42 @@ void main() {
       isTrue,
     );
   });
+
+  test('copie du jour impossible : le jeu s\'enregistre quand même, et le journal le dit', () {
+    final logs = <String>[];
+    final s = store()..onLog = logs.add;
+    final e = engine(s)..ensurePlayer('a', 'Boub');
+    s.saveNow(e.data);
+    // Le dossier des copies ne peut pas être créé (un fichier porte son nom).
+    File('${dir.path}/choupiflix-jeu-sauvegardes').writeAsStringSync('');
+    today = DateTime(2026, 12, 2, 20);
+    e.ensurePlayer('b', 'Léa');
+    expect(s.saveNow(e.data), isTrue);
+    expect(GameStore.read(File('${dir.path}/choupiflix-jeu.json')).players.keys, containsAll(['a', 'b']));
+    expect(logs.single, startsWith('Jeu : copie du jour impossible'));
+  });
+
+  test('écriture bloquée (antivirus) : réessayée seule, prévenue au 3ᵉ échec d\'affilée', () async {
+    final logs = <String>[];
+    final warnings = <String>[];
+    final s = GameStore(File('${dir.path}/choupiflix-jeu.json'), clock: () => today, retryDelay: Duration.zero)
+      ..onLog = logs.add
+      ..onSaveFailing = warnings.add;
+    final e = engine(s)..ensurePlayer('a', 'Boub');
+    // Le fichier temporaire ne peut pas être écrit : un dossier porte son nom.
+    final blocker = Directory('${dir.path}/choupiflix-jeu.json.tmp')..createSync();
+    expect(s.saveNow(e.data), isFalse);
+    expect(warnings, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 50)); // 2ᵉ et 3ᵉ essais
+    expect(warnings, hasLength(1));
+    expect(warnings.single, contains('3 essais ratés'));
+    expect(logs.where((l) => l.startsWith('Jeu : sauvegarde impossible')), isNotEmpty);
+    expect(logs.join(), isNot(contains(dir.path)), reason: 'pas de chemin (nom de session) au journal');
+
+    blocker.deleteSync();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(GameStore.read(File('${dir.path}/choupiflix-jeu.json')).players.keys, ['a']);
+    expect(logs.last, startsWith('Jeu : sauvegarde réussie après'));
+    s.delete(); // plus d'essai en attente
+  });
 }

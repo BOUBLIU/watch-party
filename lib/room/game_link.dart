@@ -11,6 +11,13 @@ extension RoomGame on RoomController {
           d.players.containsKey(RoomController.testMeId) || d.players.containsKey(RoomController.testPartnerId),
     );
     final engine = GameEngine(data: store.load());
+    store
+      ..onLog = Diag.log
+      ..onSaveFailing = (message) {
+        Diag.log('Jeu : $message');
+        storeWarning.value = null; // pour que le même message s'affiche à nouveau
+        storeWarning.value = message;
+      };
     _store = store;
     if (store.warning != null) {
       Diag.log('Jeu : ${store.warning}');

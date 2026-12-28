@@ -47,6 +47,7 @@ extension RoomTestMode on RoomController {
       if (_testEngine == null) {
         final dir = await getApplicationSupportDirectory();
         final store = _testStore ?? GameStore(File('${dir.path}/choupiflix-jeu-test.json'), keepCopies: false);
+        store.onLog = Diag.log;
         _testStore = store;
         _testEngine = GameEngine(data: store.load());
       }
