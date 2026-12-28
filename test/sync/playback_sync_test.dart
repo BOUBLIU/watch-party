@@ -149,6 +149,36 @@ void main() {
     });
   });
 
+  test('départ programmé avec une avance rapide lente : ce lecteur ne part pas en retard', () {
+    fakeAsync((fa) {
+      final room = Room(fa);
+      final slow = Device(fa, room);
+      final fast = Device(fa, room);
+      slow.player.seekDelayMs = 250;
+      room.set(playing: true, position: 100, leadMs: 400);
+      slow.sync.apply();
+      fast.sync.apply();
+      fa.flushMicrotasks();
+      fa.elapse(const Duration(milliseconds: 420));
+      expect(fast.player.playing, isTrue);
+      expect(slow.player.playing, isTrue, reason: 'le saut de 250 ms ne doit pas repousser le départ');
+      expect(slow.player.position, closeTo(fast.player.position, 0.03));
+    });
+  });
+
+  test('départ programmé, avance rapide plus longue que l\'attente : on part tout de suite, au bon endroit', () {
+    fakeAsync((fa) {
+      final room = Room(fa);
+      final d = Device(fa, room);
+      d.player.seekDelayMs = 600;
+      room.set(playing: true, position: 100, leadMs: 400);
+      d.sync.apply();
+      fa.elapse(const Duration(milliseconds: 1300));
+      expect(d.player.playing, isTrue);
+      expect(d.player.position, closeTo(room.expected, 0.3));
+    });
+  });
+
   test('appareil qui dérive (+2 %) : rattrapé en douceur, sans saut', () {
     fakeAsync((fa) {
       final room = Room(fa);

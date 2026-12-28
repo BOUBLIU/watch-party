@@ -75,7 +75,11 @@ class PlaybackSync {
       if ((player.position - r.position).abs() > 0.1) await seek(r.position);
       _scheduledStart?.cancel();
       final version = r.version, at = r.updatedAt;
-      _scheduledStart = Timer(Duration(milliseconds: startIn), () {
+      // Attente recalculée APRÈS la pause et l'avance rapide : un saut lent ne
+      // doit pas repousser le départ de cet appareil d'autant.
+      final left = at - serverNow();
+      if (left <= 0) return apply(); // heure de départ passée : on rejoint en cours
+      _scheduledStart = Timer(Duration(milliseconds: left), () {
         final now = remote();
         if (now.version == version && now.updatedAt == at && now.playing && ready()) {
           _settleUntil = _clock() + 800;
