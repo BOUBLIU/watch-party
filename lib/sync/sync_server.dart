@@ -36,12 +36,14 @@ class SyncServer {
     bool Function(InternetAddress address)? isHostAddress,
     bool Function()? allowLocalNetwork,
     bool Function(InternetAddress address)? isAllowedAddress,
+    Future<List<InternetAddress>> Function(String host)? lookup,
     Future<String> Function(String url, Map<String, String>? headers)? resolveLink,
     this.waitLimit = maxWait,
     this.startWaitLimit = maxStartWait,
     this.recheck = recheckWait,
   }) : code = code ?? generateCode(),
        _isHostAddress = isHostAddress ?? ((a) => a.isLoopback),
+       _lookup = lookup ?? InternetAddress.lookup,
        _isAllowedAddress =
            isAllowedAddress ?? ((a) => NetworkPolicy.allowed(a, localNetwork: allowLocalNetwork?.call() ?? false)),
        _resolveLink = resolveLink ?? ((url, headers) => LinkSecrets.follow(url, headers: headers)) {
@@ -70,6 +72,12 @@ class SyncServer {
 
   /// Réseau d'où l'on accepte les appareils (voir [NetworkPolicy]).
   final bool Function(InternetAddress address) _isAllowedAddress;
+
+  final Future<List<InternetAddress>> Function(String host) _lookup;
+
+  /// La vidéo en cours vient de l'hôte (ou de ses addons) : le relais peut la
+  /// lire où qu'elle soit. Sinon, il ne suit que des adresses publiques.
+  bool _relayTrusted = true;
 
   /// Adresses déjà refusées (notées une fois au journal, pas à chaque essai).
   final _refusedLogged = <String>{};
@@ -671,6 +679,27 @@ class SyncServer {
     var url = media.url;
     var headers = media.httpHeaders;
     ({String url, Map<String, String>? headers})? private;
+    // Lien donné par un autre appareil (pas une source des addons de l'hôte) :
+    // le PC de l'hôte ne doit pas aller lire son propre réseau ou ses fichiers.
+    final trusted = HiddenLinks.isRef(url) || (url == LinkSecrets.relayOnly ? _relayTrusted : c.local);
+    if (!trusted) {
+      if (!await NetworkPolicy.publicUrl(url, _lookup)) {
+        Diag.log('Salon : lien refusé de ${c.name} (${Uri.tryParse(url)?.host ?? '?'}) : pas une adresse Internet');
+        c.send({
+          'type': 'chat',
+          'message': ChatMessage(
+            from: '',
+            text:
+                'Ce lien ne peut pas être lancé depuis cet appareil : il vise le réseau ou les fichiers du PC '
+                'de l\'hôte. Choisis une source sur la fiche.',
+            at: now(),
+            system: true,
+          ).toJson(),
+        });
+        return;
+      }
+      if (seq != _loadSeq) return; // relancé autre chose entre-temps
+    }
     if (HiddenLinks.isRef(url)) {
       final real = links.reveal(url);
       if (real == null) {
@@ -717,6 +746,7 @@ class SyncServer {
     _cancelWait();
     _private = private;
     _origin = origin;
+    _relayTrusted = trusted;
     final shared = media.withSource(url, headers);
     _state = PlaybackState(
       media: shared,
@@ -793,16 +823,29 @@ class SyncServer {
       req.response.statusCode = HttpStatus.notFound;
       return req.response.close();
     }
-    final HttpClientResponse upstream;
+    final trusted = _relayTrusted;
+    HttpClientResponse upstream;
     try {
-      final upstreamReq = req.method == 'HEAD'
-          ? await client.headUrl(Uri.parse(url))
-          : await client.getUrl(Uri.parse(url));
-      upstreamReq.followRedirects = true;
-      (p != null ? p.headers : media.httpHeaders)?.forEach(upstreamReq.headers.set);
-      final range = req.headers.value(HttpHeaders.rangeHeader);
-      if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
-      upstream = await upstreamReq.close();
+      var target = Uri.parse(url);
+      // Lien d'un autre appareil : chaque redirection est vérifiée (une
+      // adresse publique pourrait renvoyer vers la box).
+      for (var hop = 0; ; hop++) {
+        final upstreamReq = req.method == 'HEAD' ? await client.headUrl(target) : await client.getUrl(target);
+        upstreamReq.followRedirects = trusted;
+        (p != null ? p.headers : media.httpHeaders)?.forEach(upstreamReq.headers.set);
+        final range = req.headers.value(HttpHeaders.rangeHeader);
+        if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
+        upstream = await upstreamReq.close();
+        final location = upstream.headers.value(HttpHeaders.locationHeader);
+        if (trusted || !upstream.isRedirect || location == null) break;
+        await upstream.drain<void>();
+        target = target.resolve(location);
+        if (hop >= 5 || !await NetworkPolicy.publicUrl(target.toString(), _lookup)) {
+          Diag.log('Relais : redirection refusée (${target.host})');
+          req.response.statusCode = HttpStatus.badGateway;
+          return await req.response.close();
+        }
+      }
     } catch (e) {
       // Source injoignable : le lecteur doit le savoir (502), pas recevoir une
       // vidéo vide qui a l'air réussie. Seul le nom du site est noté.
