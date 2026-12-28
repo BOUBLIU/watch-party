@@ -12,6 +12,7 @@ import 'game/config.dart';
 import 'game/engine.dart';
 import 'game/model.dart' show EpisodeInfo;
 import 'game/store.dart';
+import 'game/views.dart';
 import 'services/addons.dart';
 import 'services/diag.dart';
 import 'services/join_diagnosis.dart';

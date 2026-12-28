@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/config.dart';
 import '../../game/engine.dart';
+import '../../game/views.dart';
 import '../../room_controller.dart';
 import '../common/components.dart';
 import '../common/theme.dart';
@@ -39,7 +40,7 @@ class ShopTab extends StatelessWidget {
         .where((v) => v['status'] != 'confirmed')
         .toList();
     final mine = (shop['mine'] as List).cast<Map<dynamic, dynamic>>();
-    final balance = (view['balance'] as num).toInt();
+    final balance = GameView(view).balance;
     Widget title(String t, [Widget? trailing]) => Padding(
       padding: const EdgeInsets.only(top: 24, bottom: 10),
       child: Row(

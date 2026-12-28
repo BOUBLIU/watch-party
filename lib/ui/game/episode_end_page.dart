@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/config.dart';
 import '../../game/engine.dart';
+import '../../game/views.dart';
 import '../../room_controller.dart';
 import 'bets_widgets.dart';
 import '../common/components.dart';
@@ -79,13 +80,6 @@ Map<String, dynamic>? gameEpisode(Map<String, dynamic>? view, String key) {
     if (e is Map<String, dynamic> && e['key'] == key) return e;
   }
   return null;
-}
-
-String playerName(Map<String, dynamic> view, String id) {
-  for (final p in (view['players'] as List? ?? const [])) {
-    if (p is Map && p['id'] == id) return (p['name'] as String?) ?? '?';
-  }
-  return '?';
 }
 
 /// Note sur 5 à l'aveugle.
@@ -172,7 +166,7 @@ class _RatingCardState extends State<RatingCard> {
             for (final e in others.entries)
               revealed
                   ? _RatingLine(
-                      name: playerName(widget.view, e.key as String),
+                      name: GameView(widget.view).nameOf(e.key as String) ?? '?',
                       stars: ((e.value as Map)['stars'] as num).toInt(),
                       comment: (e.value as Map)['comment'] as String?,
                     )
@@ -181,7 +175,7 @@ class _RatingCardState extends State<RatingCard> {
                         const Icon(Icons.lock, size: 18, color: AppColors.textDim),
                         const SizedBox(width: 8),
                         Text(
-                          '${playerName(widget.view, e.key as String)} a voté — révélation quand vous aurez tous les deux voté',
+                          '${GameView(widget.view).nameOf(e.key as String) ?? '?'} a voté — révélation quand vous aurez tous les deux voté',
                         ),
                       ],
                     ),
