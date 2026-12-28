@@ -289,8 +289,9 @@ class RoomController extends ChangeNotifier {
 
   Timer? _retryTimer;
 
-  /// Change à chaque tentative pour rejoindre : une tentative dépassée (on a
-  /// réessayé, arrêté d'attendre, quitté) ne touche plus à l'écran.
+  /// Change à chaque tentative de connexion (rejoindre, ouvrir le salon, mode
+  /// test) et à chaque départ : après chaque attente, une tentative dépassée
+  /// ferme sa propre connexion et ne touche plus à rien.
   int _joinGen = 0;
   bool _autoRetry = false;
 

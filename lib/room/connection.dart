@@ -1,5 +1,12 @@
 part of '../room_controller.dart';
 
+/// Une tentative de connexion a été dépassée par une plus récente (nouvel
+/// essai, « Arrêter », départ du salon) : elle a fermé sa propre connexion et
+/// ne touche plus à rien.
+class _StaleAttempt implements Exception {
+  const _StaleAttempt();
+}
+
 /// Salon : créer, rejoindre, se reconnecter, et les messages reçus.
 extension RoomConnection on RoomController {
   void _versionMismatch(int theirs, {String? peer}) {
@@ -32,7 +39,9 @@ extension RoomConnection on RoomController {
   Future<void> host() async {
     if (testMode) return _startTest();
     await leave();
+    final gen = _joinGen;
     _setStatus(RoomStatus.connecting);
+    SyncServer? started;
     try {
       _engine ??= await _loadEngine();
       final engine = _engine!;
@@ -48,15 +57,22 @@ extension RoomConnection on RoomController {
       // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
       _wireSaves(engine, store);
       await server.start(port: settings.port);
+      started = server;
+      if (gen != _joinGen) throw const _StaleAttempt();
       _server = server;
-      await _connect('127.0.0.1', server.port!, server.code, isHost: true);
+      await _connect('127.0.0.1', server.port!, server.code, isHost: true, gen: gen);
+    } on _StaleAttempt {
+      // Le salon ouvert par cette tentative n'est plus le bon : on le ferme.
+      if (_server != started) await started?.stop();
     } on SocketException catch (e) {
+      if (gen != _joinGen) return;
       await leave();
       error =
           'Impossible d\'ouvrir le port ${settings.port} (${e.osError?.message ?? e.message}). '
           'Change de port dans les réglages.';
       _notify();
     } catch (e) {
+      if (gen != _joinGen) return;
       await leave();
       error = 'Impossible de créer le salon : $e';
       _notify();
@@ -89,11 +105,14 @@ extension RoomConnection on RoomController {
     settings.lastCode = code;
     _setStatus(retry ? RoomStatus.searching : RoomStatus.connecting);
     try {
-      await _connect(host, port, code.trim().toUpperCase(), isHost: false);
+      await _connect(host, port, code.trim().toUpperCase(), isHost: false, gen: gen);
       _autoRetry = false;
       badCode = false;
       return;
+    } on _StaleAttempt {
+      return;
     } on WebSocketException catch (_) {
+      if (gen != _joinGen) return;
       // Mauvais code : inutile de réessayer en boucle.
       _autoRetry = false;
       badCode = true;
@@ -107,6 +126,7 @@ extension RoomConnection on RoomController {
     } on SocketException catch (e) {
       if (!await _joinFailed(e, host, port, gen)) return;
     } catch (e) {
+      if (gen != _joinGen) return;
       _fail('Connexion impossible : $e');
     }
     if (_autoRetry) _scheduleRetry();
@@ -161,11 +181,18 @@ extension RoomConnection on RoomController {
   Future<void> reconnect() async {
     if (_lastHost == null || _lastCode == null) return;
     if (_server != null) {
+      // Deux reconnexions en même temps : seule la dernière garde sa connexion.
+      final gen = ++_joinGen;
       await _disconnectClient();
+      final server = _server;
+      if (server == null) return; // salon fermé entre-temps
       _setStatus(RoomStatus.connecting);
       try {
-        await _connect('127.0.0.1', _server!.port!, _server!.code, isHost: true);
+        await _connect('127.0.0.1', server.port!, server.code, isHost: true, gen: gen);
+      } on _StaleAttempt {
+        return;
       } catch (e) {
+        if (gen != _joinGen) return;
         _fail('$e');
       }
     } else {
@@ -181,9 +208,20 @@ extension RoomConnection on RoomController {
     _setStatus(RoomStatus.idle);
   }
 
-  Future<void> _connect(String host, int port, String code, {required bool isHost}) async {
+  /// [gen] : la tentative ([_joinGen]) qui se connecte. Si une autre l'a
+  /// dépassée pendant l'attente, elle ferme sa connexion et lève [_StaleAttempt].
+  Future<void> _connect(String host, int port, String code, {required bool isHost, required int gen}) async {
     final client = SyncClient(host: host, port: port, code: code);
-    await client.connect(name: myName, isHost: isHost, userId: userId);
+    try {
+      await client.connect(name: myName, isHost: isHost, userId: userId);
+    } catch (_) {
+      if (gen != _joinGen) throw const _StaleAttempt();
+      rethrow;
+    }
+    if (gen != _joinGen) {
+      await client.close();
+      throw const _StaleAttempt();
+    }
     _client = client;
     _lastHost = host;
     _lastPort = port;
