@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:essai_youtube/filtres.dart';
+import 'package:essai_youtube/lecteur_youtube.dart';
 import 'package:essai_youtube/suivi.dart';
 import 'package:essai_youtube/vue_web.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -46,13 +47,73 @@ void main() {
     await serveur.close(force: true);
   });
 
+  testWidgets('la vidéo obéit à l\'app, sans aucun clic', (t) async {
+    final page = File('test/pages/fausse_page.html').readAsStringSync();
+    final serveur = await HttpServer.bind('localhost', 0);
+    serveur.listen((r) {
+      r.response.headers.contentType = ContentType.html;
+      r.response.write(page);
+      r.response.close();
+    });
+    final lecteur = LecteurYoutube();
+    final suivi = Suivi((_, _, [_]) {});
+    await t.pumpWidget(
+      MaterialApp(
+        home: PageYoutube(
+          environnement: web,
+          filtres: Filtres('essai', '/* pas de filtres sur la fausse page */'),
+          demande: (id: 'aqz-KE-bpKQ', numero: 1),
+          suivi: suivi,
+          lecteur: lecteur,
+          site: 'http://localhost:${serveur.port}',
+        ),
+      ),
+    );
+    Future<void> attendre(String quoi, bool Function() vrai) async {
+      final limite = DateTime.now().add(const Duration(seconds: 30));
+      while (!vrai()) {
+        if (DateTime.now().isAfter(limite)) fail('Toujours pas : $quoi');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> pendant(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+
+    await attendre('vidéo prête', () => lecteur.duration > 0 && !lecteur.buffering);
+    expect(lecteur.videoId, 'aqz-KE-bpKQ');
+    await lecteur.play();
+    await attendre('lecture', () => lecteur.playing && lecteur.position > 1);
+    await lecteur.seek(30);
+    expect(lecteur.position, closeTo(30, 0.5));
+    await attendre('avance finie', () => !lecteur.buffering);
+    await lecteur.setRate(1.05);
+    await pendant(3000);
+    expect(lecteur.rate, closeTo(1.05, 0.001));
+    debugPrint('RÉSULTAT ESTIMATION : écart max ${(lecteur.ecartEstimation * 1000).round()} ms');
+    expect(lecteur.ecartEstimation, lessThan(0.1));
+    await lecteur.pause();
+    final arret = lecteur.position;
+    await pendant(1000);
+    expect(lecteur.playing, isFalse);
+    expect(lecteur.position, closeTo(arret, 0.05));
+    suivi.dispose();
+    await t.pumpWidget(const SizedBox());
+    await serveur.close(force: true);
+  });
+
   testWidgets('vraie page YouTube : filtres téléchargés, vidéo signalée par la page', (t) async {
     final filtres = await DepotFiltres(File('${dossier.path}/filtres.js'), http.Client()).telecharger();
     final notes = <String>[];
     final suivi = Suivi((type, id, [detail]) => notes.add([type, id, ?detail].join(' | ')));
     await t.pumpWidget(
       MaterialApp(
-        home: PageYoutube(environnement: web, filtres: filtres, demande: (id: 'aqz-KE-bpKQ', numero: 1), suivi: suivi),
+        home: PageYoutube(
+          environnement: web,
+          filtres: filtres,
+          demande: (id: 'aqz-KE-bpKQ', numero: 1),
+          suivi: suivi,
+          lecteur: LecteurYoutube(),
+        ),
       ),
     );
     await Future<void>.delayed(const Duration(seconds: 40));

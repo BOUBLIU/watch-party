@@ -40,8 +40,8 @@ class Suivi {
         if (_attend) _lancerLimite();
       case ErreurVideo(:final raison):
         _echec(raison);
-      case VideoOuverte():
-        break; // Traité plus haut.
+      case VideoOuverte() || EtatLecture():
+        break; // Traités ailleurs.
     }
   }
 

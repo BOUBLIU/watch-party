@@ -13,6 +13,12 @@ App d'essai Windows : la page YouTube normale, avec les filtres uBlock. Elle ser
 En haut à droite : le bilan (vidéos, pubs, échecs), la mise à jour des filtres et le dossier du journal.
 Avant de compter une panne, essayer « Mettre à jour les filtres » : YouTube change souvent, uBlock suit.
 
+## Commander la vidéo
+
+La barre du bas pilote la page depuis l'app, comme le fera le salon : lecture, pause, avance, vitesse. À droite :
+ce que fait la vidéo, son identifiant, et l'**écart**, c'est-à-dire de combien l'app se trompe au plus sur la
+position. La synchro de Choupiflix vise 40 ms : au-delà de 100 ms, le signaler.
+
 ## Journal
 
 `journal.txt`, sur ce PC seulement. Une ligne par événement : `date | type | vidéo | détail`.

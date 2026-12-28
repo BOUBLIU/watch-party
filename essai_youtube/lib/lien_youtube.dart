@@ -19,5 +19,8 @@ String? idVideo(String texte) {
   return trouve != null && _id.hasMatch(trouve) ? trouve : null;
 }
 
+const siteYoutube = 'https://www.youtube.com';
+
 /// La page normale de la vidéo (pas le lecteur intégré).
-Uri pageVideo(String id) => Uri.https('www.youtube.com', '/watch', {'v': id});
+Uri pageVideo(String id, {String site = siteYoutube}) =>
+    Uri.parse(site).replace(path: '/watch', queryParameters: {'v': id});
