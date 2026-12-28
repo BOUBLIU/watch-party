@@ -111,23 +111,28 @@ extension RoomConnection on RoomController {
       return;
     } on _StaleAttempt {
       return;
-    } on WebSocketException catch (_) {
+    } on WebSocketException catch (e) {
       if (gen != _joinGen) return;
-      // Mauvais code : inutile de réessayer en boucle.
-      _autoRetry = false;
-      badCode = true;
-      _fail(
-        'Le code du salon a changé. Demande une nouvelle invitation à l\'hôte '
-        '(Regarder ensemble → Copier l\'invitation), puis appuie sur « Coller l\'invitation ».',
-      );
-      return;
+      if (JoinDiagnosis.badCode(e)) {
+        // Mauvais code : inutile de réessayer en boucle.
+        _autoRetry = false;
+        badCode = true;
+        _fail(
+          'Le code du salon a changé. Demande une nouvelle invitation à l\'hôte '
+          '(Regarder ensemble → Copier l\'invitation), puis appuie sur « Coller l\'invitation ».',
+        );
+        return;
+      }
+      // Autre réponse, ou échange coupé : on réessaie comme si l'hôte ne répondait pas.
+      if (!await _joinFailed(e, host, port, gen)) return;
     } on TimeoutException catch (e) {
       if (!await _joinFailed(e, host, port, gen)) return;
     } on SocketException catch (e) {
       if (!await _joinFailed(e, host, port, gen)) return;
     } catch (e) {
       if (gen != _joinGen) return;
-      _fail('Connexion impossible : $e');
+      // Le type seulement : le texte de certaines erreurs contient l'adresse avec le code.
+      _fail('Connexion impossible (${e.runtimeType}).');
     }
     if (_autoRetry) _scheduleRetry();
   }
@@ -137,7 +142,7 @@ extension RoomConnection on RoomController {
   /// le dire, et on relance Tailscale s'il est tombé. Faux si une autre
   /// tentative a pris la main entre-temps.
   Future<bool> _joinFailed(Object e, String host, int port, int gen) async {
-    final report = JoinDiagnosis.refused(e) ? null : await Tailscale.report();
+    final report = JoinDiagnosis.hostAnswered(e) ? null : await Tailscale.report();
     if (gen != _joinGen) return false;
     final d = JoinDiagnosis.of(e, report, host);
     final auto = settings.autoTailscale;
