@@ -13,6 +13,7 @@ import '../services/meta_cache.dart';
 import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
 import 'host_services.dart';
+import 'network_policy.dart';
 import 'protocol.dart';
 import '../services/room_code.dart';
 import '../services/secret_links.dart';
@@ -33,12 +34,16 @@ class SyncServer {
     this.metaCache,
     this.hostServices,
     bool Function(InternetAddress address)? isHostAddress,
+    bool Function()? allowLocalNetwork,
+    bool Function(InternetAddress address)? isAllowedAddress,
     Future<String> Function(String url, Map<String, String>? headers)? resolveLink,
     this.waitLimit = maxWait,
     this.startWaitLimit = maxStartWait,
     this.recheck = recheckWait,
   }) : code = code ?? generateCode(),
        _isHostAddress = isHostAddress ?? ((a) => a.isLoopback),
+       _isAllowedAddress =
+           isAllowedAddress ?? ((a) => NetworkPolicy.allowed(a, localNetwork: allowLocalNetwork?.call() ?? false)),
        _resolveLink = resolveLink ?? ((url, headers) => LinkSecrets.follow(url, headers: headers)) {
     final g = game;
     if (g != null) {
@@ -62,6 +67,12 @@ class SyncServer {
   /// Appareil qui tourne sur ce PC (l'hôte lui-même) : le seul à recevoir
   /// les liens qui contiennent la clé TorBox.
   final bool Function(InternetAddress address) _isHostAddress;
+
+  /// Réseau d'où l'on accepte les appareils (voir [NetworkPolicy]).
+  final bool Function(InternetAddress address) _isAllowedAddress;
+
+  /// Adresses déjà refusées (notées une fois au journal, pas à chaque essai).
+  final _refusedLogged = <String>{};
 
   /// Suit la redirection d'un lien de lecture (lien final, sans la clé).
   final Future<String> Function(String url, Map<String, String>? headers) _resolveLink;
@@ -272,6 +283,8 @@ class SyncServer {
 
   Future<void> _handle(HttpRequest req) async {
     final path = req.uri.path;
+    final remote = req.connectionInfo?.remoteAddress;
+    if (remote != null && !_isAllowedAddress(remote)) return _denyNetwork(req, remote);
     final codeOk = req.uri.queryParameters['code']?.toUpperCase() == code;
     try {
       if (path == '/ws') {
@@ -308,6 +321,24 @@ class SyncServer {
       } catch (_) {
         // Connexion déjà coupée par l'appareil : rien de plus à faire.
       }
+    }
+  }
+
+  /// Appareil hors de Tailscale (et du réseau local s'il n'est pas autorisé) :
+  /// refusé avant même de regarder le code.
+  Future<void> _denyNetwork(HttpRequest req, InternetAddress from) async {
+    if (_refusedLogged.add(from.address) && _refusedLogged.length <= 50) {
+      Diag.log(
+        'Salon : appareil refusé (${from.address}), il ne passe pas par Tailscale. '
+        '${NetworkPolicy.isLocalNetwork(from) ? 'Réseau local : à autoriser dans Réglages → Avancé.' : ''}',
+      );
+    }
+    req.response.statusCode = NetworkPolicy.refusedStatus;
+    req.response.write('Connexion refusée : passe par Tailscale');
+    try {
+      await req.response.close();
+    } catch (_) {
+      // L'appareil a déjà coupé : rien à faire.
     }
   }
 

@@ -456,6 +456,17 @@ class _SettingsPageState extends State<SettingsPage> {
                     );
                   },
                 ),
+                if (settings.role == DeviceRole.host)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Accepter le réseau local'),
+                    subtitle: const Text(
+                      'Laisse entrer les appareils de la maison (même box) sans Tailscale. Désactivé : seuls les '
+                      'appareils passant par Tailscale peuvent rejoindre le salon.',
+                    ),
+                    value: settings.allowLocalNetwork,
+                    onChanged: (v) => setState(() => settings.allowLocalNetwork = v),
+                  ),
               ]),
             ],
           ),

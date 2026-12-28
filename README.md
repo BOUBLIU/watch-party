@@ -25,7 +25,7 @@ Les deux versions sont dans l'onglet **Releases** → **« Choupiflix — derni�
 | PC Windows | `choupiflix-windows.zip` | Dézipper (par ex. dans `Documents\Choupiflix`) puis lancer `Choupiflix.exe`. |
 | Android | `choupiflix.apk` | Ouvrir le fichier sur le téléphone et autoriser « Installer des applis inconnues ». |
 
-> Au premier lancement d'un salon, **Windows demande d'autoriser l'accès réseau** : coche « Réseaux privés » **et** « Réseaux publics », puis Autoriser.
+> Au premier lancement d'un salon, **Windows demande d'autoriser l'accès réseau** : coche « Réseaux privés » **et** « Réseaux publics », puis Autoriser. Windows range parfois la connexion Tailscale parmi les réseaux publics ; Choupiflix, lui, refuse tout appareil qui ne passe pas par Tailscale (sauf le réseau de la maison si tu l'autorises, voir Réglages → Avancé).
 > **Ensuite, plus besoin de revenir ici** : Choupiflix se met à jour tout seul (voir « Mises à jour » plus bas).
 
 ## Mises à jour
@@ -90,7 +90,7 @@ Tailscale crée un réseau privé chiffré entre vos deux appareils, sans rien c
 
 Sur PC, **Choupiflix lance et connecte Tailscale tout seul** à l'ouverture (désactivable dans Réglages → Tailscale). Il faut seulement l'avoir installé et s'être connecté une fois à son compte.
 
-**Utilise toujours Tailscale.** N'ouvre pas le port du salon sur ta box (redirection de port) : le salon n'est pas chiffré et n'est protégé que par un code de 6 caractères. Tailscale chiffre la connexion et ne laisse entrer que vos appareils.
+**Utilise toujours Tailscale.** Le salon refuse d'ailleurs les appareils qui n'y passent pas : seul le réseau de la maison peut être autorisé en plus (Réglages → Avancé → **Accepter le réseau local**). N'ouvre pas le port du salon sur ta box (redirection de port) : le salon n'est pas chiffré et n'est protégé que par un code de 6 caractères. Tailscale chiffre la connexion et ne laisse entrer que vos appareils.
 
 ## 3. Première fois (une seule fois)
 
@@ -260,7 +260,7 @@ Il faut une **clé TMDB gratuite**, seulement sur le PC de l'hôte : themoviedb.
 - **Mode test** : voir juste en dessous.
 - **Mise à jour** : la version installée, **Rechercher une mise à jour**.
 - **Diagnostic** : **Copier le journal**, l'effacer ; sur le PC de l'hôte, **Copier le journal de …** pour celui de l'invité·e.
-- **Avancé** : **port du salon** (8642 par défaut).
+- **Avancé** : **port du salon** (8642 par défaut) et, sur le PC de l'hôte, **Accepter le réseau local** (désactivé : seuls les appareils passant par Tailscale entrent).
 
 ### Mode test (essayer sans toucher à vos vraies données)
 
@@ -280,6 +280,7 @@ L'app réessaie toute seule toutes les 8 secondes et dit ce qui bloque :
 - **« Ton Tailscale n'est pas connecté »** : sur son PC, Choupiflix relance Tailscale tout seul (au plus une fois par minute) si « Lancer Tailscale automatiquement » est coché. S'il demande de se reconnecter au compte, ouvrir Tailscale près de l'horloge.
 - **« Cet appareil ne trouve pas le PC de l'hôte »** : sur une tablette ou un téléphone, ouvrir l'app Tailscale et vérifier qu'elle est connectée.
 - **« Le PC de l'hôte n'est pas connecté à Tailscale »** : le PC de l'hôte est éteint, en veille, ou Tailscale y est fermé.
+- **« Le PC de l'hôte refuse cet appareil : la connexion ne passe pas par Tailscale »** : l'invitation contient une adresse de la maison (`192.168.…`) au lieu de l'adresse Tailscale (`100.…`). Ouvrir Tailscale, puis recoller une invitation copiée sur le PC de l'hôte. Ou, sur le PC de l'hôte : Réglages → Avancé → **Accepter le réseau local**.
 - **« Le PC de l'hôte répond, mais pas le salon sur le port … »** : Choupiflix est fermé sur le PC de l'hôte, ou le port du salon a changé (Réglages → Avancé). Dans ce cas : **Copier l'invitation** sur le PC de l'hôte, puis **Coller l'invitation** chez l'invité·e.
 
 Le journal note à chaque fois l'adresse et le port essayés, et ce que disait Tailscale.
