@@ -122,4 +122,24 @@ void main() {
     expect(button.onPressed, isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('une vidéo en cours n\'est jamais rechargée par un message de l\'onglet', variant: windows, (
+    tester,
+  ) async {
+    await open(tester);
+    await settle(tester, page);
+    await browser.event('onUpdateVisitedHistory', {
+      'url': 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+      'isReload': false,
+    });
+    browser.online = false;
+    await tester.tap(find.text('Mettre à jour les filtres'));
+    await settle(tester, () => find.textContaining('pas mis à jour').evaluate().isNotEmpty);
+    await tester.tap(find.byTooltip('Fermer'));
+    await tester.pump();
+    expect(find.textContaining('pas mis à jour'), findsNothing);
+    expect(browser.calls, isNot(contains('loadUrl')));
+    expect(browser.calls.where((c) => c == 'createInAppWebView'), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
 }

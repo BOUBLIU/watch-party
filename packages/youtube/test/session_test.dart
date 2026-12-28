@@ -114,6 +114,21 @@ void main() {
     s.dispose();
   });
 
+  test('filtres précédents bloqués par le disque : un avis, la page reste', () async {
+    final un = session(client('a'));
+    await un.ouvrir();
+    un.dispose();
+    final s = session(client('b'));
+    await s.ouvrir();
+    await s.mettreAJour();
+    // Un dossier à la place du fichier : impossible de l'écrire.
+    Directory('${dossier.path}/filtres.js.ecartes/x').createSync(recursive: true);
+    await s.revenir();
+    expect((s.panne, s.prete), (null, true));
+    expect(s.avis, contains('impossible'));
+    s.dispose();
+  });
+
   test('après un plantage, le navigateur est recréé', () async {
     final s = session(client('a'));
     await s.ouvrir();

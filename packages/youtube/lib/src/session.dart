@@ -86,6 +86,7 @@ class SessionYoutube extends ChangeNotifier {
       await depot.telecharger();
       _peutRevenir = await depot.peutRevenir();
     } on FiltresInvalides catch (e) {
+      if (_fermee) return; // Onglet quitté pendant le téléchargement : pas une panne.
       _noter('filtres pas mis à jour ($e)');
       _avis = 'Filtres pas mis à jour : ceux d\'avant servent en attendant.';
     }
@@ -117,7 +118,14 @@ class SessionYoutube extends ChangeNotifier {
   /// Reprend les filtres d'avant la dernière mise à jour.
   Future<void> revenir() => _faire(() async {
     await _verification;
-    final avant = await _depot?.revenir();
+    final Filtres? avant;
+    try {
+      avant = await _depot?.revenir();
+    } on FileSystemException catch (e) {
+      _noter('retour aux filtres précédents impossible ($e)');
+      _avis = 'Retour impossible : les filtres actuels restent en place.';
+      return;
+    }
     if (avant == null) return;
     _filtres = avant;
     _peutRevenir = false;

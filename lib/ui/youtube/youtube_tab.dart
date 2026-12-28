@@ -47,6 +47,10 @@ class _YoutubeTabState extends State<YoutubeTab> {
   /// Vidéo affichée, pour la rouvrir quand la page est recréée (filtres changés).
   String? _videoId;
 
+  /// Ce que la page ouvre à sa création. Fixé jusqu'à la suivante : le changer
+  /// en route rechargerait la vidéo en cours.
+  Demande _request = (id: null, numero: -1);
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +93,7 @@ class _YoutubeTabState extends State<YoutubeTab> {
       if (!_session.prete || browser == null || filters == null) {
         return const Center(child: CircularProgressIndicator());
       }
+      if (_request.numero != _session.version) _request = (id: _videoId, numero: _session.version);
       return Column(
         children: [
           _toolbar(),
@@ -99,7 +104,7 @@ class _YoutubeTabState extends State<YoutubeTab> {
               key: ValueKey(_session.version),
               navigateur: browser,
               filtres: filters,
-              demande: (id: _videoId, numero: _session.version),
+              demande: _request,
               commandes: _page,
               suspendu: widget.filmOpen,
               onAdresse: (url) => _videoId = idVideo('$url'),
