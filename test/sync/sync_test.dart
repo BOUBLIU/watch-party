@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watch_party/game/engine.dart';
 import 'package:watch_party/models.dart';
 import 'package:watch_party/services/addons.dart';
 import 'package:watch_party/sync/sync_client.dart';
@@ -18,6 +19,12 @@ Future<PlaybackState> stateWhere(SyncClient c, bool Function(PlaybackState) test
 }
 
 bool _hostNext = true;
+
+/// Jeu qui plante au lancement d'un épisode (pour vérifier le filet de [SyncServer]).
+class _BrokenGame extends GameEngine {
+  @override
+  void episodeLaunched(String key) => throw StateError('jeu cassé');
+}
 
 void main() {
   late SyncServer server;
@@ -287,6 +294,48 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(seen.where((m) => m.contains(key)), isEmpty);
     await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('nom de fichier avec un « % » et des accents : la vidéo se lance chez les deux', () async {
+    await server.stop();
+    const key = '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0';
+    const resolve =
+        'https://torrentio.strem.fun/resolve/torbox/$key/aabbccddeeff00112233445566778899aabbccdd/null/0/'
+        'Am%C3%A9lie%20100%25.mkv';
+    server = SyncServer(resolveLink: (url, headers) async => 'https://cdn.example/dl/Am%C3%A9lie%20100%.mkv');
+    await server.start(port: 0);
+    final host = client();
+    final guest = client();
+    var w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    w = nextOf(guest, 'welcome');
+    await guest.connect(name: 'Léa');
+    await w;
+    final gs = stateWhere(guest, (s) => s.media != null);
+    host.send({'type': 'load', 'media': MediaInfo(title: 'Amélie', url: resolve).toJson(), 'autoplay': false});
+    expect((await gs).media!.url, 'https://cdn.example/dl/Am%C3%A9lie%20100%.mkv');
+    await Future.wait([host.close(), guest.close()]);
+  });
+
+  test('erreur pendant le lancement : l\'appareil qui l\'a demandé est prévenu', () async {
+    await server.stop();
+    server = SyncServer(game: _BrokenGame());
+    await server.start(port: 0);
+    final host = client();
+    final w = nextOf(host, 'welcome');
+    await host.connect(name: 'Boub', isHost: true);
+    await w;
+    final told = host.messages.firstWhere(
+      (m) => m['type'] == 'chat' && '${(m['message'] as Map)['text']}'.startsWith('Impossible de lancer cette vidéo'),
+    );
+    host.send({
+      'type': 'load',
+      'media': MediaInfo(title: 'Film', url: 'https://cdn.example/Film.mkv', videoId: 'tt1:1:1').toJson(),
+      'autoplay': false,
+    });
+    await told.timeout(const Duration(seconds: 5));
+    await host.close();
   });
 
   test('épisode suivant retenu pendant qu\'on note, relâché si elle part', () async {

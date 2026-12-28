@@ -41,7 +41,9 @@ class LinkSecrets {
     if (uri == null) return out;
     final segs = uri.pathSegments;
     for (var i = 0; i < segs.length; i++) {
-      final s = Uri.decodeComponent(segs[i]);
+      // pathSegments est déjà décodé : le redécoder plantait sur un « % » seul
+      // (« 100% … .mkv »).
+      final s = segs[i];
       // …/resolve/<service>/<clé>/…
       if (i >= 2 && segs[i - 2] == 'resolve' && s.isNotEmpty) out.add(s);
       if (_keyLike(s)) out.add(s);
@@ -66,8 +68,17 @@ class LinkSecrets {
     final uri = Uri.tryParse(finalUrl);
     if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) return false;
     if (uri.pathSegments.contains('resolve')) return false;
-    final decoded = Uri.decodeFull(finalUrl);
+    final decoded = _decodedOrRaw(finalUrl);
     return !secretsIn(originalUrl).any(decoded.contains);
+  }
+
+  /// [url] décodé ; tel quel s'il contient un « % » qui n'encode rien.
+  static String _decodedOrRaw(String url) {
+    try {
+      return Uri.decodeFull(url);
+    } on ArgumentError {
+      return url;
+    }
   }
 
   static final _resolvePath = RegExp(r'(/resolve/[^/\s]+/)[^/\s]+');

@@ -22,6 +22,14 @@ void main() {
     );
   });
 
+  test('nom de fichier avec un « % » ou des accents : la clé est trouvée, rien ne plante', () {
+    const odd = 'https://torrentio.strem.fun/resolve/torbox/$key/$hash/null/0/Am%C3%A9lie%20100%25.mkv';
+    expect(LinkSecrets.secretsIn(odd), {key});
+    expect(LinkSecrets.secretsIn('https://x/resolve/torbox/$key/$hash/100%.mkv'), {key});
+    expect(LinkSecrets.shareable('https://cdn.example/dl/Am%C3%A9lie%20100%.mkv', odd), isTrue);
+    expect(LinkSecrets.shareable('https://cdn.example/dl/$key/100%.mkv', odd), isFalse);
+  });
+
   test('lien final partageable seulement sans la clé', () {
     expect(LinkSecrets.shareable('https://store-1.tb-cdn.example/dl/9/Film.mkv?token=t', resolve), isTrue);
     expect(LinkSecrets.shareable(resolve, resolve), isFalse, reason: 'pas de redirection');
