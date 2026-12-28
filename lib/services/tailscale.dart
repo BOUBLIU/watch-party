@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -38,24 +39,65 @@ class Tailscale {
     return null;
   }
 
-  static Future<TailscaleState> _status(String cli) async {
+  static Future<TailscaleState> _status(String cli) async => (await _report(cli)).state;
+
+  static Future<TailscaleReport> _report(String cli, {Duration timeout = const Duration(seconds: 8)}) async {
     try {
-      final r = await Process.run(cli, ['status', '--json']).timeout(const Duration(seconds: 8));
-      final out = r.stdout.toString();
-      final start = out.indexOf('{');
-      if (start < 0) return TailscaleState.starting;
-      final json = jsonDecode(out.substring(start));
-      return switch (json is Map ? json['BackendState'] : null) {
-        'Running' => TailscaleState.connected,
-        'NeedsLogin' || 'NeedsMachineAuth' => TailscaleState.needsLogin,
-        'Stopped' => TailscaleState.stopped,
-        _ => TailscaleState.starting,
-      };
+      final p = await Process.start(cli, ['status', '--json']);
+      final out = p.stdout.transform(utf8.decoder).join();
+      unawaited(p.stderr.drain<void>());
+      try {
+        await p.exitCode.timeout(timeout);
+      } on TimeoutException {
+        // Service bloqué : on ne laisse pas un processus en attente derrière nous.
+        p.kill();
+        return const TailscaleReport(TailscaleState.starting);
+      }
+      return TailscaleReport.parse(await out);
     } catch (_) {
       // Le service ne répond pas encore (il démarre).
-      return TailscaleState.starting;
+      return const TailscaleReport(TailscaleState.starting);
     }
   }
+
+  /// État de Tailscale sur ce PC et appareils en ligne, pour expliquer
+  /// pourquoi le salon ne répond pas. null : pas sur Windows, ou Tailscale
+  /// introuvable à son emplacement habituel (on ne conclut rien).
+  static Future<TailscaleReport?> report() async {
+    if (!Platform.isWindows) return null;
+    final cli = _find('tailscale.exe');
+    if (cli == null) return null;
+    // Au plus une demande toutes les 30 s : l'invité·e réessaie toutes les 8 s.
+    final cached = _lastReport;
+    if (cached != null && DateTime.now().difference(cached.at) < reportEvery) return cached.report;
+    final r = await _report(cli, timeout: const Duration(seconds: 5));
+    _lastReport = (at: DateTime.now(), report: r);
+    state.value = r.state;
+    return r;
+  }
+
+  static const reportEvery = Duration(seconds: 30);
+  static ({DateTime at, TailscaleReport report})? _lastReport;
+
+  /// Tailscale tombé après l'ouverture de l'app : on refait ce que fait le
+  /// démarrage (relancer l'application, reconnecter s'il est arrêté), au plus
+  /// une fois par minute.
+  static Future<void> recover() async {
+    final last = _lastRecover;
+    if (_recovering || (last != null && DateTime.now().difference(last) < recoverEvery)) return;
+    _lastRecover = DateTime.now();
+    _recovering = true;
+    try {
+      Diag.log('Tailscale : pas connecté, nouvel essai');
+      await ensureRunning();
+    } finally {
+      _recovering = false;
+    }
+  }
+
+  static const recoverEvery = Duration(minutes: 1);
+  static DateTime? _lastRecover;
+  static bool _recovering = false;
 
   static Future<bool> _isRunning(String exeName) async {
     try {
@@ -102,5 +144,64 @@ class Tailscale {
       state.value = TailscaleState.unknown;
       Diag.log('Tailscale : impossible de vérifier ($e)');
     }
+  }
+}
+
+/// Ce que dit `tailscale status --json`.
+class TailscaleReport {
+  const TailscaleReport(this.state, {this.selfOnline, this.peers = const {}});
+
+  final TailscaleState state;
+
+  /// Ce PC est en contact avec Tailscale (null : Tailscale ne le dit pas).
+  final bool? selfOnline;
+
+  /// Appareils du réseau Tailscale : adresse ou nom (en minuscules) → en ligne.
+  final Map<String, bool> peers;
+
+  /// [host] (adresse 100.x.y.z ou nom Tailscale) est-il en ligne ?
+  /// null : ce n'est pas un appareil connu de Tailscale.
+  bool? online(String host) => peers[host.trim().toLowerCase()];
+
+  static TailscaleReport parse(String out) {
+    final start = out.indexOf('{');
+    if (start < 0) return const TailscaleReport(TailscaleState.starting);
+    final Object? json;
+    try {
+      json = jsonDecode(out.substring(start));
+    } on FormatException {
+      return const TailscaleReport(TailscaleState.starting);
+    }
+    if (json is! Map) return const TailscaleReport(TailscaleState.starting);
+    final state = switch (json['BackendState']) {
+      'Running' => TailscaleState.connected,
+      'NeedsLogin' || 'NeedsMachineAuth' => TailscaleState.needsLogin,
+      'Stopped' => TailscaleState.stopped,
+      _ => TailscaleState.starting,
+    };
+    final self = json['Self'];
+    final selfOnline = self is Map && self['Online'] is bool ? self['Online'] as bool : null;
+    final peers = <String, bool>{};
+    final list = json['Peer'];
+    if (list is Map) {
+      for (final p in list.values) {
+        if (p is! Map) continue;
+        final online = p['Online'] == true;
+        void add(Object? name) {
+          if (name is String && name.isNotEmpty) peers[name.toLowerCase()] = online;
+        }
+
+        final ips = p['TailscaleIPs'];
+        if (ips is List) ips.forEach(add);
+        add(p['HostName']);
+        final dns = p['DNSName'];
+        if (dns is String && dns.isNotEmpty) {
+          final full = dns.endsWith('.') ? dns.substring(0, dns.length - 1) : dns;
+          add(full);
+          add(full.split('.').first);
+        }
+      }
+    }
+    return TailscaleReport(state, selfOnline: selfOnline, peers: peers);
   }
 }

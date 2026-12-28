@@ -14,6 +14,8 @@ import 'game/model.dart' show EpisodeInfo;
 import 'game/store.dart';
 import 'services/addons.dart';
 import 'services/diag.dart';
+import 'services/join_diagnosis.dart';
+import 'services/tailscale.dart';
 import 'services/episodes.dart';
 import 'services/library.dart';
 import 'services/media_controls.dart';
@@ -286,6 +288,10 @@ class RoomController extends ChangeNotifier {
   HostServices? hostServices;
 
   Timer? _retryTimer;
+
+  /// Change à chaque tentative pour rejoindre : une tentative dépassée (on a
+  /// réessayé, arrêté d'attendre, quitté) ne touche plus à l'écran.
+  int _joinGen = 0;
   bool _autoRetry = false;
 
   /// Le salon a refusé notre code (ancien code, ou code changé par l'hôte).

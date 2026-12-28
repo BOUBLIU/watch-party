@@ -441,7 +441,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       controller: _port,
                       decoration: InputDecoration(
                         labelText: 'Port du salon',
-                        helperText: 'Par défaut 8642. Prend effet à la prochaine ouverture du salon.',
+                        helperText:
+                            'Par défaut 8642. Prend effet à la prochaine ouverture du salon. '
+                            'Si tu le changes, ton invité·e devra recoller l\'invitation.',
+                        helperMaxLines: 3,
                         errorText: valid ? null : 'Un nombre entre 1024 et 65535.',
                       ),
                       keyboardType: TextInputType.number,
