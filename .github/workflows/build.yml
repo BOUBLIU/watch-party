@@ -5,8 +5,9 @@ on:
     branches: ["**"]
   workflow_dispatch:
 
+# Lecture seule par défaut : seule la publication (job « release ») peut écrire.
 permissions:
-  contents: write
+  contents: read
 
 env:
   FLUTTER_VERSION: "3.50.1"
@@ -16,7 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      # Épinglé sur un commit (v2) : une action d'un tiers ne change pas sans qu'on le décide.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -35,7 +37,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: subosito/flutter-action@v2
+      # Épinglé sur un commit (v2) : une action d'un tiers ne change pas sans qu'on le décide.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -74,7 +77,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      # Épinglé sur un commit (v2) : une action d'un tiers ne change pas sans qu'on le décide.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -101,6 +105,8 @@ jobs:
     # est construite et testée, mais jamais proposée aux appareils.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # publier la release « latest »
     # Une publication à la fois, dans l'ordre d'arrivée (jamais annulée en
     # plein envoi, ce qui laisserait une release à moitié remplacée).
     concurrency:
