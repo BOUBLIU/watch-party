@@ -159,6 +159,11 @@ class Settings {
   bool get xrayOnPause => _prefs.getBool('xrayOnPause') ?? true;
   set xrayOnPause(bool v) => _prefs.setBool('xrayOnPause', v);
 
+  /// Hôte : accepter aussi les appareils du réseau local (box, Wi-Fi de la
+  /// maison) sans Tailscale. Désactivé : Tailscale et cet appareil seulement.
+  bool get allowLocalNetwork => _prefs.getBool('allowLocalNetwork') ?? false;
+  set allowLocalNetwork(bool v) => _prefs.setBool('allowLocalNetwork', v);
+
   /// Lancer et connecter Tailscale automatiquement à l'ouverture de l'app (PC).
   bool get autoTailscale => _prefs.getBool('autoTailscale') ?? true;
   set autoTailscale(bool v) => _prefs.setBool('autoTailscale', v);

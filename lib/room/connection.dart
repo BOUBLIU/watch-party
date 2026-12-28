@@ -53,6 +53,7 @@ extension RoomConnection on RoomController {
         game: engine,
         metaCache: await _metaCacheFile(),
         hostServices: await _hostServices(),
+        allowLocalNetwork: () => settings.allowLocalNetwork,
       )..onVersionMismatch = (name, protocol) => _versionMismatch(protocol, peer: name);
       // Le serveur branche ses envois ; on ajoute la sauvegarde sur disque.
       _wireSaves(engine, store);
@@ -406,9 +407,17 @@ extension RoomConnection on RoomController {
   }
 
   /// Texte d'invitation à envoyer (une seule fois) : adresse et code du salon.
+  /// L'adresse donnée suit la règle du salon : Tailscale, ou le réseau local
+  /// seulement s'il est autorisé (une adresse refusée ne servirait à rien).
   Future<String> invitation() async {
-    final addresses = await RoomController.localAddresses();
-    final best = addresses.isEmpty ? '?' : addresses.first.$1;
-    return 'Rejoins mon salon Choupiflix 🍿\nAdresse : $best:$port\nCode : ${roomCode ?? settings.roomCode}';
+    final addresses = [
+      for (final a in await RoomController.localAddresses())
+        if (settings.allowLocalNetwork || a.$2.startsWith('Tailscale')) a,
+    ];
+    final code = roomCode ?? settings.roomCode;
+    if (addresses.isEmpty) {
+      return 'Rejoins mon salon Choupiflix 🍿\nAdresse : ? (Tailscale n\'est pas connecté sur ce PC)\nCode : $code';
+    }
+    return 'Rejoins mon salon Choupiflix 🍿\nAdresse : ${addresses.first.$1}:$port\nCode : $code';
   }
 }

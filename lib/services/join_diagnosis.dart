@@ -19,6 +19,9 @@ enum JoinProblem {
   /// le port a changé.
   noRoom,
 
+  /// Le PC de l'hôte refuse cet appareil : il ne passe pas par Tailscale.
+  wrongNetwork,
+
   /// Rien de sûr.
   unknown,
 }
@@ -50,6 +53,14 @@ class JoinDiagnosis {
 
   /// Le PC de l'hôte a répondu (refus de connexion, ou réponse HTTP qui n'est
   /// pas le salon) : inutile de demander à Tailscale s'il est en ligne.
+  /// Le salon refuse cet appareil parce qu'il ne passe pas par Tailscale.
+  static bool wrongNetwork(Object error) => error is WebSocketException && error.httpStatusCode == refusedNetworkStatus;
+
+  /// Réponse du salon à un appareil hors Tailscale : la même que
+  /// `NetworkPolicy.refusedStatus` (services/ ne dépend pas de sync/ ; un test
+  /// vérifie que les deux restent égales).
+  static const refusedNetworkStatus = 421;
+
   static bool hostAnswered(Object error) =>
       refused(error) || error is WebSocketException && error.httpStatusCode != null;
 
@@ -66,6 +77,7 @@ class JoinDiagnosis {
       _ => '${error.runtimeType}',
     };
     JoinDiagnosis d(JoinProblem p) => JoinDiagnosis(p, cause: cause, report: report);
+    if (wrongNetwork(error)) return d(JoinProblem.wrongNetwork);
     if (hostAnswered(error)) return d(JoinProblem.noRoom);
     if (report != null) {
       if (report.state != TailscaleState.connected || report.selfOnline == false) return d(JoinProblem.myTailscale);
@@ -92,6 +104,9 @@ class JoinDiagnosis {
     JoinProblem.noRoom =>
       'Le PC de l\'hôte répond, mais pas le salon sur le port $port : Choupiflix y est fermé, ou le port a '
           'changé (dans ce cas, demande une nouvelle invitation).',
+    JoinProblem.wrongNetwork =>
+      'Le PC de l\'hôte refuse cet appareil : la connexion ne passe pas par Tailscale. Ouvre Tailscale ici, '
+          'puis recolle une invitation copiée sur le PC de l\'hôte.',
     JoinProblem.unknown =>
       'Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.',
   };
