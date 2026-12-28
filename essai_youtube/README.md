@@ -1,17 +1,27 @@
-# essai_youtube
+# Essai YouTube
 
-A new Flutter project.
+App d'essai Windows : la page YouTube normale, avec les filtres uBlock. Elle sert à savoir si ça tient
+2 ou 3 semaines avant de l'ajouter à Choupiflix. Conception :
+[docs/superpowers/specs/2026-12-28-essai-youtube-design.md](../docs/superpowers/specs/2026-12-28-essai-youtube-design.md).
 
-## Getting Started
+## S'en servir
 
-This project is a starting point for a Flutter application.
+1. Sur GitHub, onglet **Actions** → **Essai YouTube** → dernier passage réussi → télécharger `essai-youtube-windows`.
+2. Dézipper, lancer `essai_youtube.exe`, coller un lien YouTube, **Ouvrir**.
+3. Répondre une fois à l'écran des cookies : la réponse est gardée.
 
-A few resources to get you started if this is your first Flutter project:
+En haut à droite : le bilan (vidéos, pubs, échecs), la mise à jour des filtres et le dossier du journal.
+Avant de compter une panne, essayer « Mettre à jour les filtres » : YouTube change souvent, uBlock suit.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Journal
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+`journal.txt`, sur ce PC seulement. Une ligne par événement : `date | type | vidéo | détail`.
+
+- `video` : une vidéo a été ouverte.
+- `pub` : une pub est passée.
+- `echec` : la vidéo n'était pas prête au bout de 20 s, ou YouTube a affiché une erreur (écrite à la fin).
+
+## Filtres
+
+Les trois fichiers d'[uBOL-home](https://github.com/uBlockOrigin/uBOL-home) sont sous licence GPL : l'app les
+télécharge au premier lancement, ils ne doivent jamais être ajoutés à ce dépôt.
