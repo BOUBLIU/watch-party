@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watch_party/services/join_diagnosis.dart';
 import 'package:watch_party/services/tailscale.dart';
 import 'package:watch_party/sync/sync_client.dart';
+import 'package:watch_party/sync/sync_server.dart';
 
 /// Sortie de `tailscale status --json` (raccourcie), avec le PC de l'hôte.
 String status({String backend = 'Running', bool selfOnline = true, bool hostOnline = true}) =>
@@ -110,6 +111,52 @@ void main() {
       expect(d.problem, JoinProblem.noRoom);
       expect(d.message(port, autoTailscale: true), contains('pas le salon sur le port $port'));
       expect(d.message(port, autoTailscale: true), contains('demande une nouvelle invitation'));
+    });
+  });
+
+  group('mauvais code ou autre chose', () {
+    Future<Object> attempt(int port, String code) async {
+      try {
+        await SyncClient(host: '127.0.0.1', port: port, code: code).connect(name: 'Test');
+      } catch (e) {
+        return e;
+      }
+      fail('connexion inattendue');
+    }
+
+    test('vrai salon, mauvais code : seul cas « nouvelle invitation »', () async {
+      final server = SyncServer(code: 'ABCDEF');
+      await server.start(port: 0, loopbackOnly: true);
+      addTearDown(server.stop);
+      final e = await attempt(server.port!, 'ZZZZZZ');
+      expect(JoinDiagnosis.badCode(e), isTrue);
+    });
+
+    test('autre chose répond sur le port (autre app, erreur) : on réessaie, sans montrer le code', () async {
+      for (final status in [404, 500, 502]) {
+        final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        other.listen(
+          (r) => r.response
+            ..statusCode = status
+            ..close(),
+        );
+        final port = other.port;
+        final e = await attempt(port, 'SECRET');
+        await other.close(force: true);
+        expect(JoinDiagnosis.badCode(e), isFalse, reason: 'HTTP $status');
+        expect(JoinDiagnosis.hostAnswered(e), isTrue);
+        final d = JoinDiagnosis.of(e, null, '127.0.0.1');
+        expect(d.problem, JoinProblem.noRoom);
+        expect(d.cause, 'réponse HTTP $status');
+        expect(d.detail('127.0.0.1', port), isNot(contains('SECRET')));
+      }
+    });
+
+    test('échange coupé sans réponse HTTP : pas un mauvais code', () {
+      const e = WebSocketException('Connection to ws://x/ws?code=SECRET was closed');
+      expect(JoinDiagnosis.badCode(e), isFalse);
+      expect(JoinDiagnosis.hostAnswered(e), isFalse);
+      expect(JoinDiagnosis.of(e, null, host).cause, 'échange coupé');
     });
   });
 

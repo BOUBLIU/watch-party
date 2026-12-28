@@ -44,6 +44,15 @@ class JoinDiagnosis {
   /// La connexion a été refusée : l'appareil répond, mais rien n'écoute sur ce port.
   static bool refused(Object error) => _refused.contains(_code(error));
 
+  /// Le salon a refusé le code (HTTP 403) : seul cas où il faut une nouvelle
+  /// invitation. Toute autre réponse ou coupure se réessaie.
+  static bool badCode(Object error) => error is WebSocketException && error.httpStatusCode == 403;
+
+  /// Le PC de l'hôte a répondu (refus de connexion, ou réponse HTTP qui n'est
+  /// pas le salon) : inutile de demander à Tailscale s'il est en ligne.
+  static bool hostAnswered(Object error) =>
+      refused(error) || error is WebSocketException && error.httpStatusCode != null;
+
   static JoinDiagnosis of(Object error, TailscaleReport? report, String host) {
     final code = _code(error);
     final cause = switch (error) {
@@ -51,10 +60,13 @@ class JoinDiagnosis {
       SocketException() when _refused.contains(code) => 'connexion refusée',
       SocketException() when _unreachable.contains(code) => 'aucun chemin',
       SocketException() => 'erreur réseau${code == null ? '' : ' $code'}',
+      // Jamais le texte de l'erreur : il contient l'adresse complète, donc le code du salon.
+      WebSocketException(:final httpStatusCode?) => 'réponse HTTP $httpStatusCode',
+      WebSocketException() => 'échange coupé',
       _ => '${error.runtimeType}',
     };
     JoinDiagnosis d(JoinProblem p) => JoinDiagnosis(p, cause: cause, report: report);
-    if (_refused.contains(code)) return d(JoinProblem.noRoom);
+    if (hostAnswered(error)) return d(JoinProblem.noRoom);
     if (report != null) {
       if (report.state != TailscaleState.connected || report.selfOnline == false) return d(JoinProblem.myTailscale);
       final online = report.online(host);
