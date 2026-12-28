@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../game/views.dart';
 import '../../room_controller.dart';
 import 'episode_end_page.dart';
 import '../common/components.dart';
@@ -124,10 +125,7 @@ class _FriseItem extends StatelessWidget {
     final e = episode;
     final mine = e['mine'] as Map?;
     final others = (e['others'] as Map? ?? const {}).cast<String, dynamic>();
-    final otherIds = [
-      for (final p in (view['players'] as List).cast<Map<dynamic, dynamic>>())
-        if (p['id'] != view['me']) p['id'] as String,
-    ].take(1);
+    final otherIds = [?GameView(view).partner?.id];
     final moments = (e['moments'] as List? ?? const []).cast<Map<dynamic, dynamic>>();
     return IntrinsicHeight(
       child: Row(
@@ -203,7 +201,7 @@ class _FriseItem extends StatelessWidget {
                               _RatingLine(name: 'Toi', rating: mine, missing: 'Pas encore noté', showRate: true),
                               for (final id in otherIds)
                                 _RatingLine(
-                                  name: playerName(view, id),
+                                  name: GameView(view).nameOf(id) ?? '?',
                                   rating: others[id] is Map ? (others[id] as Map) : null,
                                   missing: others[id] == null
                                       ? 'Pas encore noté'

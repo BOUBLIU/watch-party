@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../main.dart';
 import '../../game/pact_invites.dart';
+import '../../game/views.dart';
 import '../../models.dart';
 import '../../room_controller.dart';
 import '../../services/diag.dart';
@@ -13,7 +14,7 @@ import '../common/components.dart' show ChoupiflixLogo, afterNextFrame;
 import '../catalog/detail_page.dart';
 import '../game/together_page.dart';
 import '../catalog/home_view.dart';
-import '../game/pact_ui.dart' show PactAnswer, playerNameIn, showPactInvite;
+import '../game/pact_ui.dart' show PactAnswer, showPactInvite;
 import '../player/player_page.dart';
 import '../room/room_page.dart';
 import '../settings/settings_page.dart';
@@ -190,7 +191,7 @@ class _ShellState extends State<Shell> {
       final answer = await showPactInvite(
         ctx,
         pact: p,
-        from: (view == null ? null : playerNameIn(view, p['proposedBy'] as String?)) ?? 'L\'autre',
+        from: (view == null ? null : GameView(view).nameOf(p['proposedBy'] as String?)) ?? 'L\'autre',
         answer: (accept) => widget.room.game(accept ? 'pactAccept' : 'pactEnd', {'metaId': p['metaId']}),
       );
       Diag.log(

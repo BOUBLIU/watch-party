@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../game/config.dart';
 import '../../game/engine.dart';
+import '../../game/views.dart';
 import '../../room_controller.dart';
-import 'episode_end_page.dart' show playerName;
 import '../common/components.dart';
 import '../common/theme.dart';
 
@@ -99,15 +99,10 @@ class _BetCardState extends State<BetCard> {
     );
   }
 
-  String _otherName() {
-    for (final p in (widget.view['players'] as List)) {
-      if (p['id'] != widget.view['me']) return p['name'] as String;
-    }
-    return 'l\'autre';
-  }
+  String _otherName() => GameView(widget.view).partner?.name ?? 'l\'autre';
 
   List<Widget> _open(Map<dynamic, dynamic>? mine) {
-    final balance = (widget.view['balance'] as num).toInt() + ((mine?['stake'] as num?)?.toInt() ?? 0);
+    final balance = GameView(widget.view).balance + ((mine?['stake'] as num?)?.toInt() ?? 0);
     final maxStake = balance.clamp(0, GameConfig.maxStake);
     final otherPlaced = (bet['others'] as Map).isNotEmpty;
     final showForm = mine == null || _editing;
@@ -231,7 +226,7 @@ class _BetCardState extends State<BetCard> {
     return [
       Text('Toi : ${_wagerText(mine)}'),
       for (final e in others.entries)
-        Text('${playerName(widget.view, e.key as String)} : ${_wagerText(e.value as Map)}'),
+        Text('${GameView(widget.view).nameOf(e.key as String) ?? '?'} : ${_wagerText(e.value as Map)}'),
       if (others.isEmpty) Text('${_otherName()} : pas de pari', style: const TextStyle(color: AppColors.textDim)),
       const SizedBox(height: 10),
       if (verdict != null) ..._verdict(verdict),
@@ -266,8 +261,8 @@ class _BetCardState extends State<BetCard> {
         for (final e in otherClaims.entries)
           Text(
             e.value == 'answered'
-                ? '${playerName(widget.view, e.key as String)} a répondu'
-                : '${playerName(widget.view, e.key as String)} : ${e.value == true ? 'Réalisé' : 'Pas réalisé'}',
+                ? '${GameView(widget.view).nameOf(e.key as String) ?? '?'} a répondu'
+                : '${GameView(widget.view).nameOf(e.key as String) ?? '?'} : ${e.value == true ? 'Réalisé' : 'Pas réalisé'}',
             style: const TextStyle(color: AppColors.textDim),
           ),
         if (bet['disputed'] == true) ...[

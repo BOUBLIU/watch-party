@@ -1,3 +1,5 @@
+import 'views.dart';
+
 /// Propositions de pacte faites par l'autre, à montrer chez soi dans une
 /// fenêtre Accepter / Refuser / Plus tard, une fois chacune.
 ///
@@ -16,7 +18,7 @@ class PactInvites {
   /// Propositions de l'autre qui attendent ma réponse.
   static List<Map<String, dynamic>> pending(Map<String, dynamic>? view) {
     if (view == null) return const [];
-    final me = view['me'];
+    final me = GameView(view).me;
     return [
       for (final p in (view['pacts'] as List? ?? const []))
         if (p is Map<String, dynamic> && p['status'] == 'proposed' && p['proposedBy'] != me) p,

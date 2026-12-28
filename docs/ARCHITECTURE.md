@@ -38,7 +38,7 @@ GitHub Actions construit et teste l'APK et le zip à chaque push, sur toutes les
 | `lib/services/update.dart`, `windows_installer.dart` | Mises à jour : `version.json`, téléchargement vérifié, installation Android et Windows |
 | `lib/services/pip.dart`, `media_controls.dart` | Petite fenêtre (Windows, Android) et commandes de lecture du système (Android) |
 | `lib/services/swipe_sources.dart`, `meta_cache.dart`, `tmdb.dart` | Cartes du swipe, fiches TMDB (cache), X-Ray |
-| `lib/game/` | Jeu : règles (`engine.dart`, `engine_stats.dart`), swipe (`swipe.dart`), algo de goût (`taste.dart`), données (`model.dart`), sauvegarde (`store.dart`), actions (`api.dart`), propositions de pacte à montrer (`pact_invites.dart`), valeurs (`config.dart`) |
+| `lib/game/` | Jeu : règles (`engine.dart`, `engine_stats.dart`), swipe (`swipe.dart`), algo de goût (`taste.dart`), données (`model.dart`), sauvegarde (`store.dart`), actions (`api.dart`), propositions de pacte à montrer (`pact_invites.dart`), lecture typée de la vue du jeu pour les écrans (`views.dart`, contrat vérifié par `test/game/views_test.dart`), valeurs (`config.dart`) |
 | `lib/ui/common/` | Thème, composants et widgets partagés, couleur des affiches |
 | `lib/ui/app/` | Coque (onglets), animation de lancement, premier lancement, bandeau du mode test, fenêtres de mise à jour |
 | `lib/ui/catalog/` | Accueil, Films/Séries, fiche, choix des sources |
