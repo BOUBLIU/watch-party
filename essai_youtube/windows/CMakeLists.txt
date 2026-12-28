@@ -57,6 +57,11 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Visual Studio 2026 refuse les anciennes coroutines dont le plugin se sert encore
+# (erreur STL1011). À retirer quand le plugin sera passé à C++20.
+target_compile_definitions(flutter_inappwebview_windows_plugin PRIVATE
+  _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
