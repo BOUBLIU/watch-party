@@ -50,6 +50,12 @@ class LecteurYoutube extends ChangeNotifier implements SyncPlayer {
   int _perimeAvant = 0;
   final _ecarts = <double>[];
 
+  /// Le navigateur annonce « lecture » une centaine de ms avant que la vidéo
+  /// avance. La synchro laisse passer ce moment (0,8 s après un départ) : la
+  /// mesure de l'écart aussi.
+  static const _stabilisation = 800;
+  int _stableA = 0;
+
   Object? _page;
 
   /// Relie les commandes à la [page] ouverte.
@@ -73,14 +79,17 @@ class LecteurYoutube extends ChangeNotifier implements SyncPlayer {
   /// Vrai pendant une pub (ou quand la page contient encore la vidéo d'avant).
   bool get horsVideo => _etat?.horsVideo ?? false;
 
-  /// Plus grand écart récent entre la position estimée et la vraie, en secondes.
-  double get ecartEstimation => _ecarts.fold(0, max);
+  /// Plus grand écart récent entre la position estimée et la vraie, en secondes
+  /// (`null` : rien mesuré encore).
+  double? get ecartEstimation => _ecarts.isEmpty ? null : _ecarts.reduce(max);
 
   /// État envoyé par la page.
   void recevoir(EtatLecture e) {
     if (_enCours > 0 || e.date < _perimeAvant) return;
     final avant = _etat;
-    if (avant != null && avant.id == e.id && _avance(avant) && _avance(e) && avant.vitesse == e.vitesse) {
+    if (avant == null || avant.id != e.id || !_avance(avant) || !_avance(e)) {
+      _stableA = e.date + _stabilisation;
+    } else if (avant.date >= _stableA && avant.vitesse == e.vitesse) {
       _ecarts.add((_estimer(e.date) - e.position).abs());
       if (_ecarts.length > 40) _ecarts.removeAt(0);
     }
@@ -129,12 +138,17 @@ class LecteurYoutube extends ChangeNotifier implements SyncPlayer {
   // chargement, donc le salon met tout le monde en pause pour attendre : si la
   // pub se mettait en pause elle aussi, elle ne finirait jamais.
   @override
-  Future<void> play() => _commander('const p = video.play(); if (p) p.catch(() => {});');
+  Future<void> play() {
+    _stableA = _maintenant() + _stabilisation;
+    return _commander('const p = video.play(); if (p) p.catch(() => {});');
+  }
+
   @override
   Future<void> pause() => _commander('if (!avant.horsVideo) video.pause();');
   @override
   Future<void> seek(double seconds) async {
     if (!seconds.isFinite) return;
+    _stableA = _maintenant() + _stabilisation;
     await _commander(
       'if (!avant.horsVideo) video.currentTime = ${max(0.0, seconds).toStringAsFixed(3)};',
       vers: seconds,

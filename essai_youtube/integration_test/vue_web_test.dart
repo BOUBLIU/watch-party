@@ -89,8 +89,10 @@ void main() {
     await lecteur.setRate(1.05);
     await pendant(3000);
     expect(lecteur.rate, closeTo(1.05, 0.001));
-    debugPrint('RÉSULTAT ESTIMATION : écart max ${(lecteur.ecartEstimation * 1000).round()} ms');
-    expect(lecteur.ecartEstimation, lessThan(0.1));
+    debugPrint('RÉSULTAT ESTIMATION : écart max ${((lecteur.ecartEstimation ?? -1) * 1000).round()} ms');
+    // Ce que vise la synchro de Choupiflix (PlaybackSync.toleranceS).
+    expect(lecteur.ecartEstimation, isNotNull);
+    expect(lecteur.ecartEstimation, lessThan(0.04));
     await lecteur.pause();
     final arret = lecteur.position;
     await pendant(1000);

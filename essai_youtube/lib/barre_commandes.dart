@@ -83,7 +83,10 @@ class _BarreCommandesState extends State<BarreCommandes> {
                 if (l.videoId case final id?)
                   Expanded(
                     child: Text(
-                      '$etat · $id · écart ${(l.ecartEstimation * 1000).round()} ms',
+                      '$etat · $id · écart ${switch (l.ecartEstimation) {
+                        final e? => '${(e * 1000).round()} ms',
+                        null => '—',
+                      }}',
                       textAlign: TextAlign.end,
                       overflow: TextOverflow.ellipsis,
                     ),

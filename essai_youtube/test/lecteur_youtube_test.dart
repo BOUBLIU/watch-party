@@ -34,8 +34,12 @@ class FaussePage {
   double _pos = 0;
   int _depuis = 0;
 
+  /// Temps (ms) entre « lecture » annoncée et la vidéo qui avance vraiment.
+  int demarrage = 0;
+
   int heure() => 1000000 + t.elapsed.inMilliseconds;
-  double get position => min(duree, _pos + (lecture && !charge && !pub ? (heure() - _depuis) / 1000 * vitesse : 0));
+  double get position =>
+      min(duree, _pos + (lecture && !charge && !pub ? max(0, heure() - _depuis) / 1000 * vitesse : 0));
   void changer(void Function() f) {
     _pos = position;
     _depuis = heure();
@@ -68,12 +72,16 @@ class FaussePage {
       if (js.contains('.play()')) {
         commandes.add('lecture');
         lecture = true;
+        _depuis += demarrage;
       } else if (js.contains('.pause()')) {
         commandes.add('pause');
         if (!pub) lecture = false;
       } else if (js.contains('currentTime = ')) {
         commandes.add('avance ${nombre![1]}');
-        if (!pub) _pos = double.parse(nombre[1]!);
+        if (!pub) {
+          _pos = double.parse(nombre[1]!);
+          _depuis += demarrage;
+        }
       } else if (js.contains('playbackRate = ')) {
         commandes.add('vitesse ${nombre![1]}');
         if (!pub) vitesse = double.parse(nombre[1]!);
@@ -203,6 +211,26 @@ void main() {
       p.changer(() => p.lecture = true);
       t.elapse(const Duration(seconds: 3));
       expect(p.lecteur.ecartEstimation, lessThan(0.005));
+    });
+
+    essai('écart : le démarrage du lecteur ne compte pas, comme pour la synchro', (t, p) {
+      p.demarrage = 100;
+      t.elapse(const Duration(seconds: 1));
+      expect(p.lecteur.ecartEstimation, isNull, reason: 'rien mesuré encore');
+      unawaited(p.lecteur.play());
+      t.elapse(const Duration(seconds: 3));
+      expect(p.lecteur.ecartEstimation, lessThan(0.005));
+      unawaited(p.lecteur.seek(200));
+      t.elapse(const Duration(seconds: 3));
+      expect(p.lecteur.ecartEstimation, lessThan(0.005));
+    });
+
+    essai('écart : une vraie erreur en pleine lecture est bien comptée', (t, p) {
+      p.changer(() => p.lecture = true);
+      t.elapse(const Duration(seconds: 3));
+      p.allerA(p.position - 0.2);
+      t.elapse(const Duration(seconds: 1));
+      expect(p.lecteur.ecartEstimation, closeTo(0.2, 0.005));
     });
   });
 
