@@ -40,7 +40,9 @@ extension RoomTestMode on RoomController {
 
   Future<void> _startTest() async {
     await leave();
+    final gen = _joinGen;
     _setStatus(RoomStatus.connecting);
+    SyncServer? started;
     try {
       if (_testEngine == null) {
         final dir = await getApplicationSupportDirectory();
@@ -62,9 +64,14 @@ extension RoomTestMode on RoomController {
       );
       _wireSaves(engine, _testStore!);
       await server.start(port: 0, loopbackOnly: true);
+      started = server;
+      if (gen != _joinGen) throw const _StaleAttempt();
       _server = server;
-      await _connect('127.0.0.1', server.port!, server.code, isHost: true);
+      await _connect('127.0.0.1', server.port!, server.code, isHost: true, gen: gen);
+    } on _StaleAttempt {
+      if (_server != started) await started?.stop();
     } catch (e) {
+      if (gen != _joinGen) return;
       await leave();
       error = 'Impossible de lancer le mode test : $e';
       _notify();
