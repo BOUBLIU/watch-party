@@ -69,6 +69,7 @@ extension RoomConnection on RoomController {
     if (testMode) return _startTest();
     _retryTimer?.cancel();
     await leave();
+    final gen = ++_joinGen;
     _autoRetry = retry;
     var host = address.trim();
     var port = settings.port;
@@ -101,14 +102,28 @@ extension RoomConnection on RoomController {
         '(Regarder ensemble → Copier l\'invitation), puis appuie sur « Coller l\'invitation ».',
       );
       return;
-    } on TimeoutException catch (_) {
-      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.');
-    } on SocketException catch (_) {
-      _fail('Le PC de l\'hôte ne répond pas. Vérifie qu\'il est allumé, avec Choupiflix et Tailscale ouverts.');
+    } on TimeoutException catch (e) {
+      if (!await _joinFailed(e, host, port, gen)) return;
+    } on SocketException catch (e) {
+      if (!await _joinFailed(e, host, port, gen)) return;
     } catch (e) {
       _fail('Connexion impossible : $e');
     }
     if (_autoRetry) _scheduleRetry();
+  }
+
+  /// Le PC de l'hôte ne répond pas : on cherche pourquoi (Tailscale de cet
+  /// appareil, PC de l'hôte hors ligne, salon fermé ou sur un autre port) pour
+  /// le dire, et on relance Tailscale s'il est tombé. Faux si une autre
+  /// tentative a pris la main entre-temps.
+  Future<bool> _joinFailed(Object e, String host, int port, int gen) async {
+    final report = JoinDiagnosis.refused(e) ? null : await Tailscale.report();
+    if (gen != _joinGen) return false;
+    final d = JoinDiagnosis.of(e, report, host);
+    final auto = settings.autoTailscale;
+    if (d.problem == JoinProblem.myTailscale && auto) unawaited(Tailscale.recover());
+    _fail(d.message(port, autoTailscale: auto), detail: d.detail(host, port));
+    return true;
   }
 
   /// Réessaie de rejoindre le salon toutes les 8 s, sans rien demander.
@@ -136,6 +151,7 @@ extension RoomConnection on RoomController {
 
   /// Arrête d'attendre l'hôte.
   void stopSearching() {
+    _joinGen++;
     _retryTimer?.cancel();
     _autoRetry = false;
     error = null;
@@ -157,8 +173,9 @@ extension RoomConnection on RoomController {
     }
   }
 
-  void _fail(String message) {
-    Diag.log('Salon : $message');
+  /// [detail] : écrit au journal seulement (adresse, port, état de Tailscale).
+  void _fail(String message, {String? detail}) {
+    Diag.log('Salon : $message${detail == null ? '' : ' ($detail)'}');
     _client = null;
     error = message;
     _setStatus(RoomStatus.idle);
@@ -224,6 +241,7 @@ extension RoomConnection on RoomController {
   }
 
   Future<void> leave() async {
+    _joinGen++;
     _retryTimer?.cancel();
     await _disconnectClient();
     await _server?.stop();

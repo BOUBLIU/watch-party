@@ -273,6 +273,17 @@ Réglages → **Mode test** → *Activer le mode test*. L'appareil ouvre un salo
 
 ## Si quelque chose ne va pas
 
+### L'invité·e n'arrive pas à rejoindre le salon
+
+L'app réessaie toute seule toutes les 8 secondes et dit ce qui bloque :
+
+- **« Ton Tailscale n'est pas connecté »** : sur son PC, Choupiflix relance Tailscale tout seul (au plus une fois par minute) si « Lancer Tailscale automatiquement » est coché. S'il demande de se reconnecter au compte, ouvrir Tailscale près de l'horloge.
+- **« Cet appareil ne trouve pas le PC de l'hôte »** : sur une tablette ou un téléphone, ouvrir l'app Tailscale et vérifier qu'elle est connectée.
+- **« Le PC de l'hôte n'est pas connecté à Tailscale »** : le PC de l'hôte est éteint, en veille, ou Tailscale y est fermé.
+- **« Le PC de l'hôte répond, mais pas le salon sur le port … »** : Choupiflix est fermé sur le PC de l'hôte, ou le port du salon a changé (Réglages → Avancé). Dans ce cas : **Copier l'invitation** sur le PC de l'hôte, puis **Coller l'invitation** chez l'invité·e.
+
+Le journal note à chaque fois l'adresse et le port essayés, et ce que disait Tailscale.
+
 ### La vidéo ne se lance pas chez l'invité·e
 
 Avec un seul compte TorBox, il arrive que TorBox refuse une 2ᵉ lecture depuis une autre IP. L'app bascule alors **automatiquement** sur le relais : le PC de l'hôte télécharge le film et le renvoie à l'invité.
