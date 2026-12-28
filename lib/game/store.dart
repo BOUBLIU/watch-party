@@ -28,12 +28,31 @@ class GameBackup {
 /// données de test arrivées là par une ancienne version) ; elle est mise de
 /// côté sous un autre nom au lieu d'être rechargée.
 class GameStore {
-  GameStore(this.file, {DateTime Function()? clock, this.keepCopies = true, this.isForeign})
-    : _now = clock ?? DateTime.now,
-      _stem = _stemOf(file);
+  GameStore(
+    this.file, {
+    DateTime Function()? clock,
+    this.keepCopies = true,
+    this.isForeign,
+    this.retryDelay = const Duration(seconds: 5),
+  }) : _now = clock ?? DateTime.now,
+       _stem = _stemOf(file);
   final File file;
   final bool keepCopies;
   final bool Function(GameData data)? isForeign;
+
+  /// Attente avant de réessayer une écriture ratée (un antivirus qui bloque le
+  /// fichier le relâche en général vite).
+  final Duration retryDelay;
+
+  /// Problèmes d'écriture, pour le journal (le jeu ne dépend pas des services).
+  void Function(String message)? onLog;
+
+  /// Appelé au [failuresBeforeWarning]ᵉ échec d'affilée : à montrer à l'écran.
+  void Function(String message)? onSaveFailing;
+
+  static const failuresBeforeWarning = 3;
+  int _failures = 0;
+  Timer? _retry;
 
   /// Nom du fichier sans `.json` (`choupiflix-jeu`) : préfixe des copies.
   final String _stem;
@@ -180,6 +199,8 @@ class GameStore {
   void delete() {
     _pending?.cancel();
     _pending = null;
+    _retry?.cancel();
+    _retry = null;
     for (final f in [file, File('${file.path}.tmp')]) {
       try {
         if (f.existsSync()) f.deleteSync();
@@ -194,18 +215,48 @@ class GameStore {
     _pending = Timer(delay, () => saveNow(data));
   }
 
-  void saveNow(GameData data) {
+  /// Écrit [data] tout de suite. Faux si l'écriture a raté : elle est alors
+  /// retentée après [retryDelay], et signalée au [failuresBeforeWarning]ᵉ échec.
+  bool saveNow(GameData data) {
     _pending?.cancel();
     _pending = null;
+    _retry?.cancel();
+    _retry = null;
+    // La copie du jour à part : si elle rate, l'écriture du jeu se fait quand même.
+    try {
+      _dailyBackup();
+    } catch (e) {
+      onLog?.call('Jeu : copie du jour impossible (${_why(e)})');
+    }
     try {
       file.parent.createSync(recursive: true);
-      _dailyBackup();
       final tmp = File('${file.path}.tmp');
       tmp.writeAsStringSync(jsonEncode(data.toJson()), flush: true);
       tmp.renameSync(file.path);
       _loadedOk = true;
-    } catch (_) {}
+      if (_failures > 0) onLog?.call('Jeu : sauvegarde réussie après $_failures échec(s)');
+      _failures = 0;
+      return true;
+    } catch (e) {
+      _failures++;
+      onLog?.call('Jeu : sauvegarde impossible, essai $_failures (${_why(e)})');
+      if (_failures == failuresBeforeWarning) {
+        onSaveFailing?.call(
+          'Le jeu n\'arrive pas à s\'enregistrer sur ce PC ($_failures essais ratés) : un antivirus ou un autre '
+          'programme bloque peut-être le fichier. Choupiflix réessaie tout seul ; si ce message revient, '
+          'redémarre le PC.',
+        );
+      }
+      _retry = Timer(retryDelay, () => saveNow(data));
+      return false;
+    }
   }
+
+  /// La raison d'un échec d'écriture, sans le chemin (il contient le nom de
+  /// la session Windows).
+  static String _why(Object e) => e is FileSystemException
+      ? [e.message, ?e.osError?.message].where((s) => s.isNotEmpty).join(' : ')
+      : '${e.runtimeType}';
 
   /// Avant la première écriture du jour : copie datée du fichier actuel (s'il
   /// a été lu sans problème), puis on ne garde que les [keepBackups] dernières.
@@ -214,8 +265,8 @@ class GameStore {
     final day = _day(_now());
     if (_backupDay == day) return; // déjà fait aujourd'hui
     final today = File('${backupDir.path}/$_stem-$day.json');
-    _backupDay = day;
     if (today.existsSync()) {
+      _backupDay = day;
       // Copie du jour écrite par autre chose que ce jeu (ancienne version en
       // mode test) : remplacée par la bonne.
       try {
@@ -227,6 +278,8 @@ class GameStore {
     }
     backupDir.createSync(recursive: true);
     file.copySync(today.path);
+    // Seulement une fois la copie faite : ratée, elle sera retentée à la prochaine écriture.
+    _backupDay = day;
     final all = backups();
     for (final old in all.skip(keepBackups)) {
       try {
