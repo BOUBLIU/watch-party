@@ -44,7 +44,7 @@ String _duration(int minutes, String type) {
 }
 
 /// « 2019 · Comédie, Drame · 1 h 52 · ★ 7,8 »
-String cardFacts(Map card) => [
+String cardFacts(Map<dynamic, dynamic> card) => [
   if (card['year'] != null) '${card['year']}',
   if (card['type'] == 'series') 'Série',
   if ((card['genres'] as List?)?.isNotEmpty ?? false)
@@ -53,7 +53,7 @@ String cardFacts(Map card) => [
   if (card['rating'] is num) '★ ${(card['rating'] as num).toStringAsFixed(1).replaceAll('.', ',')}',
 ].join(' · ');
 
-MetaItem cardItem(Map card) => MetaItem(
+MetaItem cardItem(Map<dynamic, dynamic> card) => MetaItem(
   id: card['id'] as String,
   type: card['type'] == 'series' ? 'series' : 'movie',
   name: (card['name'] as String?) ?? '',
@@ -138,7 +138,7 @@ class _SwipePageState extends State<SwipePage> {
     });
     try {
       final r = await room.game('swipeDeck', {'filters': _filters}) as Map;
-      final fresh = (r['cards'] as List).cast<Map>().map((c) => c.cast<String, dynamic>());
+      final fresh = (r['cards'] as List).cast<Map<dynamic, dynamic>>().map((c) => c.cast<String, dynamic>());
       if (!mounted) return;
       setState(() {
         if (reset) {
@@ -147,7 +147,7 @@ class _SwipePageState extends State<SwipePage> {
           _history.clear();
           Undo.register(null);
         }
-        final known = {for (final c in reset ? const <Map>[] : _cards) c['id']};
+        final known = {for (final c in reset ? const <Map<dynamic, dynamic>>[] : _cards) c['id']};
         _cards = [
           if (!reset) ..._cards,
           for (final c in fresh)
@@ -291,13 +291,13 @@ class _SwipePageState extends State<SwipePage> {
           action: FilledButton.icon(
             icon: const Icon(Icons.group_add_outlined),
             label: const Text('Regarder ensemble'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => RoomPage(room: room))),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RoomPage(room: room))),
           ),
         ),
       );
     }
     final swipe = (view?['swipe'] as Map?) ?? const {};
-    final matches = ((swipe['matches'] as List?) ?? const []).cast<Map>();
+    final matches = ((swipe['matches'] as List?) ?? const []).cast<Map<dynamic, dynamic>>();
     final waiting = room.swipeOffline.queue.length;
     final current = _cards.firstOrNull;
     _watchTint(current);
@@ -434,7 +434,7 @@ class _SwipePageState extends State<SwipePage> {
     return _CardStack(key: _deck, cards: _cards, onVote: _vote, onTap: (c) => showXRay(context, room, cardItem(c)));
   }
 
-  void _showMatches(BuildContext context, List<Map> matches) => showModalBottomSheet<void>(
+  void _showMatches(BuildContext context, List<Map<dynamic, dynamic>> matches) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -465,7 +465,7 @@ class _SwipePageState extends State<SwipePage> {
                       onTap: () {
                         Navigator.of(sheet).pop();
                         Navigator.of(context).push(
-                          MaterialPageRoute(
+                          MaterialPageRoute<void>(
                             builder: (_) => DetailPage(room: room, item: cardItem(m)),
                           ),
                         );
@@ -543,7 +543,7 @@ extension on _SwipePageState {
                     onTap: () {
                       Navigator.of(sheet).pop();
                       Navigator.of(context).push(
-                        MaterialPageRoute(
+                        MaterialPageRoute<void>(
                           builder: (_) => DetailPage(room: room, item: cardItem(m)),
                         ),
                       );
@@ -1018,7 +1018,7 @@ class _SwipeCard extends StatelessWidget {
 class MatchDialog extends StatelessWidget {
   const MatchDialog({super.key, required this.room, required this.match});
   final RoomController room;
-  final Map match;
+  final Map<dynamic, dynamic> match;
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1056,7 +1056,7 @@ class MatchDialog extends StatelessWidget {
         onPressed: () {
           Navigator.of(context).pop();
           Navigator.of(context).push(
-            MaterialPageRoute(
+            MaterialPageRoute<void>(
               builder: (_) => DetailPage(room: room, item: cardItem(match), autoPlay: true),
             ),
           );

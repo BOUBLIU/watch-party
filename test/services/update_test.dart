@@ -236,13 +236,13 @@ void main() {
     });
     tearDown(() => server.stop());
 
-    Future<(List<Map>, WebSocket)> hello(int? protocol) async {
+    Future<(List<Map<dynamic, dynamic>>, WebSocket)> hello(int? protocol) async {
       final ws = await WebSocket.connect('ws://127.0.0.1:${server.port}/ws?code=ABCDEF');
-      final got = <Map>[];
+      final got = <Map<dynamic, dynamic>>[];
       final done = Completer<void>();
       ws.listen((d) => got.add(jsonDecode(d as String) as Map), onDone: done.complete);
       ws.add(jsonEncode({'type': 'hello', 'name': 'Léa', 'protocol': ?protocol}));
-      await Future.any([done.future, Future.delayed(const Duration(milliseconds: 500))]);
+      await Future.any([done.future, Future<void>.delayed(const Duration(milliseconds: 500))]);
       return (got, ws);
     }
 

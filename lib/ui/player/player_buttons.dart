@@ -87,7 +87,7 @@ class _RateButtonState extends State<RateButton> {
       room.holdNextCountdown(true);
       try {
         await Navigator.of(context).push(
-          MaterialPageRoute(
+          MaterialPageRoute<void>(
             builder: (_) => EpisodeEndPage(room: room, episodeKey: key),
           ),
         );

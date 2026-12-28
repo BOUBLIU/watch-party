@@ -26,11 +26,11 @@ Future<HttpServer> fakeTmdb(List<String> seen) async {
         'movie_results': [
           {'id': 70160},
         ],
-        'tv_results': [],
+        'tv_results': <Object?>[],
       };
     } else if (p == '/3/find/tt0112130') {
       body = {
-        'movie_results': [],
+        'movie_results': <Object?>[],
         'tv_results': [
           {'id': 1407, 'overview': 'Série'},
         ],
@@ -112,7 +112,7 @@ Future<HttpServer> fakeTmdb(List<String> seen) async {
         ],
       };
     } else if (p == '/3/configuration') {
-      body = {'images': {}};
+      body = {'images': <String, Object?>{}};
     } else {
       req.response.statusCode = 404;
       body = {};

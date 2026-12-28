@@ -132,7 +132,7 @@ void main() {
   test('moment préféré ; même passage à 30 s près = moment partagé', () {
     g.addMoment(a, videoId: 'tt1:1:1', metaId: 'tt1', type: 'series', title: 'Pride', position: 600, note: 'La danse');
     g.addMoment(b, videoId: 'tt1:1:1', metaId: 'tt1', type: 'series', title: 'Pride', position: 640);
-    expect(g.view(a)['moments'].every((m) => m['shared'] == false), isTrue);
+    expect(g.view(a)['moments'].every((dynamic m) => m['shared'] == false), isTrue);
     g.addMoment(b, videoId: 'tt1:1:1', metaId: 'tt1', type: 'series', title: 'Pride', position: 625);
     final shared = (g.view(a)['moments'] as List).where((m) => m['shared'] == true).toList();
     expect(shared, hasLength(2));

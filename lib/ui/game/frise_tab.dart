@@ -125,10 +125,10 @@ class _FriseItem extends StatelessWidget {
     final mine = e['mine'] as Map?;
     final others = (e['others'] as Map? ?? const {}).cast<String, dynamic>();
     final otherIds = [
-      for (final p in (view['players'] as List).cast<Map>())
+      for (final p in (view['players'] as List).cast<Map<dynamic, dynamic>>())
         if (p['id'] != view['me']) p['id'] as String,
     ].take(1);
-    final moments = (e['moments'] as List? ?? const []).cast<Map>();
+    final moments = (e['moments'] as List? ?? const []).cast<Map<dynamic, dynamic>>();
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -162,7 +162,7 @@ class _FriseItem extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
+                    MaterialPageRoute<void>(
                       builder: (_) => EpisodeEndPage(room: room, episodeKey: e['key'] as String),
                     ),
                   ),
@@ -255,7 +255,7 @@ class _FriseItem extends StatelessWidget {
 class _RatingLine extends StatelessWidget {
   const _RatingLine({required this.name, required this.rating, required this.missing, this.showRate = false});
   final String name;
-  final Map? rating;
+  final Map<dynamic, dynamic>? rating;
   final String missing;
   final bool showRate;
 

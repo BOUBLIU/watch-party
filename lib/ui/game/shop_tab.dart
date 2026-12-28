@@ -29,10 +29,16 @@ class ShopTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shop = view['shop'] as Map<String, dynamic>;
-    final forSale = (shop['forSale'] as List).cast<Map>();
-    final bought = (shop['bought'] as List).cast<Map>().where((v) => v['status'] != 'confirmed').toList();
-    final toHonor = (shop['toHonor'] as List).cast<Map>().where((v) => v['status'] != 'confirmed').toList();
-    final mine = (shop['mine'] as List).cast<Map>();
+    final forSale = (shop['forSale'] as List).cast<Map<dynamic, dynamic>>();
+    final bought = (shop['bought'] as List)
+        .cast<Map<dynamic, dynamic>>()
+        .where((v) => v['status'] != 'confirmed')
+        .toList();
+    final toHonor = (shop['toHonor'] as List)
+        .cast<Map<dynamic, dynamic>>()
+        .where((v) => v['status'] != 'confirmed')
+        .toList();
+    final mine = (shop['mine'] as List).cast<Map<dynamic, dynamic>>();
     final balance = (view['balance'] as num).toInt();
     Widget title(String t, [Widget? trailing]) => Padding(
       padding: const EdgeInsets.only(top: 24, bottom: 10),
@@ -182,7 +188,7 @@ class ShopTab extends StatelessWidget {
 class _VoucherTile extends StatelessWidget {
   const _VoucherTile({required this.room, required this.voucher, required this.asBuyer});
   final RoomController room;
-  final Map voucher;
+  final Map<dynamic, dynamic> voucher;
   final bool asBuyer;
 
   @override
@@ -251,7 +257,7 @@ class _VoucherTile extends StatelessWidget {
   }
 }
 
-Future<void> _editOffer(BuildContext context, RoomController room, Map? offer) async {
+Future<void> _editOffer(BuildContext context, RoomController room, Map<dynamic, dynamic>? offer) async {
   final title = TextEditingController(text: offer?['title'] as String? ?? '');
   final desc = TextEditingController(text: offer?['description'] as String? ?? '');
   final price = TextEditingController(text: '${offer?['price'] ?? 50}');

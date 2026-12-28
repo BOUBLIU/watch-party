@@ -90,7 +90,7 @@ void main() {
 
     // Sans identité, la tablette ne peut pas jouer.
     final refused = next(ct, (m) => m['type'] == 'gameReply' && m['req'] == 1);
-    ct.send({'type': 'game', 'action': 'noticesRead', 'req': 1, 'data': {}});
+    ct.send({'type': 'game', 'action': 'noticesRead', 'req': 1, 'data': <String, dynamic>{}});
     expect((await refused)['ok'], isFalse);
 
     // Elle reprend le profil de Léa : même solde.

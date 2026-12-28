@@ -42,10 +42,10 @@ class _PlayerPageState extends State<PlayerPage> {
   /// X-Ray : affiché peu après la mise en pause, masqué à la reprise.
   bool _xray = false;
   Timer? _xrayTimer;
-  StreamSubscription? _playingSub;
+  StreamSubscription<bool>? _playingSub;
   final _focus = FocusNode();
   final _floating = <FloatingReaction>[];
-  StreamSubscription? _reactionSub;
+  StreamSubscription<(String, String)>? _reactionSub;
 
   /// Image dans l'image possible sur cet appareil.
   bool _pipSupported = false;
@@ -174,7 +174,7 @@ class _PlayerPageState extends State<PlayerPage> {
       valueListenable: room.subtitleScale,
       builder: (context, scale, _) => Video(
         controller: room.video,
-        controls: NoVideoControls,
+        controls: null,
         pauseUponEnteringBackgroundMode: false,
         subtitleViewConfiguration: SubtitleViewConfiguration(
           style: TextStyle(
@@ -250,7 +250,7 @@ class _PlayerPageState extends State<PlayerPage> {
                   valueListenable: room.subtitleScale,
                   builder: (context, scale, _) => Video(
                     controller: room.video,
-                    controls: NoVideoControls,
+                    controls: null,
                     pauseUponEnteringBackgroundMode: false,
                     subtitleViewConfiguration: SubtitleViewConfiguration(
                       style: TextStyle(
