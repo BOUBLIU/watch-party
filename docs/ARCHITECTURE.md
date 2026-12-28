@@ -9,7 +9,7 @@ règles de travail, [CLAUDE.md](../CLAUDE.md).
 flutter pub get
 flutter analyze         # doit dire « No issues found! »
 flutter test            # synchro, salon, relais, liens sans clé, jeu, sauvegardes, écrans
-dart format --page-width 120 lib test
+dart format lib test    # largeur 120 (analysis_options.yaml) ; la CI refuse un fichier mal formaté
 flutter run -d windows  # ou : flutter run (téléphone Android branché)
 ```
 
@@ -47,9 +47,9 @@ GitHub Actions construit et teste l'APK et le zip à chaque push, sur toutes les
 | `lib/ui/game/` | Onglet « Nous » : frise, paris, boutique, pacte, stats, fin d'épisode |
 | `lib/ui/swipe/`, `lib/ui/settings/` | Swipe, Réglages |
 | `android/`, `windows/` | Code natif : petite fenêtre et commandes de lecture (`MainActivity.kt`), installeur, fenêtre Windows |
-| `test/` | Même rangement que `lib/` : `game/`, `room/`, `services/`, `sync/`, `ui/` |
+| `test/` | Même rangement que `lib/` : `game/`, `room/`, `services/`, `sync/`, `ui/` ; `rules/` vérifie les règles du code |
 
-`lib/services/` ne dépend ni de `lib/sync/` ni de `lib/ui/`.
+`lib/services/` ne dépend ni de `lib/sync/`, ni de `lib/room/`, ni de `lib/ui/` ; `lib/game/` ne dépend que de lui-même ; `lib/sync/` ne dépend ni de `lib/room/` ni de `lib/ui/`. Vérifié par `test/rules/layers_test.dart`.
 
 ## Protocole du salon
 

@@ -22,6 +22,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
+      # Mise en forme : largeur dans analysis_options.yaml ; un fichier mal formaté fait échouer.
+      - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
 
