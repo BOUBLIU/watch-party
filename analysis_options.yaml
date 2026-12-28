@@ -1,5 +1,9 @@
 include: package:flutter_lints/flutter.yaml
 
+# Largeur de ligne de `dart format` (la CI refuse un fichier mal formaté).
+formatter:
+  page_width: 120
+
 analyzer:
   exclude:
     - build/**

@@ -15,7 +15,7 @@ Le PC de l'hôte fait tourner le salon (serveur WebSocket) ; l'invitée s'y conn
 - `lib/ui/` : les écrans, par sujet : `common/` (thème, composants), `app/` (coque, démarrage, mises à jour),
   `catalog/` (accueil, fiches, sources), `player/` (lecteur), `room/` (salon, discussion), `game/`,
   `swipe/`, `settings/`.
-- `test/` : même rangement que `lib/` (`game/`, `room/`, `services/`, `sync/`, `ui/`).
+- `test/` : même rangement que `lib/` (`game/`, `room/`, `services/`, `sync/`, `ui/`), plus `rules/` (règles du code).
 - `android/`, `windows/` : code natif (petite fenêtre, commandes de lecture, installeur des mises à jour).
 - `docs/ARCHITECTURE.md` : fonctionnement technique détaillé.
 
@@ -33,7 +33,7 @@ export PATH=/home/user/flutter-sdk/bin:$PATH   # ou le Flutter installé
 flutter pub get
 flutter analyze                                # doit dire « No issues found! »
 flutter test                                   # tous verts
-dart format --page-width 120 lib test
+dart format lib test                           # largeur 120 (analysis_options.yaml) ; la CI refuse un fichier mal formaté
 flutter run -d windows                         # ou : flutter run (Android branché)
 ```
 
@@ -54,3 +54,4 @@ GitHub Actions construit et teste chaque branche ; seule `main` est publiée com
 - Ne jamais changer sans raison : noms des fichiers de données, clés SharedPreferences, noms des
   MethodChannel, textes affichés. Ne jamais committer le keystore ni son mot de passe.
 - Textes de l'app et commentaires en français.
+- Les règles de rangement (qui dépend de qui) sont vérifiées par `test/rules/layers_test.dart`.
