@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models.dart';
+import 'diag.dart';
 
 /// Où en est-on dans un film ou une série (pour « Reprendre »).
 class WatchEntry {
@@ -143,7 +144,10 @@ class Library extends ChangeNotifier {
       try {
         final raw = _prefs.getString('$_prefix$key');
         if (raw != null) read(jsonDecode(raw));
-      } catch (_) {}
+      } catch (_) {
+        // Partie abîmée : ignorée, les autres sont gardées.
+        Diag.log('Bibliothèque : « $key » illisible, ignorée');
+      }
     }
 
     part('lib.entries', (e) {
@@ -174,7 +178,9 @@ class Library extends ChangeNotifier {
     });
     try {
       _myListAt = _prefs.getInt('${_prefix}lib.myListAt') ?? 0;
-    } catch (_) {}
+    } catch (_) {
+      // Valeur d'un autre type (ancienne version) : « Ma liste » repart sans date.
+    }
   }
 
   Timer? _saveTimer;

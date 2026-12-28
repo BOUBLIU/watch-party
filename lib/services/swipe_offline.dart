@@ -41,7 +41,9 @@ class SwipeOffline extends ChangeNotifier {
       _deck = list('deck');
       _queue = list('queue');
       _likes = list('likes');
-    } catch (_) {}
+    } catch (_) {
+      // Cache abîmé : on repart d'un paquet vide, refait au prochain swipe en salon.
+    }
   }
 
   void _save() {

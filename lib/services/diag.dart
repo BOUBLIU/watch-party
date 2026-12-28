@@ -70,7 +70,9 @@ class Diag {
       f.writeAsStringSync(line, mode: FileMode.append, flush: true);
       // Plafond vérifié aussi pendant la session (pas seulement au démarrage).
       if (++_writes % 100 == 0 && f.lengthSync() > _maxBytes) _trim(f);
-    } catch (_) {}
+    } catch (_) {
+      // Le journal ne peut pas noter ses propres erreurs : ligne perdue, l'app continue.
+    }
   }
 
   /// Lit le journal même si une ligne a été coupée en plein caractère
@@ -94,7 +96,9 @@ class Diag {
       } else if (_marker?.existsSync() ?? false) {
         _marker!.deleteSync();
       }
-    } catch (_) {}
+    } catch (_) {
+      // Marqueur de lancement non écrit : seul le message « l'app s'est fermée » en dépend.
+    }
   }
 
   static String read() {
@@ -109,6 +113,8 @@ class Diag {
   static void clear() {
     try {
       _file?.writeAsStringSync('');
-    } catch (_) {}
+    } catch (_) {
+      // Fichier du journal verrouillé : il sera réduit au prochain lancement.
+    }
   }
 }

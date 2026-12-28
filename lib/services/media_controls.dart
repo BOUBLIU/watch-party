@@ -48,14 +48,18 @@ class MediaControls {
         'duration': duration.inMilliseconds,
         'hasNext': hasNext,
       });
-    } catch (_) {}
+    } catch (_) {
+      // Commandes de l'écran verrouillé indisponibles (ancien Android) : la lecture n'en dépend pas.
+    }
   }
 
   static Future<void> clear() async {
     if (!supported) return;
     try {
       await _channel.invokeMethod('clear');
-    } catch (_) {}
+    } catch (_) {
+      // Idem : rien à effacer.
+    }
   }
 
   /// Android 13 et plus : les commandes sur l'écran verrouillé passent par une
@@ -64,6 +68,8 @@ class MediaControls {
     if (!supported) return;
     try {
       await _channel.invokeMethod('askNotifications');
-    } catch (_) {}
+    } catch (_) {
+      // Refus ou ancien Android : les commandes de l'écran verrouillé n'apparaîtront pas.
+    }
   }
 }

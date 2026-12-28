@@ -355,7 +355,9 @@ class RoomController extends ChangeNotifier {
           out.add((ip, label));
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // Interfaces réseau illisibles : pas d'adresse à montrer, le salon marche quand même.
+    }
     out.sort((a, b) => a.$2.startsWith('Tailscale') ? -1 : (b.$2.startsWith('Tailscale') ? 1 : 0));
     return out;
   }

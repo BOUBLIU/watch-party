@@ -163,7 +163,9 @@ Future<Never> runWindowsInstall(InstallArgs a) async {
         mode: FileMode.append,
         flush: true,
       );
-    } catch (_) {}
+    } catch (_) {
+      // Journal de l'installation non écrit : l'installation continue.
+    }
   }
 
   try {

@@ -42,7 +42,9 @@ extension RoomPlayback on RoomController {
     for (final e in props.entries) {
       try {
         await native.setProperty(e.key, e.value);
-      } catch (_) {}
+      } catch (_) {
+        // Réglage inconnu de cette version de libmpv : la lecture marche sans.
+      }
     }
   }
 

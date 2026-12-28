@@ -108,7 +108,9 @@ class GameStore {
         if (m == null) continue;
         out.add(GameBackup(f, DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!))));
       }
-    } catch (_) {}
+    } catch (_) {
+      // Dossier des copies illisible : aucune copie à proposer.
+    }
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -140,7 +142,9 @@ class GameStore {
         final aside = File('${file.parent.path}/$_stem-illisible-${_stamp(_now())}.json');
         file.renameSync(aside.path);
         kept = aside.uri.pathSegments.last;
-      } catch (_) {}
+      } catch (_) {
+        // Pas pu le mettre de côté : il sera écrasé à la prochaine sauvegarde, le message le dit.
+      }
       final restored = _fromBackups();
       if (restored != null) {
         warning =
@@ -179,7 +183,9 @@ class GameStore {
     try {
       final name = f.uri.pathSegments.last.replaceFirst('$_stem-', '$_stem-pas-a-vous-');
       f.renameSync('${f.parent.path}/$name');
-    } catch (_) {}
+    } catch (e) {
+      onLog?.call('Jeu : copie étrangère pas mise de côté (${_why(e)})');
+    }
   }
 
   /// Met de côté les copies étrangères parmi les copies datées.
@@ -188,7 +194,9 @@ class GameStore {
     for (final b in backups()) {
       try {
         if (isForeign!(read(b.file))) _setAside(b.file);
-      } catch (_) {}
+      } catch (_) {
+        // Copie illisible : laissée telle quelle, elle ne sera pas proposée.
+      }
     }
   }
 
@@ -204,7 +212,9 @@ class GameStore {
     for (final f in [file, File('${file.path}.tmp')]) {
       try {
         if (f.existsSync()) f.deleteSync();
-      } catch (_) {}
+      } catch (_) {
+        // Fichier encore ouvert : il sera écrasé par la prochaine partie.
+      }
     }
   }
 
@@ -284,7 +294,9 @@ class GameStore {
     for (final old in all.skip(keepBackups)) {
       try {
         old.file.deleteSync();
-      } catch (_) {}
+      } catch (_) {
+        // Vieille copie pas effacée : retentée à la prochaine copie du jour.
+      }
     }
   }
 

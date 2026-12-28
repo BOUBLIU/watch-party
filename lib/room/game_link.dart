@@ -47,7 +47,9 @@ extension RoomGame on RoomController {
         final name = f.uri.pathSegments.last;
         if (name.startsWith('choupiflix-jeu') && name.endsWith('.json')) out.add(GameBackup(f, f.lastModifiedSync()));
       }
-    } catch (_) {}
+    } catch (_) {
+      // Dossier des exports absent ou illisible : aucune sauvegarde exportée à proposer.
+    }
     return out;
   }
 

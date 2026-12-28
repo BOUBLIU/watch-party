@@ -50,7 +50,9 @@ class SyncClient {
           } else {
             _messages.add(msg);
           }
-        } catch (_) {}
+        } catch (_) {
+          // Message illisible (autre version de l'app) : ignoré.
+        }
       },
       onDone: _finish,
       onError: (_) => _finish(),

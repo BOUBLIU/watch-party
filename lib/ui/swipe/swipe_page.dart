@@ -566,7 +566,9 @@ extension on _SwipePageState {
         for (final l in (r['likes'] as List? ?? const []))
           if (l is Map) l.cast<String, dynamic>(),
       ]);
-    } catch (_) {}
+    } catch (_) {
+      // Hôte injoignable : on garde les likes déjà en mémoire sur cet appareil.
+    }
     return room.swipeOffline.likes;
   }
 }
