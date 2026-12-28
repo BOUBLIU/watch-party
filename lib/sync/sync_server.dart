@@ -8,6 +8,7 @@ import '../game/config.dart';
 import '../game/engine.dart';
 import '../models.dart';
 import '../services/addons.dart';
+import '../services/diag.dart';
 import '../services/meta_cache.dart';
 import '../services/swipe_sources.dart';
 import '../services/tmdb.dart';
@@ -502,7 +503,7 @@ class SyncServer {
 
     switch (type) {
       case 'load':
-        unawaited(_load(c, msg));
+        unawaited(_safeLoad(c, msg));
       case 'play':
       case 'pause':
       case 'seek':
@@ -598,6 +599,29 @@ class SyncServer {
   /// Lance [msg]['media'] pour tout le monde. Le lien est d'abord rendu
   /// partageable (sans clé TorBox), puis la lecture démarre dès que tout le
   /// monde a ouvert la vidéo (sauf `autoplay: false`).
+  /// [_load] tourne sans être attendu : sans ce filet, une erreur y
+  /// disparaissait et la vidéo ne se lançait simplement pas.
+  Future<void> _safeLoad(_Client c, Map msg) async {
+    try {
+      await _load(c, msg);
+    } catch (e, st) {
+      // Le lien n'est pas écrit : Diag masque les clés, mais le titre suffit.
+      final title = msg['media'] is Map ? (msg['media'] as Map)['title'] : null;
+      Diag.log('Salon : lancement de « $title » impossible (${e.runtimeType}) ${st.toString().split('\n').first}');
+      if (_clients.contains(c)) {
+        c.send({
+          'type': 'chat',
+          'message': ChatMessage(
+            from: '',
+            text: 'Impossible de lancer cette vidéo sur le PC de l\'hôte : choisis une autre source.',
+            at: now(),
+            system: true,
+          ).toJson(),
+        });
+      }
+    }
+  }
+
   Future<void> _load(_Client c, Map msg) async {
     final media = MediaInfo.fromJson(msg['media']);
     if (media == null) return;
@@ -636,7 +660,10 @@ class SyncServer {
       String? finalUrl;
       try {
         finalUrl = await _resolveLink(url, headers);
-      } catch (_) {}
+      } catch (_) {
+        // Lien final introuvable (addon lent, hors ligne…) : l'invitée passe
+        // par le relais, qui garde le lien d'origine chez l'hôte.
+      }
       if (seq != _loadSeq) return; // relancé autre chose entre-temps
       if (finalUrl != null && LinkSecrets.shareable(finalUrl, url, headers)) {
         url = finalUrl;

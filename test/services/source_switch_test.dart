@@ -71,6 +71,7 @@ void main() {
     test('équipe de publication lue dans le lien', () {
       expect(SourcePicker.groupFromUrl(failing.url!), 'SADPANDA');
       expect(SourcePicker.groupFromUrl('https://x/dl/Film%20Name.2020.1080p-FGT.mp4'), 'FGT');
+      expect(SourcePicker.groupFromUrl('https://x/dl/Am%C3%A9lie.100%25.2001.1080p-FGT.mkv'), 'FGT');
       expect(SourcePicker.groupFromUrl('https://x/relay?token=abc'), isNull);
       expect(SourcePicker.groupFromUrl('pas un lien'), isNull);
     });

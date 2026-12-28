@@ -73,7 +73,7 @@ class SourcePicker {
     try {
       final segments = Uri.parse(url).pathSegments.where((s) => s.isNotEmpty);
       if (segments.isEmpty) return null;
-      final name = Uri.decodeComponent(segments.last);
+      final name = segments.last; // déjà décodé par pathSegments
       if (!RegExp(r'\.(mkv|mp4|avi|m4v|ts)$', caseSensitive: false).hasMatch(name)) return null;
       return _group.firstMatch(name)?.group(1)?.toUpperCase();
     } catch (_) {
