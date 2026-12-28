@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'masquage.dart';
+
 /// Les filtres n'ont pas pu être téléchargés, ou ne vont pas ensemble.
 class FiltresInvalides implements Exception {
   FiltresInvalides(this.raison);
@@ -11,11 +13,20 @@ class FiltresInvalides implements Exception {
   String toString() => raison;
 }
 
-/// Le script uBlock prêt à injecter, et le commit d'uBOL-home d'où il vient.
+/// Les scripts uBlock prêts à injecter, et le commit d'uBOL-home d'où ils viennent.
 class Filtres {
-  Filtres(this.commit, this.script);
+  Filtres(this.commit, this.script, {this.isole = ''});
   final String commit;
+
+  /// Pour la page elle-même : retire les pubs des réponses de YouTube.
   final String script;
+
+  /// Pour un monde isolé (la page ne le voit pas) : modifie les scripts de
+  /// YouTube avant qu'ils démarrent (pubs collées dans la vidéo, blocages) et
+  /// masque les cartes sponsorisées.
+  final String isole;
+
+  bool memeContenu(Filtres? autre) => script == autre?.script && isole == autre?.isole;
 }
 
 /// Chaque fichier d'uBOL se termine par `})("identifiant");`. Les trois
@@ -52,8 +63,13 @@ class DepotFiltres {
   File get _ecartes => File('${_fichier.path}.ecartes');
 
   static final _dernierCommit = Uri.https('api.github.com', '/repos/uBlockOrigin/uBOL-home/commits/main');
-  static const _dossier = 'chromium/rulesets/scripting/scriptlet/main';
-  static const _entete = '// uBOL-home ';
+  static const _dossier = 'chromium/rulesets/scripting';
+  static const _scripts = ['scriptlet-begin.js', 'ublock-filters.js', 'scriptlet-end.js'];
+  static const _listes = ['ublock-filters.json', 'easylist.json'];
+
+  /// Le 2 : les fichiers d'avant n'avaient pas la partie isolée, ils sont à retélécharger.
+  static const _entete = '// uBOL-home 2 ';
+  static const _separation = '\n// Monde isolé\n';
   static const _intervalle = Duration(days: 1);
   static final _commit = RegExp(r'^[0-9a-f]{40}$');
 
@@ -71,16 +87,21 @@ class DepotFiltres {
     final finLigne = contenu.indexOf('\n');
     if (!contenu.startsWith(_entete) || finLigne < 0) return null;
     final commit = contenu.substring(_entete.length, finLigne);
-    final script = contenu.substring(finLigne + 1);
-    final ids = _identifiant.allMatches(script).map((m) => m[1]).toList();
-    if (!_commit.hasMatch(commit) || ids.length != 3 || ids.toSet().length != 1) return null;
-    return Filtres(commit, script);
+    final parties = contenu.substring(finLigne + 1).split(_separation);
+    if (!_commit.hasMatch(commit) || parties.length != 2 || !parties.every(_entier)) return null;
+    return Filtres(commit, parties.first, isole: parties.last);
+  }
+
+  /// Les trois scripts d'une même version y sont, jusqu'au bout.
+  static bool _entier(String partie) {
+    final ids = _identifiant.allMatches(partie).map((m) => m[1]).toList();
+    return ids.length == 3 && ids.toSet().length == 1;
   }
 
   /// Écrit à côté puis renommé : jamais de fichier à moitié écrit.
   Future<void> _ecrire(File fichier, Filtres f) async {
     final neuf = File('${fichier.path}.neuf');
-    await neuf.writeAsString('$_entete${f.commit}\n${f.script}', flush: true);
+    await neuf.writeAsString('$_entete${f.commit}\n${f.script}$_separation${f.isole}', flush: true);
     await neuf.rename(fichier.path);
   }
 
@@ -104,23 +125,33 @@ class DepotFiltres {
   /// Une version écartée n'est reprise que si [memeEcartes].
   Future<Filtres> telecharger({bool memeEcartes = false}) async {
     try {
-      // D'abord le commit, puis les trois fichiers de CE commit : une
+      // D'abord le commit, puis les fichiers de CE commit : une
       // publication pendant le téléchargement ne peut pas mélanger deux versions.
       final commit = (await _obtenir(_dernierCommit, {'Accept': 'application/vnd.github.sha'})).trim();
       if (!_commit.hasMatch(commit)) throw FiltresInvalides('Réponse inattendue de GitHub.');
-      final [debut, filtres, fin] = await Future.wait([
-        for (final nom in ['scriptlet-begin.js', 'ublock-filters.js', 'scriptlet-end.js'])
-          _obtenir(Uri.https('raw.githubusercontent.com', '/uBlockOrigin/uBOL-home/$commit/$_dossier/$nom')),
+      Future<List<String>> prendre(String dossier, List<String> noms) => Future.wait([
+        for (final nom in noms)
+          _obtenir(Uri.https('raw.githubusercontent.com', '/uBlockOrigin/uBOL-home/$commit/$_dossier/$dossier/$nom')),
       ]);
-      final neufs = Filtres(commit, assembler(debut, filtres, fin));
+      final [page, isoles, listes] = await Future.wait([
+        prendre('scriptlet/main', _scripts),
+        prendre('scriptlet/isolated', _scripts),
+        prendre('specific', _listes),
+      ]);
+      final neufs = Filtres(
+        commit,
+        assembler(page[0], page[1], page[2]),
+        // Le masquage d'abord : la fin des scripts d'uBlock prouve que le fichier gardé est entier.
+        isole: '${scriptMasquage(reglesMasquage(listes))}\n${assembler(isoles[0], isoles[1], isoles[2])}',
+      );
       await _fichier.parent.create(recursive: true);
       final actuels = await _lire(_fichier);
-      if (actuels != null && !memeEcartes && (await _lire(_ecartes))?.script == neufs.script) {
+      if (actuels != null && !memeEcartes && neufs.memeContenu(await _lire(_ecartes))) {
         await _fichier.setLastModified(DateTime.now()); // Vérifié : prochain essai demain.
         return actuels;
       }
       // Le même contenu republié ne doit pas chasser la vraie version d'avant.
-      if (actuels != null && actuels.script != neufs.script) await _ecrire(_precedents, actuels);
+      if (actuels != null && !actuels.memeContenu(neufs)) await _ecrire(_precedents, actuels);
       await _ecrire(_fichier, neufs);
       if (await _ecartes.exists()) await _ecartes.delete();
       return neufs;

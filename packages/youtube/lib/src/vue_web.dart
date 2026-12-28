@@ -16,12 +16,13 @@ import 'suivi.dart';
 /// à chaque demande, pour pouvoir rouvrir la même.
 typedef Demande = ({String? id, int numero});
 
-/// Un script lancé au tout début du document, avant ceux de la page, et dans
-/// la page elle-même : dans un monde isolé, il ne verrait pas les données de YouTube.
-UserScript _scriptDebut(String source) => UserScript(
+/// Un script lancé au tout début du document, avant ceux de la page. Il tourne
+/// dans la page elle-même (il voit les données de YouTube) ou, si [isole], dans
+/// un monde à part : il voit la page, mais ni elle ni ses protections ne le voient.
+UserScript _scriptDebut(String source, {bool isole = false}) => UserScript(
   source: source,
   injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-  contentWorld: ContentWorld.PAGE,
+  contentWorld: isole ? ContentWorld.world(name: 'filtres') : ContentWorld.PAGE,
   forMainFrameOnly: true,
 );
 
@@ -242,6 +243,7 @@ class _PageYoutubeState extends State<PageYoutube> {
       initialUrlRequest: _requete,
       initialUserScripts: UnmodifiableListView([
         _scriptDebut(widget.filtres.script),
+        if (widget.filtres.isole.isNotEmpty) _scriptDebut(widget.filtres.isole, isole: true),
         if (widget.suivi != null || widget.lecteur != null) _scriptDebut(scriptObservation),
       ]),
       initialSettings: InAppWebViewSettings(

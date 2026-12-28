@@ -46,6 +46,49 @@ void main() {
     await serveur.close(force: true);
   });
 
+  testWidgets('le monde isolé : change un script de la page avant qu\'il parte, et masque un élément', (t) async {
+    final serveur = await HttpServer.bind('localhost', 0);
+    final vu = Completer<String>();
+    serveur.listen((r) {
+      if (r.uri.path == '/vu') vu.complete(r.uri.query);
+      // Comme YouTube : la page elle-même n'a pas le droit de changer un script.
+      r.response.headers.set('content-security-policy', "require-trusted-types-for 'script'");
+      r.response.headers.contentType = ContentType.html;
+      r.response.write(
+        r.uri.path == '/vu'
+            ? ''
+            : '<html><body><p class="pub">pub</p><p id="film">film</p><script>window.etat = "origine";</script>'
+                  '<script>const v = (s) => document.querySelector(s).getClientRects().length;'
+                  'fetch("/vu?" + window.etat + "-" + v(".pub") + "-" + v("#film") + "-" + typeof window.cache);'
+                  '</script></body></html>',
+      );
+      r.response.close();
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: PageYoutube(
+          navigateur: web,
+          filtres: Filtres(
+            'essai',
+            '/* rien */',
+            isole: """window.cache = 1; ${scriptMasquage(['.pub'])}
+new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
+  if (n.nodeName === 'SCRIPT' && n.textContent.includes('origine')) {
+    n.textContent = trustedTypes.createPolicy('essai', {createScript: (s) => s}).createScript('window.etat = "change";');
+  }
+}))).observe(document, {childList: true, subtree: true});""",
+          ),
+          demande: (id: null, numero: 1),
+          site: 'http://localhost:${serveur.port}',
+        ),
+      ),
+    );
+    // Script changé à temps, pub masquée, film visible, et rien de tout ça vu par la page.
+    expect(await vu.future.timeout(const Duration(seconds: 60)), 'change-0-1-undefined');
+    await t.pumpWidget(const SizedBox());
+    await serveur.close(force: true);
+  });
+
   testWidgets('la vidéo obéit à l\'app, sans aucun clic', (t) async {
     final page = File('test/pages/fausse_page.html').readAsStringSync();
     final serveur = await HttpServer.bind('localhost', 0);

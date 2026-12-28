@@ -6,13 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-const _a = '11111111-1111-1111-1111-111111111111';
+import 'faux_ubol.dart';
+
 const _b = '22222222-2222-2222-2222-222222222222';
 const _commit = '1fa52935f7f2c05f6940652bbd65f665275aab63';
-
-/// Un faux fichier uBlock : même forme que les vrais, qui finissent tous par
-/// l'identifiant partagé.
-String _faux(String nom, [String id = _a]) => '(function($nom){/* $nom — é */})("$id");\n\nvoid 0;\n';
 
 void main() {
   late Directory dossier;
@@ -29,46 +26,56 @@ void main() {
         vus?.add(r.url);
         if (r.url.host == 'api.github.com') return http.Response(commit, 200);
         final nom = r.url.pathSegments.last;
-        final corps = remplace?[nom] ?? _faux(nom.replaceAll(RegExp('[^a-z]'), ''));
+        final corps = remplace?[nom] ?? fauxFichier(r.url.path);
         return http.Response.bytes(utf8.encode(corps), code);
       });
 
   test('assemble début, filtres, fin, dans cet ordre', () {
-    final s = assembler(_faux('debut'), _faux('milieu'), _faux('fin'));
+    final s = assembler(fauxScript('debut'), fauxScript('milieu'), fauxScript('fin'));
     expect(s.indexOf('(debut)'), lessThan(s.indexOf('(milieu)')));
     expect(s.indexOf('(milieu)'), lessThan(s.indexOf('(fin)')));
   });
 
   test('refuse des fichiers de versions différentes', () {
-    expect(() => assembler(_faux('a'), _faux('b', _b), _faux('c')), throwsA(isA<FiltresInvalides>()));
+    expect(() => assembler(fauxScript('a'), fauxScript('b', _b), fauxScript('c')), throwsA(isA<FiltresInvalides>()));
   });
 
   test('refuse un fichier sans identifiant (page d\'erreur, téléchargement coupé)', () {
-    expect(() => assembler(_faux('a'), '(function(', _faux('c')), throwsA(isA<FiltresInvalides>()));
+    expect(() => assembler(fauxScript('a'), '(function(', fauxScript('c')), throwsA(isA<FiltresInvalides>()));
   });
 
-  test('télécharge les trois fichiers du même commit, puis les relit', () async {
+  test('télécharge tout au même commit, sépare les deux mondes, puis relit pareil', () async {
     final vus = <Uri>[];
     final depot = DepotFiltres(fichier, client(vus: vus));
     final f = await depot.telecharger();
     expect(f.commit, _commit);
-    final fichiers = vus.where((u) => u.host == 'raw.githubusercontent.com').toList();
-    expect(fichiers.map((u) => u.pathSegments.last).toSet(), {
-      'scriptlet-begin.js',
-      'ublock-filters.js',
-      'scriptlet-end.js',
+    final fichiers = vus.where((u) => u.host == 'raw.githubusercontent.com').map((u) => u.path).toList();
+    expect(fichiers.every((c) => c.contains('/$_commit/')), isTrue);
+    expect(fichiers.map((c) => c.split('/scripting/').last).toSet(), {
+      for (final monde in ['main', 'isolated'])
+        for (final nom in ['scriptlet-begin', 'ublock-filters', 'scriptlet-end']) 'scriptlet/$monde/$nom.js',
+      'specific/ublock-filters.json',
+      'specific/easylist.json',
     });
-    expect(fichiers.every((u) => u.path.contains('/$_commit/')), isTrue);
+    expect(f.script, allOf(contains('main_ublockfiltersjs'), isNot(contains('isolated_'))));
+    expect(f.isole, allOf(contains('isolated_ublockfiltersjs'), contains('.pub'), isNot(contains('main_'))));
     final relu = await depot.lire();
-    expect(relu!.commit, f.commit);
-    expect(relu.script, f.script);
+    expect((relu!.commit, relu.script, relu.isole), (f.commit, f.script, f.isole));
+  });
+
+  test('filtres gardés par une ancienne version (sans le monde isolé) : à retélécharger', () async {
+    final trois = [
+      for (final n in ['a', 'b', 'c']) fauxScript(n),
+    ].join('\n');
+    fichier.writeAsStringSync('// uBOL-home $_commit\n$trois');
+    expect(await DepotFiltres(fichier, client()).lire(), isNull);
   });
 
   test('un téléchargement raté laisse les anciens filtres en place', () async {
     final ancien = await DepotFiltres(fichier, client()).telecharger();
     await expectLater(DepotFiltres(fichier, client(code: 404)).telecharger(), throwsA(isA<FiltresInvalides>()));
     await expectLater(
-      DepotFiltres(fichier, client(remplace: {'scriptlet-end.js': _faux('fin', _b)})).telecharger(),
+      DepotFiltres(fichier, client(remplace: {'scriptlet-end.js': fauxScript('fin', _b)})).telecharger(),
       throwsA(isA<FiltresInvalides>()),
     );
     await expectLater(
@@ -88,8 +95,11 @@ void main() {
     fichier.writeAsStringSync('n\'importe quoi');
     expect(await depot.lire(), isNull);
     final bon = await depot.telecharger();
-    fichier.writeAsStringSync(fichier.readAsStringSync().substring(0, bon.script.length ~/ 2));
-    expect(await depot.lire(), isNull, reason: 'coupé en plein milieu');
+    final entier = fichier.readAsStringSync();
+    for (final longueur in [bon.script.length ~/ 2, bon.script.length + 60, entier.length - 20]) {
+      fichier.writeAsStringSync(entier.substring(0, longueur));
+      expect(await depot.lire(), isNull, reason: 'coupé à $longueur');
+    }
   });
 
   group('filtres précédents', () {
@@ -98,7 +108,7 @@ void main() {
 
     /// Une version dont le contenu change avec [marque].
     MockClient version(String commit, String marque) =>
-        client(commit: commit, remplace: {'ublock-filters.js': _faux('filtres$marque')});
+        client(commit: commit, remplace: {'ublock-filters.js': fauxScript('filtres$marque')});
 
     test('une nouvelle version garde l\'ancienne, et on peut y revenir', () async {
       final un = await DepotFiltres(fichier, version(_commit, 'A')).telecharger();
@@ -117,6 +127,22 @@ void main() {
       final depot = DepotFiltres(fichier, version(encore, 'B'));
       expect((await depot.telecharger()).commit, encore);
       expect((await depot.revenir())!.script, un.script);
+    });
+
+    test('seules les règles de masquage changent : c\'est aussi une nouvelle version', () async {
+      final un = await DepotFiltres(fichier, version(_commit, 'A')).telecharger();
+      final liste = fausseListe(
+        ['.neuve'],
+        {
+          'youtube.com': [0],
+        },
+      );
+      final depot = DepotFiltres(
+        fichier,
+        client(commit: autre, remplace: {'ublock-filters.js': fauxScript('filtresA'), 'easylist.json': liste}),
+      );
+      expect((await depot.telecharger()).isole, contains('.neuve'));
+      expect((await depot.revenir())!.isole, un.isole);
     });
 
     test('la mise à jour automatique ne remet pas les filtres écartés, la manuelle si', () async {

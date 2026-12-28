@@ -102,7 +102,7 @@ class SessionYoutube extends ChangeNotifier {
     final avant = _filtres;
     try {
       final neufs = _filtres = await depot.telecharger(memeEcartes: true);
-      if (neufs.script == avant?.script) {
+      if (neufs.memeContenu(avant)) {
         _avis = 'Les filtres sont déjà à jour.';
       } else {
         _avis = 'Filtres mis à jour.';

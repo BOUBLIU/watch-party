@@ -57,7 +57,12 @@ class FakeBrowser {
     if (!online) throw const SocketException('hors ligne');
     return r.url.host == 'api.github.com'
         ? http.Response('a' * 40, 200)
-        : http.Response('(function(){})("11111111-1111-1111-1111-111111111111");', 200);
+        : http.Response(
+            r.url.path.endsWith('.json')
+                ? '{"selectors":[".pub"],"selectorLists":["0"],"selectorListRefs":[0],"hostnames":["youtube.com"]}'
+                : '(function(){})("11111111-1111-1111-1111-111111111111");',
+            200,
+          );
   });
 
   Future<void> event(String name, Map<String, Object?> arguments) =>

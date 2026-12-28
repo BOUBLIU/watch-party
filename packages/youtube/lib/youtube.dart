@@ -7,6 +7,7 @@ library;
 export 'src/filtres.dart';
 export 'src/lecteur_youtube.dart';
 export 'src/lien_youtube.dart';
+export 'src/masquage.dart';
 export 'src/observation.dart';
 export 'src/session.dart';
 export 'src/suivi.dart';

@@ -7,8 +7,9 @@ import 'package:http/testing.dart';
 import 'package:youtube/youtube.dart';
 
 import 'faux_navigateur.dart';
+import 'faux_ubol.dart';
 
-const _id = '11111111-1111-1111-1111-111111111111';
+const _utf8 = {'content-type': 'text/plain; charset=utf-8'};
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +33,7 @@ void main() {
   http.Client client(String marque) => MockClient(
     (r) async => r.url.host == 'api.github.com'
         ? http.Response(marque * 40, 200)
-        : http.Response('(function(){/* $marque */})("$_id");', 200),
+        : http.Response(fauxFichier(r.url.path, marque: marque), 200, headers: _utf8),
   );
   final horsLigne = MockClient((_) async => throw const SocketException('hors ligne'));
 

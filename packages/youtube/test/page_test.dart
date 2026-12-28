@@ -10,7 +10,7 @@ void main() {
   late List<String> pannes;
   final suspendu = ValueNotifier(false);
   const windows = TargetPlatformVariant({TargetPlatform.windows});
-  final filtres = Filtres('essai', '/* filtres */');
+  final filtres = Filtres('essai', '/* filtres */', isole: '/* isolé */');
 
   Future<void> ouvrir(WidgetTester t, {String? id}) async {
     faux = FauxNavigateur();
@@ -34,7 +34,10 @@ void main() {
     final page = faux.dernierePage;
     expect((page['initialUrlRequest'] as Map)['url'], 'https://www.youtube.com');
     final scripts = (page['initialUserScripts'] as List).cast<Map>();
-    expect(scripts.map((s) => s['source']), ['/* filtres */']);
+    expect(scripts.map((s) => (s['source'], (s['contentWorld'] as Map)['name'])), [
+      ('/* filtres */', 'page'),
+      ('/* isolé */', 'filtres'),
+    ]);
     await t.pumpWidget(const SizedBox());
   });
 

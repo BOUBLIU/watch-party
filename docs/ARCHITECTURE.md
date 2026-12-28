@@ -86,6 +86,10 @@ Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e : rien n'est p
 
 - **Séparation** : `packages/youtube` (navigateur, filtres, session) ne connaît rien de l'app. Seul
   `lib/ui/youtube/youtube_tab.dart` l'importe (vérifié par `test/rules/youtube_test.dart`).
+- **Filtres** : trois parties d'uBlock Origin Lite, prises au même commit. Les scripts « main » tournent dans la page et
+  retirent les pubs des réponses de YouTube. Les scripts « isolated » tournent dans un monde isolé et changent les
+  scripts de YouTube avant leur départ (pubs collées dans la vidéo, lecture bloquée). Les listes « specific » disent
+  quelles cartes sponsorisées masquer (`masquage.dart`). Le blocage réseau d'uBlock n'est pas repris.
 - **Démarrage à la demande** : Flutter enregistre normalement tous les plugins au lancement. Ici,
   `windows/runner/youtube_plugin.cpp` garde celui du navigateur de côté et ne charge sa DLL (`/DELAYLOAD`) qu'à la
   première ouverture de l'onglet (canal `choupiflix/youtube`). Une fois chargé, il reste en mémoire jusqu'à la
