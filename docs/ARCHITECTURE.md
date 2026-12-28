@@ -80,6 +80,24 @@ différents refusent de se connecter.
 
 C'est la **nouvelle version qui s'installe elle-même** : décompressée dans `%TEMP%`, elle est lancée sans fenêtre, attend la fermeture de l'ancienne (et la ferme au bout de 30 s si elle reste bloquée, après avoir vérifié que c'est bien Choupiflix), garde une copie des seuls fichiers qu'elle remplace, copie, puis relance l'app en fenêtre visible. Si la copie échoue, l'ancienne version est remise en place. Pas de script PowerShell (ce type de script est souvent bloqué par les antivirus). Un fichier encore utilisé est mis de côté puis remplacé ; les restes, les dossiers décompressés et les téléchargements déjà installés sont nettoyés au démarrage suivant, sans jamais parcourir d'autres dossiers. Le journal est dans `%TEMP%\choupiflix-update.log` ; si l'installation échoue, la dernière tentative est recopiée dans le diagnostic au démarrage suivant (lignes « Mise à jour (installation) »).
 
+## Onglet YouTube (Windows)
+
+Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e : rien n'est partagé avec le salon.
+
+- **Séparation** : `packages/youtube` (navigateur, filtres, session) ne connaît rien de l'app. Seul
+  `lib/ui/youtube/youtube_tab.dart` l'importe (vérifié par `test/rules/youtube_test.dart`).
+- **Démarrage à la demande** : Flutter enregistre normalement tous les plugins au lancement. Ici,
+  `windows/runner/youtube_plugin.cpp` garde celui du navigateur de côté et ne charge sa DLL (`/DELAYLOAD`) qu'à la
+  première ouverture de l'onglet (canal `choupiflix/youtube`). Une fois chargé, il reste en mémoire jusqu'à la
+  fermeture de l'app, mais quitter l'onglet ferme la page et les processus du navigateur.
+- **Pannes** : WebView2 absent, plugin, filtres, connexion, plantage de la page ou du navigateur → un message et
+  « Réessayer » dans l'onglet. Limite : un plantage du plugin lui-même (dans le processus de l'app) fermerait l'app.
+- **Film** : tant que l'écran du lecteur est ouvert (`playerOpen`, dans `shell.dart`), tout reste en pause dans la page,
+  pubs comprises. Elle ne repart pas toute seule après.
+- **Données** : dossier `youtube` à côté de celles de l'app (`youtube-test` en mode test) : `navigateur/` (cookies),
+  `filtres.js`, `filtres.js.precedents` (version d'avant) et `filtres.js.ecartes` (version dont on est revenu, que la
+  vérification quotidienne ne remet pas).
+
 ## Swipe : l'algo des cartes
 
 Tout est calculé sur le PC de l'hôte, à chaque nouveau paquet (toutes les 12 h, après 30 nouveaux votes, ou quand il ne reste presque plus de cartes).
