@@ -8,6 +8,23 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube/youtube.dart';
 
+/// Garde de quoi interroger la page, pour expliquer un échec.
+class _Temoin extends LecteurYoutube {
+  Future<Object?> Function(String js)? demander;
+  final mesures = <String>[];
+  @override
+  void brancher(Future<Object?> Function(String js) executer, {Object? page}) {
+    demander = executer;
+    super.brancher(executer, page: page);
+  }
+
+  @override
+  void recevoir(EtatLecture e) {
+    mesures.add('${e.date % 100000}:${e.position.toStringAsFixed(3)}');
+    super.recevoir(e);
+  }
+}
+
 /// À lancer sous Windows ou Android : vérifie le vrai navigateur intégré.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -100,7 +117,7 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
       r.response.write(page);
       r.response.close();
     });
-    final lecteur = LecteurYoutube();
+    final lecteur = _Temoin();
     final suspendu = ValueNotifier(false);
     final suivi = Suivi((_, _, [_]) {});
     await t.pumpWidget(
@@ -136,6 +153,7 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
     await lecteur.setRate(1.05);
     await pendant(3000);
     expect(lecteur.rate, closeTo(1.05, 0.001));
+    debugPrint('RÉSULTAT MESURES : ${lecteur.mesures.reversed.take(24).toList().reversed.join(' ')}');
     debugPrint('RÉSULTAT ESTIMATION : écart max ${((lecteur.ecartEstimation ?? -1) * 1000).round()} ms');
     // Ce que vise la synchro de Choupiflix (PlaybackSync.toleranceS).
     expect(lecteur.ecartEstimation, isNotNull);
@@ -166,7 +184,8 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
 
   testWidgets('vraie page YouTube : filtres téléchargés, vidéo signalée par la page', (t) async {
     final filtres = await DepotFiltres(File('${dossier.path}/filtres.js'), http.Client()).telecharger();
-    final notes = <String>[];
+    final notes = <String>[], adresses = <String>[];
+    final temoin = _Temoin();
     final suivi = Suivi((type, id, [detail]) => notes.add([type, id, ?detail].join(' | ')));
     await t.pumpWidget(
       MaterialApp(
@@ -175,11 +194,19 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
           filtres: filtres,
           demande: (id: 'aqz-KE-bpKQ', numero: 1),
           suivi: suivi,
-          lecteur: LecteurYoutube(),
+          lecteur: temoin,
+          onAdresse: (a) => adresses.add('${a.host}${a.path}'),
+          onPanne: (raison) => notes.add('panne : $raison'),
         ),
       ),
     );
     await Future<void>.delayed(const Duration(seconds: 40));
+    final page = await temoin.demander?.call('''JSON.stringify({
+      ou: location.host + location.pathname, titre: document.title, etat: document.readyState,
+      pont: typeof (window.flutter_inappwebview || {}).callHandler, lecteur: !!document.querySelector('#movie_player'),
+      texte: ((document.body || {}).innerText || '').slice(0, 300), navigateur: navigator.userAgent,
+    })''');
+    debugPrint('RÉSULTAT PAGE : $adresses $page');
     // Depuis les machines de GitHub, YouTube peut refuser la vidéo (« robot ») :
     // on exige seulement que la page parle à l'app, le reste est affiché.
     debugPrint('RÉSULTAT YOUTUBE (filtres ${filtres.commit.substring(0, 7)}) : $notes');
