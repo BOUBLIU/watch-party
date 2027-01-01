@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -43,12 +44,18 @@ class FakeBrowser {
   final calls = <String>[];
   final scripts = <String>[];
 
+  /// Pages ouvertes, à la création ou ensuite.
+  final urls = <String>[];
+
   void _reply(String channel, Future<Object?> Function(MethodCall c) f) => TestDefaultBinaryMessengerBinding
       .instance
       .defaultBinaryMessenger
       .setMockMethodCallHandler(MethodChannel(channel), (c) {
         calls.add(c.method);
         if (c.method == 'evaluateJavascript') scripts.add((c.arguments as Map)['source'] as String);
+        final args = c.arguments;
+        if (c.method == 'loadUrl') urls.add((((args as Map)['urlRequest'] as Map)['url']) as String);
+        if (c.method == 'createInAppWebView') urls.add((((args as Map)['initialUrlRequest'] as Map)['url']) as String);
         return f(c);
       });
 
@@ -71,6 +78,37 @@ class FakeBrowser {
         const StandardMethodCodec().encodeMethodCall(MethodCall(name, arguments)),
         (_) {},
       );
+
+  /// Un message de la page à l'app, comme le script d'observation les envoie.
+  Future<void> say(List<Object?> message) => event('onCallJsHandler', {
+    'handlerName': 'youtube',
+    'data': {
+      'args': jsonEncode(message),
+      'isMainFrame': true,
+      'origin': 'https://www.youtube.com',
+      'requestUrl': 'https://www.youtube.com/watch',
+    },
+  });
+
+  /// La page montre la vidéo [id], lisible.
+  Future<void> watch(String id, {double position = 0, bool playing = true}) async {
+    await event('onUpdateVisitedHistory', {'url': 'https://www.youtube.com/watch?v=$id', 'isReload': false});
+    await say(['ouverte', id]);
+    await say(['choix', id, false, 'Titre $id']);
+    await say([
+      'etat',
+      {
+        'id': id,
+        'position': position,
+        'duree': 600,
+        'lecture': playing,
+        'charge': false,
+        'vitesse': 1,
+        'horsVideo': false,
+        'date': DateTime.now().millisecondsSinceEpoch,
+      },
+    ]);
+  }
 
   void dispose() => dir.deleteSync(recursive: true);
 }

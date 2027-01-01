@@ -85,6 +85,9 @@ class YoutubeRoom extends ChangeNotifier {
   /// Cet appareil suit la vidéo YouTube du salon.
   bool get together => inRoom() && !_aside && _media != null && remote().media?.youtubeId == _media!.youtubeId;
 
+  /// La vidéo du salon que cet appareil suit.
+  String? get videoId => together ? _media!.youtubeId : null;
+
   /// Une vidéo est affichée, et on peut la lancer pour tout le salon.
   bool get canLaunch => inRoom() && !together && _screen?.videoId != null;
 
@@ -114,6 +117,8 @@ class YoutubeRoom extends ChangeNotifier {
       if (launched) {
         _aside = false;
         _open();
+      } else if (!_onVideo && _opening == null) {
+        unavailable(); // onglet fermé, ou de son côté : inutile de nous attendre
       }
     }
     if (_onVideo && _declared == _version) unawaited(_sync?.apply());
@@ -161,7 +166,8 @@ class YoutubeRoom extends ChangeNotifier {
   /// L'onglet se ferme : comme quitter le lecteur, ça met tout le salon en pause.
   void detach(YoutubeScreen screen) {
     if (!identical(_screen, screen)) return;
-    final on = _onVideo || _opening != null;
+    // Au dernier passage : la page elle-même est déjà fermée.
+    final on = _wasOn || _opening != null;
     _screen = null;
     _sync?.dispose();
     _sync = null;
@@ -171,6 +177,7 @@ class YoutubeRoom extends ChangeNotifier {
     // Après la fermeture de l'écran (pas pendant), pour ne pas gêner l'interface.
     scheduleMicrotask(() {
       if (_screen != null) return;
+      if (together && _declared != _version) unavailable();
       if (on) _pauseRoom();
       reportLoading(false);
     });

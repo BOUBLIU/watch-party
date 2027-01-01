@@ -8,6 +8,7 @@ import '../../main.dart';
 import '../../game/pact_invites.dart';
 import '../../game/views.dart';
 import '../../models.dart';
+import '../../room/youtube_room.dart';
 import '../../room_controller.dart';
 import '../../services/diag.dart';
 import '../../services/tailscale.dart';
@@ -26,10 +27,13 @@ import '../youtube/youtube_tab.dart';
 
 /// Écran principal : Accueil, Films, Séries, Ma liste, Recherche.
 class Shell extends StatefulWidget {
-  Shell({super.key, required this.room, bool? youtubeSupported})
+  Shell({super.key, required this.room, this.youtube, bool? youtubeSupported})
     : youtubeSupported = youtubeSupported ?? Platform.isWindows;
 
   final RoomController room;
+
+  /// YouTube à deux.
+  final YoutubeRoom? youtube;
 
   /// L'onglet YouTube n'existe que sur Windows (et s'il est allumé dans les réglages).
   final bool youtubeSupported;
@@ -128,13 +132,45 @@ class _ShellState extends State<Shell> {
     if (!_youtube && _tab == _youtubeTab) _tab = 0;
   });
 
+  /// Une vidéo YouTube vient d'être lancée dans le salon : l'onglet s'ouvre, à
+  /// la place du lecteur de films s'il est ouvert. Éteint, on propose de l'allumer.
+  void _openYoutube() {
+    if (_youtube) {
+      if (_playerOpen.value) navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      setState(() => _tab = _youtubeTab);
+      return;
+    }
+    widget.youtube?.unavailable();
+    messengerKey.currentState?.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 12),
+        content: Text(
+          widget.youtubeSupported
+              ? 'Une vidéo YouTube est lancée dans le salon. Allume l\'onglet YouTube pour la regarder ensemble.'
+              : 'Une vidéo YouTube est lancée dans le salon. YouTube à deux ne marche que sur un PC Windows.',
+        ),
+        action: !widget.youtubeSupported
+            ? null
+            : SnackBarAction(
+                label: 'Allumer',
+                onPressed: () {
+                  widget.room.settings.youtubeTab.value = true;
+                  if (mounted) _openYoutube();
+                },
+              ),
+      ),
+    );
+  }
+
   late bool _testMode = widget.room.testMode;
 
   @override
   void initState() {
     super.initState();
     // Quand quelqu'un lance un film dans le salon, le lecteur s'ouvre tout seul.
-    _sub = widget.room.mediaLoaded.listen((_) => openPlayer(widget.room));
+    _sub = widget.room.mediaLoaded.listen(
+      (media) => media.youtubeId == null ? openPlayer(widget.room) : _openYoutube(),
+    );
     _gameSub = widget.room.gameEvents.listen(_onGameEvent);
     widget.room.addListener(_onRoom);
     widget.room.settings.youtubeTab.addListener(_onYoutubeSetting);
@@ -300,7 +336,12 @@ class _ShellState extends State<Shell> {
     3 => MyListView(room: widget.room, onOpen: _open),
     5 => TogetherPage(room: widget.room, embedded: true),
     6 => SwipePage(room: widget.room),
-    _youtubeTab => YoutubeTab(key: ValueKey('youtube-$_testMode'), filmOpen: playerOpen, testMode: _testMode),
+    _youtubeTab => YoutubeTab(
+      key: ValueKey('youtube-$_testMode'),
+      filmOpen: playerOpen,
+      testMode: _testMode,
+      youtube: widget.youtube,
+    ),
     _ => SearchView(room: widget.room, onOpen: _open),
   };
 

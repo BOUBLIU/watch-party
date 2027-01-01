@@ -5,12 +5,14 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:watch_party/main.dart';
+import 'package:watch_party/models.dart';
 import 'package:watch_party/room_controller.dart';
 import 'package:watch_party/services/diag.dart';
 import 'package:watch_party/services/library.dart';
@@ -74,6 +76,33 @@ Element? _element<T extends Widget>([bool Function(T w)? ok]) {
 Rect _cadre(Element e) {
   final box = e.renderObject! as RenderBox;
   return box.localToGlobal(Offset.zero) & box.size;
+}
+
+/// Deux minutes de silence (WAV, 8 kHz) : un « film » sans réseau ni fichier à télécharger.
+File _filmMuet() {
+  const rate = 8000, bytes = rate * 120;
+  final header = ByteData(44);
+  void text(int at, String s) {
+    for (var i = 0; i < s.length; i++) {
+      header.setUint8(at + i, s.codeUnitAt(i));
+    }
+  }
+
+  text(0, 'RIFF');
+  header.setUint32(4, 36 + bytes, Endian.little);
+  text(8, 'WAVEfmt ');
+  header
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, rate, Endian.little)
+    ..setUint32(28, rate, Endian.little)
+    ..setUint16(32, 1, Endian.little)
+    ..setUint16(34, 8, Endian.little);
+  text(36, 'data');
+  header.setUint32(40, bytes, Endian.little);
+  return File('${Directory.systemTemp.path}/choupiflix-essai.wav')
+    ..writeAsBytesSync([...header.buffer.asUint8List(), ...Uint8List(bytes)..fillRange(0, bytes, 128)]);
 }
 
 Future<bool> _attendre(FutureOr<bool> Function() vrai, {int secondes = 40}) async {
@@ -148,6 +177,26 @@ Future<void> _essai(Settings settings, RoomController room) async {
     ouvrirOnglet('Films');
     _verifier('$tour sortie : navigateur fermé', await _attendre(() async => await _processus() == 0));
   }
+
+  // À deux : lancée dans le salon (celui du mode test), la vidéo ouvre l'onglet toute seule.
+  _verifier('salon de test ouvert', await _attendre(() => room.inRoom));
+  final video = MediaInfo.youtube('aqz-KE-bpKQ', title: 'Essai');
+  await room.launch(video);
+  _verifier('vidéo du salon : onglet ouvert tout seul', await _attendre(() => _element<YoutubeTab>() != null && page()));
+  _verifier('vidéo du salon : suivie, sans film en cours', room.youtube.together && room.current == null);
+  // YouTube refuse souvent les serveurs d'essai : noté, sans faire échouer.
+  _noter('       la page dit montrer la vidéo : ${await _attendre(() => room.youtube.watching)}');
+  await room.launch(MediaInfo(title: 'Essai', url: '${_filmMuet().uri}', metaType: 'movie'));
+  _verifier('film lancé : le lecteur s\'ouvre', await _attendre(() => playerOpen.value && room.current != null));
+  _verifier('film lancé : YouTube ne commande plus', !room.youtube.together);
+  await Future<void>.delayed(const Duration(seconds: 3));
+  await room.launch(video);
+  _verifier('YouTube de nouveau : le lecteur se referme', await _attendre(() => !playerOpen.value));
+  _verifier('YouTube de nouveau : onglet affiché', await _attendre(page) && room.current == null);
+  ouvrirOnglet('Films');
+  _verifier('onglet quitté : navigateur fermé', await _attendre(() async => await _processus() == 0));
+  _verifier('onglet quitté : salon en pause', !room.remote.playing);
+
   settings.youtubeTab.value = false;
   await Future<void>.delayed(const Duration(seconds: 1));
   _verifier('éteint : onglet retiré', _trouver<Text>((t) => t.data == 'YouTube') == null);

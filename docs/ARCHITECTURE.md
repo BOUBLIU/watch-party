@@ -82,7 +82,7 @@ C'est la **nouvelle version qui s'installe elle-même** : décompressée dans `%
 
 ## Onglet YouTube (Windows)
 
-Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e : rien n'est partagé avec le salon.
+Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e, ou à deux avec « Regarder ensemble ».
 
 - **Séparation** : `packages/youtube` (navigateur, filtres, session) ne connaît rien de l'app. Seul
   `lib/ui/youtube/youtube_tab.dart` l'importe (vérifié par `test/rules/youtube_test.dart`).
@@ -98,6 +98,12 @@ Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e : rien n'est p
   « Réessayer » dans l'onglet. Limite : un plantage du plugin lui-même (dans le processus de l'app) fermerait l'app.
 - **Film** : tant que l'écran du lecteur est ouvert (`playerOpen`, dans `shell.dart`), tout reste en pause dans la page,
   pubs comprises. Elle ne repart pas toute seule après.
+- **À deux** : le salon transporte un média `youtube:<identifiant>` (et un titre), vérifié par le serveur ; ni lien à
+  chercher, ni relais. `lib/room/youtube_room.dart` pilote la page avec la même synchro que les films
+  (`PlaybackSync`). `RoomController.current` est alors vide, ce qui met au repos sources, jeu et « Reprendre ».
+  Une pub compte comme un chargement : l'autre attend. La page signale les gestes de la personne (un vrai clic ou une
+  vraie touche juste avant) ; tout autre changement est corrigé par la synchro. À la fin, seul l'hôte enchaîne.
+  Sans onglet (éteint, Android), l'appareil se dit prêt tout de suite : personne ne l'attend.
 - **Données** : dossier `youtube` à côté de celles de l'app (`youtube-test` en mode test) : `navigateur/` (cookies),
   `filtres.js`, `filtres.js.precedents` (version d'avant) et `filtres.js.ecartes` (version dont on est revenu, que la
   vérification quotidienne ne remet pas).

@@ -128,16 +128,17 @@ extension RoomPlayback on RoomController {
 
   Future<void> _applyRemote() async {
     final media = remote.media;
+    if (media?.youtubeId == null) youtube.clear();
     if (media == null || _client == null) return;
     if (media.youtubeId != null) {
       _loadedVersion = -1; // ce n'est pas un film : sa synchro ne suit plus
-      if (youtube.apply()) {
+      // [current] : un film lancé seul·e, que la vidéo du salon remplace.
+      if (youtube.apply() || current != null) {
         _closeFilm();
         _mediaLoaded.add(media);
       }
       return;
     }
-    youtube.clear();
     if (remote.version != _loadedVersion) {
       // Simple reconnexion (Wi-Fi qui saute, changement de joueur en mode
       // test…) alors que la même vidéo est déjà chargée : on ne la rouvre pas,

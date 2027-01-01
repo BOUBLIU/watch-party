@@ -422,6 +422,36 @@ void main() {
     expect(lea.page.opened, [a]);
   });
 
+  for (final (name, leave) in <(String, void Function(DeviceUnderTest d))>[
+    ('onglet fermé', (d) => d.youtube.detach(d.page)),
+    ('« Arrêter »', (d) => d.youtube.leave()),
+    ('sur l\'accueil', (d) => d.page.home()),
+  ]) {
+    test('reconnexion, $name : l\'autre n\'attend pas', () async {
+      await together();
+      leave(lea);
+      await until(() => !boub.remote.playing, 'pause');
+      await lea.disconnect();
+      await lea.connect();
+      await wait(200);
+      boub.page.clickPlay();
+      await until(() => boub.remote.playing && boub.page.playing, 'lecture chez Boub');
+      expect(boub.remote.waitingFor, isNull);
+      expect(lea.launched, 1, reason: 'son onglet ne se rouvre pas tout seul');
+    });
+  }
+
+  test('onglet refermé avant que la vidéo s\'ouvre : l\'autre n\'attend pas', () async {
+    lea.page.autoShow = false;
+    boub.youtube.attach(boub.page);
+    lea.youtube.attach(lea.page);
+    boub.page.show(a);
+    boub.youtube.launch();
+    await until(() => lea.page.opened.isNotEmpty, 'demande chez Léa');
+    lea.youtube.detach(lea.page);
+    await until(() => boub.remote.playing, 'lecture chez Boub');
+  });
+
   test('un film lancé dans le salon libère YouTube', () async {
     await together();
     boub.client!.send({
