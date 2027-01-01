@@ -63,6 +63,19 @@ void main() {
     expect((relu!.commit, relu.script, relu.isole), (f.commit, f.script, f.isole));
   });
 
+  test('GitHub limite cette adresse internet (téléphones en 4G) : le commit vient d\'ailleurs', () async {
+    final limite = MockClient((r) async {
+      if (r.url.host == 'api.github.com') return http.Response('rate limit exceeded', 403);
+      if (r.url.host != 'github.com') return http.Response.bytes(utf8.encode(fauxFichier(r.url.path)), 200);
+      return http.Response(
+        '001e# service=git-upload-pack\n00000159${'b' * 40} HEAD\x00multi_ack symref=HEAD:refs/heads/main\n'
+        '003f${'c' * 40} refs/heads/autre\n003d$_commit refs/heads/main\n0000',
+        200,
+      );
+    });
+    expect((await DepotFiltres(fichier, limite).telecharger()).commit, _commit);
+  });
+
   test('filtres gardés par une ancienne version (sans le monde isolé) : à retélécharger', () async {
     final trois = [
       for (final n in ['a', 'b', 'c']) fauxScript(n),

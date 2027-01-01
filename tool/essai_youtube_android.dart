@@ -6,8 +6,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:watch_party/main.dart';
 import 'package:watch_party/models.dart';
 import 'package:watch_party/room_controller.dart';
@@ -91,6 +93,10 @@ Future<void> _essai(Settings settings, RoomController room) async {
   _verifier('éteint : pas d\'onglet', _trouver<Text>((t) => t.data == 'YouTube') == null);
   _verifier('éteint : aucun navigateur', !_navigateurLance(app));
 
+  // Les serveurs d'essai dépassent souvent la limite de l'API de GitHub : l'app doit s'en passer.
+  final api = await http.get(Uri.https('api.github.com', '/repos/uBlockOrigin/uBOL-home/commits/main'));
+  _noter('       GitHub répond : ${api.statusCode}');
+
   // Le salon de l'autre, avec la vraie connexion.
   final serveur = SyncServer();
   await serveur.start(port: 0);
@@ -106,8 +112,11 @@ Future<void> _essai(Settings settings, RoomController room) async {
   lancer('aqz-KE-bpKQ');
   _verifier('vidéo du salon : l\'onglet s\'ouvre tout seul', await _attendre(() => _trouver<YoutubeTab>() != null));
   _verifier('vidéo du salon : page affichée', await _attendre(_page));
-  final panne = _trouver<Text>((t) => t.data == 'YouTube indisponible');
-  if (panne != null) return _verifier('pas de panne', false);
+  if (_trouver<Text>((t) => t.data == 'YouTube indisponible') != null) {
+    final journal = await File('${(await getApplicationSupportDirectory()).path}/diagnostic.log').readAsLines();
+    journal.where((l) => l.contains('YouTube :')).forEach(_noter);
+    return _verifier('pas de panne', false);
+  }
   // YouTube refuse souvent les serveurs d'essai, parfois sans même montrer sa page : noté, sans faire échouer.
   _noter('       la page dit montrer la vidéo : ${await _attendre(() => room.youtube.watching)}');
   _verifier('suivie, sans film en cours', room.youtube.together && room.current == null);
