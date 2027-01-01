@@ -94,7 +94,8 @@ class _DetailPageState extends State<DetailPage> {
       if (target != null) {
         final ep = target.episode;
         if (ep != null) setState(() => _season = ep.season);
-        if (widget.autoPlay) _play(meta, target);
+        // Sinon, les sources sont cherchées pendant qu'on lit la fiche.
+        widget.autoPlay ? _play(meta, target) : room.prefetchStreams(meta.type, target.videoId);
       }
     });
   }

@@ -103,7 +103,7 @@ extension RoomSources on RoomController {
     Diag.log('Source : $why, recherche d\'une autre source (${tried.length}/$_maxSourceSwitches)');
     onNotice?.call('La source ne répond pas : passage à une autre…');
     try {
-      final res = await findStreams(type, id);
+      final res = await findStreams(type, id, fresh: true);
       // Quelqu'un a lancé autre chose pendant la recherche : on ne touche à rien.
       if (current?.url != m.url) return false;
       final next = res == null

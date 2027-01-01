@@ -45,11 +45,12 @@ extension RoomHostLink on RoomController {
 
   /// Sources pour un titre : cherchées par le PC de l'hôte quand le salon est
   /// ouvert (son addon, sa connexion), sinon avec l'addon de cet appareil.
-  /// null : aucun moyen d'en chercher (pas de salon ni d'addon).
-  Future<StreamResults?> findStreams(String type, String videoId) async {
+  /// null : aucun moyen d'en chercher (pas de salon ni d'addon). [fresh] :
+  /// sans les sources gardées quelques minutes (une source vient de lâcher).
+  Future<StreamResults?> findStreams(String type, String videoId, {bool fresh = false}) async {
     if (inRoom && !isHost) {
       try {
-        final r = await game('host.streams', {'type': type, 'id': videoId}) as Map;
+        final r = await game('host.streams', {'type': type, 'id': videoId, if (fresh) 'fresh': true}) as Map;
         final list = [
           for (final s in (r['streams'] as List? ?? const []))
             if (s is Map) StreamSource.fromJson('${s['addon'] ?? 'Hôte'}', s),
@@ -60,7 +61,13 @@ extension RoomHostLink on RoomController {
       }
     }
     if (settings.addons.isEmpty) return null;
-    return addons.streams(settings.addons, type, videoId);
+    return addons.streams(settings.addons, type, videoId, fresh: fresh);
+  }
+
+  /// Cherche les sources en avance (fiche ouverte) : « Lecture » les trouvera
+  /// prêtes. Rien n'est affiché, et un échec sera simplement refait au clic.
+  void prefetchStreams(String type, String videoId) {
+    unawaited(findStreams(type, videoId).then<void>((_) {}, onError: (Object e) => Diag.log('Sources en avance : $e')));
   }
 
   /// À la connexion : envoie les votes faits hors ligne, puis garde un paquet
