@@ -8,6 +8,18 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube/youtube.dart';
 
+/// Version des filtres donnée par la CI : GitHub refuse souvent cette question à ses propres machines (403).
+const _versionFiltres = String.fromEnvironment('VERSION_FILTRES');
+
+class _ClientFiltres extends http.BaseClient {
+  final _vrai = http.Client();
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest requete) async =>
+      requete.url.host == 'api.github.com' && _versionFiltres.isNotEmpty
+      ? http.StreamedResponse(Stream.value(_versionFiltres.codeUnits), 200)
+      : _vrai.send(requete);
+}
+
 /// Garde de quoi interroger la page, pour expliquer un échec.
 class _Temoin extends LecteurYoutube {
   Future<Object?> Function(String js)? demander;
@@ -151,7 +163,9 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
     expect(lecteur.position, closeTo(30, 0.5));
     await attendre('avance finie', () => !lecteur.buffering);
     await lecteur.setRate(1.05);
-    await pendant(3000);
+    // Le téléphone simulé, sans sortie son, s'arrête une demi-seconde en changeant de vitesse. La mesure
+    // porte sur les 10 dernières secondes : on attend que cet arrêt en sorte.
+    await pendant(Platform.isAndroid ? 13000 : 3000);
     expect(lecteur.rate, closeTo(1.05, 0.001));
     debugPrint('RÉSULTAT MESURES : ${lecteur.mesures.reversed.take(24).toList().reversed.join(' ')}');
     debugPrint('RÉSULTAT ESTIMATION : écart max ${((lecteur.ecartEstimation ?? -1) * 1000).round()} ms');
@@ -183,7 +197,7 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
   });
 
   testWidgets('vraie page YouTube : filtres téléchargés, vidéo signalée par la page', (t) async {
-    final filtres = await DepotFiltres(File('${dossier.path}/filtres.js'), http.Client()).telecharger();
+    final filtres = await DepotFiltres(File('${dossier.path}/filtres.js'), _ClientFiltres()).telecharger();
     final notes = <String>[], adresses = <String>[];
     final temoin = _Temoin();
     final suivi = Suivi((type, id, [detail]) => notes.add([type, id, ?detail].join(' | ')));

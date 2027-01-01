@@ -137,7 +137,8 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter test integration_test -d windows
+      - run: flutter test integration_test -d windows --dart-define=VERSION_FILTRES="$(git ls-remote https://github.com/uBlockOrigin/uBOL-home refs/heads/main | cut -f1)"
+        shell: bash
 
   # L'app d'essai pour téléphone. Choupiflix, lui, n'a encore rien de YouTube sous Android.
   android:
@@ -198,7 +199,7 @@ jobs:
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys webviewupdate | head -5
-      - run: flutter test integration_test -d emulator-5554
+      - run: flutter test integration_test -d emulator-5554 --dart-define=VERSION_FILTRES="$(git ls-remote https://github.com/uBlockOrigin/uBOL-home refs/heads/main | cut -f1)"
         timeout-minutes: 20
       - name: Journal du téléphone
         if: failure()
