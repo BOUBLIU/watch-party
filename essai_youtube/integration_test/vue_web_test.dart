@@ -224,6 +224,12 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
     // Depuis les machines de GitHub, YouTube peut refuser la vidéo (« robot ») :
     // on exige seulement que la page parle à l'app, le reste est affiché.
     debugPrint('RÉSULTAT YOUTUBE (filtres ${filtres.commit.substring(0, 7)}) : $notes');
+    if (adresses.any((a) => a.startsWith('www.google.com/sorry'))) {
+      debugPrint('RÉSULTAT YOUTUBE : Google prend cette machine pour un robot, page jamais montrée');
+      suivi.dispose();
+      await t.pumpWidget(const SizedBox());
+      return;
+    }
     expect(notes, contains('video | aqz-KE-bpKQ'));
     if (Platform.isWindows) {
       expect(Directory('${dossier.path}/navigateur').listSync(), isNotEmpty, reason: 'données du navigateur gardées');

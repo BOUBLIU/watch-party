@@ -108,10 +108,12 @@ Future<void> _essai(Settings settings, RoomController room) async {
   _verifier('vidéo du salon : page affichée', await _attendre(_page));
   final panne = _trouver<Text>((t) => t.data == 'YouTube indisponible');
   if (panne != null) return _verifier('pas de panne', false);
-  _verifier('la page dit montrer la vidéo', await _attendre(() => room.youtube.watching));
+  // YouTube refuse souvent les serveurs d'essai, parfois sans même montrer sa page : noté, sans faire échouer.
+  _noter('       la page dit montrer la vidéo : ${await _attendre(() => room.youtube.watching)}');
   _verifier('suivie, sans film en cours', room.youtube.together && room.current == null);
-  await Future<void>.delayed(const Duration(seconds: 5));
-  _noter('       attente : ${room.youtube.waitingFor}, lecture : ${room.remote.playing}');
+  // Quitté avant que la vidéo soit prête, l'onglet laisse l'autre regarder : on attend la lecture.
+  final lecture = await _attendre(() => room.remote.playing, secondes: 30);
+  _noter('       attente : ${room.youtube.waitingFor}, lecture : $lecture');
 
   // « Retour » : d'abord dans la page, puis l'accueil de Choupiflix, sans fermer l'app.
   var retours = 0;
@@ -120,7 +122,8 @@ Future<void> _essai(Settings settings, RoomController room) async {
     await Future<void>.delayed(const Duration(seconds: 2));
   }
   _verifier('Retour mène à l\'accueil ($retours fois)', _trouver<YoutubeTab>() == null);
-  _verifier('onglet quitté : page fermée, salon en pause', !_page() && !room.remote.playing);
+  _verifier('onglet quitté : page fermée', !_page());
+  if (lecture) _verifier('onglet quitté : salon en pause', !room.remote.playing);
 
   lancer('dQw4w9WgXcQ');
   _verifier('une autre vidéo : l\'onglet se rouvre', await _attendre(_page));

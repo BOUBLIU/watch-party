@@ -206,6 +206,7 @@ jobs:
         timeout-minutes: 20
       # Le vrai Choupiflix, en version finale, comme celle qui sera installée.
       - name: Choupiflix sur le téléphone
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         working-directory: .
         run: |
