@@ -452,6 +452,27 @@ void main() {
     await until(() => boub.remote.playing, 'lecture chez Boub');
   });
 
+  test('un film lancé pendant une pub : le salon n\'attend plus YouTube', () async {
+    await together();
+    lea.page
+      ..ad = true
+      ..load(true);
+    await until(() => lea.loading, 'Léa charge');
+    boub.client!.send({
+      'type': 'load',
+      'autoplay': false,
+      'media': MediaInfo(title: 'Dune', url: 'https://example.com/dune.mkv').toJson(),
+    });
+    await until(() => lea.remote.media?.title == 'Dune', 'le film');
+    expect(lea.loading, isFalse);
+    // Le film charge à son tour : fermer l'onglet n'y touche pas.
+    lea
+      ..loading = true
+      ..youtube.detach(lea.page);
+    await wait(100);
+    expect(lea.loading, isTrue);
+  });
+
   test('un film lancé dans le salon libère YouTube', () async {
     await together();
     boub.client!.send({

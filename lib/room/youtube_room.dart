@@ -139,6 +139,8 @@ class YoutubeRoom extends ChangeNotifier {
     _aside = false;
     _opening = null;
     _wasOn = false;
+    _loadingSince = 0;
+    reportLoading(false);
     _refresh();
   }
 
@@ -176,8 +178,8 @@ class YoutubeRoom extends ChangeNotifier {
     _loadingSince = 0;
     // Après la fermeture de l'écran (pas pendant), pour ne pas gêner l'interface.
     scheduleMicrotask(() {
-      if (_screen != null) return;
-      if (together && _declared != _version) unavailable();
+      if (_screen != null || !together) return;
+      if (_declared != _version) unavailable();
       if (on) _pauseRoom();
       reportLoading(false);
     });
