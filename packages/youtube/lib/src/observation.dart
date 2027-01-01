@@ -27,6 +27,24 @@ class ErreurVideo extends Observation {
   final String raison;
 }
 
+/// Une vidéo s'ouvre, avec son [titre] (vide si la page ne le dit pas).
+class VideoChoisie extends Observation {
+  VideoChoisie(super.id, {required this.automatique, required this.titre});
+
+  /// YouTube a enchaîné tout seul à la fin de la précédente : personne ne l'a choisie.
+  final bool automatique;
+  final String titre;
+}
+
+enum TypeGeste { lecture, pause, avance }
+
+/// La personne a agi elle-même dans la page (bouton de YouTube, clavier), à la [position] donnée.
+class Geste extends Observation {
+  Geste(super.id, this.type, this.position);
+  final TypeGeste type;
+  final double position;
+}
+
 /// Où en est la lecture, mesuré par la page à l'heure [date] (ms).
 class EtatLecture extends Observation {
   EtatLecture(
@@ -111,6 +129,14 @@ Observation? lireObservation(List<dynamic> args) => switch (args) {
   ['pub', final String id] => PubVue(id),
   ['finPub', final String id] => PubFinie(id),
   ['erreur', final String id, final String raison] => ErreurVideo(id, _uneLigne(raison)),
+  ['choix', final String id, final bool automatique, final String titre] => VideoChoisie(
+    id,
+    automatique: automatique,
+    titre: _uneLigne(titre),
+  ),
+  ['geste', final String id, final String type, final num position]
+      when position.isFinite && position >= 0 && TypeGeste.values.any((t) => t.name == type) =>
+    Geste(id, TypeGeste.values.byName(type), position.toDouble()),
   _ => null,
 };
 
@@ -142,6 +168,10 @@ const _lireEtat = '''
   };
 }''';
 
+/// Les évènements que nos commandes vont provoquer, pour ne pas les prendre
+/// pour des gestes de la personne.
+const _attendus = "window[Symbol.for('commandes')]";
+
 /// Exécute [action] sur l'élément `video`, puis rend le nouvel état.
 /// `avant` est l'état au moment de la commande.
 String scriptCommande(String action) =>
@@ -151,7 +181,11 @@ String scriptCommande(String action) =>
   const avant = lireEtat();
   if (!avant) return null;
   const video = document.querySelector('#movie_player video');
+  const enPause = video.paused, position = video.currentTime;
   $action
+  const attendre = (type) => ($_attendus ??= []).push({ type, fin: Date.now() + 1000 });
+  if (video.paused !== enPause) attendre(video.paused ? 'pause' : 'play');
+  if (video.currentTime !== position) attendre('seeking');
   return JSON.stringify(lireEtat());
 })()''';
 
@@ -161,6 +195,8 @@ const scriptObservation =
     '''
 (() => {
   let vue = null, enPub = false, prete = false, erreur = false;
+  // Vidéo arrivée à sa fin, et vidéo qui vient de s'ouvrir mais pas encore annoncée.
+  let finie = false, choix = null;
   // La réponse gardée dans la page ne vaut que pour la vidéo ouverte en premier.
   const premiere = new URLSearchParams(location.search).get('v');
   const refus = (id) => {
@@ -177,6 +213,43 @@ const scriptObservation =
     const etat = lireEtat();
     if (etat) dire('etat', etat);
   };
+  // Un vrai clic ou une vraie touche : ce qui change juste après vient de la
+  // personne, pas de YouTube (pub, enchaînement) ni de l'app.
+  let dernier = -Infinity, appuye = false;
+  const toucher = (e, appui) => {
+    if (!e.isTrusted) return;
+    dernier = performance.now();
+    appuye = appui;
+  };
+  addEventListener('pointerdown', (e) => toucher(e, true), true);
+  addEventListener('pointerup', (e) => toucher(e, false), true);
+  addEventListener('pointercancel', (e) => toucher(e, false), true);
+  addEventListener('keydown', (e) => toucher(e, false), true);
+  // Bouton relâché hors de la page.
+  addEventListener('pointermove', (e) => { if (!e.buttons) appuye = false; }, true);
+  const vientDeToucher = (ms) => appuye || performance.now() - dernier < ms;
+  // Vrai si c'est une commande de l'app qui a provoqué cet évènement.
+  const commande = (type) => {
+    const file = ($_attendus || []).filter((a) => a.fin > Date.now());
+    const i = file.findIndex((a) => a.type === type);
+    if (i >= 0) file.splice(i, 1);
+    $_attendus = file;
+    return i >= 0;
+  };
+  for (const [type, geste] of [['play', 'lecture'], ['pause', 'pause'], ['seeking', 'avance']]) {
+    document.addEventListener(type, (e) => {
+      if (e.target !== document.querySelector('#movie_player video')) return;
+      if (commande(type) || !vientDeToucher(1000)) return;
+      const etat = lireEtat();
+      if (etat && !etat.horsVideo && !(type === 'pause' && e.target.ended)) dire('geste', etat.id, geste, etat.position);
+    }, true);
+  }
+  for (const type of ['ended', 'seeking', 'playing']) {
+    document.addEventListener(type, () => {
+      const etat = lireEtat();
+      if (etat && !etat.horsVideo) finie = type === 'ended';
+    }, true);
+  }
   // Sans attendre le prochain tour quand quelque chose change.
   for (const type of ['play', 'pause', 'seeking', 'seeked', 'waiting', 'playing', 'ratechange', 'ended']) {
     document.addEventListener(type, direEtat, true);
@@ -189,9 +262,21 @@ const scriptObservation =
       vue = id;
       enPub = prete = erreur = false;
       if (id) dire('ouverte', id);
+      // Un clic sur une suggestion met un moment à changer la page.
+      choix = { automatique: finie && !vientDeToucher(5000), depuis: Date.now() };
+      finie = false;
     }
     if (!id) return;
     const lecteur = document.querySelector('#movie_player');
+    if (choix) {
+      const infos = (lecteur && lecteur.getVideoData && lecteur.getVideoData()) || {};
+      const titre = infos.video_id === id && infos.title;
+      // Le titre arrive un peu après : on ne l'attend pas longtemps.
+      if (titre || Date.now() - choix.depuis > 1500) {
+        dire('choix', id, choix.automatique, String(titre || ''));
+        choix = null;
+      }
+    }
     if (!lecteur) return;
     const pub = lecteur.classList.contains('ad-showing');
     if (pub !== enPub) {

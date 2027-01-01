@@ -212,11 +212,9 @@ class _PageYoutubeState extends State<PageYoutube> {
       handlerName: canalObservation,
       callback: (JavaScriptHandlerFunctionData message) {
         final o = lireObservation(message.args);
-        if (o is EtatLecture) {
-          widget.lecteur?.recevoir(o);
-        } else if (o != null) {
-          widget.suivi?.recevoir(o);
-        }
+        if (o == null) return;
+        widget.lecteur?.observer(o);
+        if (o is! EtatLecture) widget.suivi?.recevoir(o);
       },
     );
   }
@@ -254,7 +252,10 @@ class _PageYoutubeState extends State<PageYoutube> {
       onWebViewCreated: (c) => _creee(c as PlatformInAppWebViewController),
       onUpdateVisitedHistory: (_, url, _) {
         if (!mounted) return;
-        if (url?.host != Uri.parse(widget.site).host || url?.path != '/watch') widget.suivi?.quitter();
+        if (url?.host != Uri.parse(widget.site).host || url?.path != '/watch') {
+          widget.suivi?.quitter();
+          widget.lecteur?.quitter();
+        }
         if (url != null) widget.onAdresse?.call(url.uriValue);
       },
       onReceivedError: (_, requete, erreur) {

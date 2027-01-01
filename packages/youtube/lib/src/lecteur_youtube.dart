@@ -76,6 +76,55 @@ class LecteurYoutube extends ChangeNotifier implements SyncPlayer {
 
   String? get videoId => _etat?.id;
 
+  /// La personne a agi elle-même dans la page, ou une autre vidéo s'est ouverte.
+  void Function(Geste geste)? onGeste;
+  void Function(VideoChoisie choix)? onChoix;
+
+  String? _prete, _refusee;
+  VideoChoisie? _choisie;
+
+  /// La vidéo affichée peut être lue (un direct n'a pas de durée).
+  bool get pret => videoId != null && (_duree > 0 || _prete == videoId);
+
+  /// YouTube affiche une erreur à la place de la vidéo.
+  bool get refusee => videoId != null && _refusee == videoId;
+
+  /// Titre de la vidéo affichée, s'il est connu.
+  String? get titre => switch (_choisie) {
+    VideoChoisie(:final id, :final titre) when id == videoId && titre.isNotEmpty => titre,
+    _ => null,
+  };
+
+  /// Tout ce que dit la page.
+  void observer(Observation o) {
+    switch (o) {
+      case EtatLecture():
+        recevoir(o);
+      case VideoOuverte():
+        _prete = _refusee = null;
+      case VideoPrete():
+        _prete = o.id;
+      case ErreurVideo():
+        _refusee = o.id;
+      case VideoChoisie():
+        _choisie = o;
+        onChoix?.call(o);
+      case Geste():
+        onGeste?.call(o);
+      case PubVue() || PubFinie():
+        break; // Déjà dans l'état.
+    }
+  }
+
+  /// La page n'est plus celle d'une vidéo.
+  void quitter() {
+    if (_etat == null) return;
+    _etat = null;
+    _position = _duree = 0;
+    _ecarts.clear();
+    notifyListeners();
+  }
+
   /// Vrai pendant une pub (ou quand la page contient encore la vidéo d'avant).
   bool get horsVideo => _etat?.horsVideo ?? false;
 
