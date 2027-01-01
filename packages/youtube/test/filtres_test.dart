@@ -182,4 +182,18 @@ void main() {
     await depot.telecharger();
     expect(await depot.aVerifier(), isFalse);
   });
+
+  test('sur un téléphone, masque aussi ce qui est propre à la version mobile', () async {
+    final liste = fausseListe(
+      ['.www', '.mobile'],
+      {
+        'youtube.com': [0],
+        'm.youtube.com': [1],
+      },
+    );
+    Future<String> isole({required bool mobile}) async =>
+        (await DepotFiltres(fichier, client(remplace: {'easylist.json': liste}), mobile: mobile).telecharger()).isole;
+    expect(await isole(mobile: true), contains('".mobile"'));
+    expect(await isole(mobile: false), isNot(contains('".mobile"')));
+  });
 }

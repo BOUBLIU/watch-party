@@ -1,7 +1,7 @@
 # Essai YouTube
 
-App d'essai Windows : la page YouTube normale, avec les filtres uBlock. Elle sert à savoir si ça tient
-2 ou 3 semaines avant de l'ajouter à Choupiflix. Conception :
+App d'essai Windows et Android : la page YouTube normale, avec les filtres uBlock. Elle sert à savoir si ça tient
+avant de l'ajouter à Choupiflix (fait sous Windows, à l'essai sous Android). Conception :
 [docs/superpowers/specs/2026-12-28-essai-youtube-design.md](../docs/superpowers/specs/2026-12-28-essai-youtube-design.md).
 
 Le code YouTube est dans `packages/youtube`, partagé avec l'onglet de Choupiflix. Ici : seulement l'écran d'essai,
@@ -15,6 +15,14 @@ le journal et les commandes.
 
 En haut à droite : le bilan (vidéos, pubs, échecs), la mise à jour des filtres et le dossier du journal.
 Avant de compter une panne, essayer « Mettre à jour les filtres » : YouTube change souvent, uBlock suit.
+
+### Sur un téléphone Android
+
+Télécharger `essai-youtube-android`, dézipper, ouvrir l'APK sur le téléphone. C'est une app à part : Choupiflix n'est
+pas touché. La page est la version mobile de YouTube (`m.youtube.com`). L'icône du journal l'affiche dans l'app.
+
+Différence avec Windows : Android n'offre pas de vrai « monde isolé ». Tous les filtres d'uBlock tournent donc dans la
+page elle-même. Il faut un « Android System WebView » à jour, sinon l'app refuse d'ouvrir YouTube.
 
 ## Commander la vidéo
 

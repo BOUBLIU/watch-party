@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube/youtube.dart';
 
-/// À lancer sous Windows : vérifie le vrai navigateur intégré.
+/// À lancer sous Windows ou Android : vérifie le vrai navigateur intégré.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   late Directory dossier;
@@ -83,14 +84,16 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
         ),
       ),
     );
-    // Script changé à temps, pub masquée, film visible, et rien de tout ça vu par la page.
-    expect(await vu.future.timeout(const Duration(seconds: 60)), 'change-0-1-undefined');
+    // Script changé à temps, pub masquée, film visible, et rien de tout ça vu par la page
+    // (sauf sous Android, où il n'y a pas de vrai monde isolé).
+    final cache = Platform.isAndroid ? 'number' : 'undefined';
+    expect(await vu.future.timeout(const Duration(seconds: 60)), 'change-0-1-$cache');
     await t.pumpWidget(const SizedBox());
     await serveur.close(force: true);
   });
 
   testWidgets('la vidéo obéit à l\'app, sans aucun clic', (t) async {
-    final page = File('test/pages/fausse_page.html').readAsStringSync();
+    final page = await rootBundle.loadString('test/pages/fausse_page.html');
     final serveur = await HttpServer.bind('localhost', 0);
     serveur.listen((r) {
       r.response.headers.contentType = ContentType.html;
@@ -181,7 +184,9 @@ new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => {
     // on exige seulement que la page parle à l'app, le reste est affiché.
     debugPrint('RÉSULTAT YOUTUBE (filtres ${filtres.commit.substring(0, 7)}) : $notes');
     expect(notes, contains('video | aqz-KE-bpKQ'));
-    expect(Directory('${dossier.path}/navigateur').listSync(), isNotEmpty, reason: 'données du navigateur gardées');
+    if (Platform.isWindows) {
+      expect(Directory('${dossier.path}/navigateur').listSync(), isNotEmpty, reason: 'données du navigateur gardées');
+    }
     suivi.dispose();
     await t.pumpWidget(const SizedBox());
   });

@@ -115,4 +115,34 @@ void main() {
     await t.pump();
     expect(find.text('2 vidéos · 1 pub · 0 échec'), findsOneWidget);
   });
+
+  group('sur un téléphone', () {
+    const android = TargetPlatformVariant({TargetPlatform.android});
+
+    testWidgets('tout tient en largeur, page comprise', variant: android, (t) async {
+      t.view
+        ..physicalSize = const Size(320, 640)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await monter(t, FauxDepot());
+      await coller(t, 'https://youtu.be/aqz-KE-bpKQ');
+      expect(find.text('page aqz-KE-bpKQ'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      // La police des tests est bien plus large que la vraie.
+      expect(t.getSize(find.byType(TextField)).width, greaterThan(150));
+    });
+
+    testWidgets('le journal s\'affiche dans l\'app', variant: android, (t) async {
+      await monter(t, FauxDepot());
+      await t.tap(find.byTooltip('Voir le journal'));
+      await t.pumpAndSettle();
+      expect(find.text('Rien pour l\'instant.'), findsOneWidget);
+      await t.tap(find.text('Fermer'));
+      await t.pumpAndSettle();
+      journal.noter('pub', 'aqz-KE-bpKQ');
+      await t.tap(find.byTooltip('Voir le journal'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('| pub | aqz-KE-bpKQ'), findsOneWidget);
+    });
+  });
 }

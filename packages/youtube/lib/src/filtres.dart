@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'masquage.dart';
@@ -52,9 +53,13 @@ String assembler(String debut, String filtres, String fin) {
 /// Ces fichiers sont sous licence GPL : ils ne sont ni dans le dépôt ni dans le
 /// zip, chaque appareil les prend chez uBlock.
 class DepotFiltres {
-  DepotFiltres(this._fichier, this._client);
+  DepotFiltres(this._fichier, this._client, {bool? mobile})
+    : _mobile = mobile ?? defaultTargetPlatform == TargetPlatform.android;
   final File _fichier;
   final http.Client _client;
+
+  /// Masquer aussi ce qui est propre à la version mobile de YouTube.
+  final bool _mobile;
 
   /// La version d'avant, pour y revenir si YouTube marche moins bien avec la nouvelle.
   File get _precedents => File('${_fichier.path}.precedents');
@@ -142,7 +147,8 @@ class DepotFiltres {
         commit,
         assembler(page[0], page[1], page[2]),
         // Le masquage d'abord : la fin des scripts d'uBlock prouve que le fichier gardé est entier.
-        isole: '${scriptMasquage(reglesMasquage(listes))}\n${assembler(isoles[0], isoles[1], isoles[2])}',
+        isole:
+            '${scriptMasquage(reglesMasquage(listes, mobile: _mobile))}\n${assembler(isoles[0], isoles[1], isoles[2])}',
       );
       await _fichier.parent.create(recursive: true);
       final actuels = await _lire(_fichier);

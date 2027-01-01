@@ -16,35 +16,48 @@ Future<void> main() async {
   final journal = Journal(File('$dossier/journal.txt'));
   final suivi = Suivi(journal.noter);
   final lecteur = LecteurYoutube();
+  final commandes = CommandesPage();
   runApp(
     MaterialApp(
       title: 'Essai YouTube',
       debugShowCheckedModeBanner: false,
+      builder: (_, ecran) => SafeArea(child: ecran!),
       theme: ThemeData.dark(),
       home: web == null
-          ? const Scaffold(
+          ? Scaffold(
               body: Center(
-                child: Text('Il manque « WebView2 Runtime » de Microsoft sur ce PC : installe-le, puis relance.'),
+                child: Text(
+                  Platform.isAndroid
+                      ? 'Le navigateur de ce téléphone est trop ancien : mets à jour « Android System WebView » '
+                            'dans le Play Store, puis relance.'
+                      : 'Il manque « WebView2 Runtime » de Microsoft sur ce PC : installe-le, puis relance.',
+                ),
               ),
             )
           : EcranEssai(
               depot: DepotFiltres(File('$dossier/filtres.js'), http.Client()),
               journal: journal,
-              page: (filtres, demande) => Column(
-                children: [
-                  Expanded(
-                    child: PageYoutube(
-                      // Nouveaux filtres : nouvelle vue, le script est fixé à la création.
-                      key: ValueKey(filtres.commit),
-                      navigateur: web,
-                      filtres: filtres,
-                      demande: demande,
-                      suivi: suivi,
-                      lecteur: lecteur,
+              // « Retour » du téléphone : la page d'avant, sans quitter l'app.
+              page: (filtres, demande) => PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (parti, _) => parti ? null : commandes.retour(),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: PageYoutube(
+                        // Nouveaux filtres : nouvelle vue, le script est fixé à la création.
+                        key: ValueKey(filtres.commit),
+                        navigateur: web,
+                        filtres: filtres,
+                        demande: demande,
+                        suivi: suivi,
+                        lecteur: lecteur,
+                        commandes: commandes,
+                      ),
                     ),
-                  ),
-                  BarreCommandes(lecteur: lecteur),
-                ],
+                    BarreCommandes(lecteur: lecteur),
+                  ],
+                ),
               ),
             ),
     ),

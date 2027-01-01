@@ -16,13 +16,19 @@ import 'suivi.dart';
 /// à chaque demande, pour pouvoir rouvrir la même.
 typedef Demande = ({String? id, int numero});
 
+/// Sous Windows, le navigateur est WebView2 ; sous Android, celui du téléphone.
+bool get _android => defaultTargetPlatform == TargetPlatform.android;
+
 /// Un script lancé au tout début du document, avant ceux de la page. Il tourne
 /// dans la page elle-même (il voit les données de YouTube) ou, si [isole], dans
 /// un monde à part : il voit la page, mais ni elle ni ses protections ne le voient.
+///
+/// Sous Android, le plugin n'a pas de vrai monde à part (une fenêtre cachée,
+/// créée trop tard) : tout tourne dans la page, les filtres d'uBlock le permettent.
 UserScript _scriptDebut(String source, {bool isole = false}) => UserScript(
   source: source,
   injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-  contentWorld: isole ? ContentWorld.world(name: 'filtres') : ContentWorld.PAGE,
+  contentWorld: isole && !_android ? ContentWorld.world(name: 'filtres') : ContentWorld.PAGE,
   forMainFrameOnly: true,
 );
 
@@ -47,15 +53,26 @@ const _scriptLiberer = 'window.__suspendu = false;';
 class Navigateur {
   Navigateur._(this._dossier, this._environnement);
   final String _dossier;
-  final PlatformWebViewEnvironment _environnement;
+
+  /// Windows seulement.
+  final PlatformWebViewEnvironment? _environnement;
 
   /// Un seul par dossier, gardé d'une ouverture à l'autre. Il ne lance aucun
   /// processus tant qu'aucune page n'est ouverte.
   static final _ouverts = <String, Navigateur>{};
 
-  /// `null` si WebView2 manque sur ce PC.
+  /// `null` si WebView2 manque sur ce PC, ou si le navigateur du téléphone est
+  /// trop ancien : les filtres passeraient après la page, donc après les pubs.
+  ///
+  /// Sous Android, l'app doit ajouter elle-même `flutter_inappwebview_android`,
+  /// et les données restent dans le dossier commun du navigateur.
   static Future<Navigateur?> creer(String dossier) async {
     if (_ouverts[dossier] case final deja?) return deja;
+    if (_android) {
+      final fonctions = PlatformWebViewFeature.static();
+      if (!await fonctions.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null;
+      return _ouverts[dossier] = Navigateur._(dossier, null);
+    }
     if (InAppWebViewPlatform.instance == null) WindowsInAppWebViewPlatform.registerWith();
     final environnements = WindowsWebViewEnvironment.static();
     if (await environnements.getAvailableVersion() == null) return null;
@@ -137,7 +154,7 @@ class PageYoutube extends StatefulWidget {
 
 class _PageYoutubeState extends State<PageYoutube> {
   PlatformInAppWebViewController? _controleur;
-  late final WindowsInAppWebViewWidget _vue = _creerVue();
+  late final PlatformInAppWebViewWidget _vue = _creerVue();
   Timer? _ouverture;
   Timer? _rappel;
 
@@ -235,7 +252,16 @@ class _PageYoutubeState extends State<PageYoutube> {
     WebResourceErrorType.TIMEOUT,
   };
 
-  WindowsInAppWebViewWidget _creerVue() => WindowsInAppWebViewWidget(
+  /// Sur un téléphone, YouTube envoie vers sa version mobile.
+  late final Set<String> _sites = {widget.site, if (widget.site == siteYoutube) siteYoutubeMobile};
+
+  /// Un lien vers une autre app (YouTube, magasin…) ne fait pas quitter la page.
+  static NavigationActionPolicy _suivre(NavigationAction action) =>
+      const {'http', 'https', 'about'}.contains(action.request.url?.scheme)
+      ? NavigationActionPolicy.ALLOW
+      : NavigationActionPolicy.CANCEL;
+
+  PlatformInAppWebViewWidget _creerVue() => PlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams(
       webViewEnvironment: widget.navigateur._environnement,
       initialUrlRequest: _requete,
@@ -246,13 +272,17 @@ class _PageYoutubeState extends State<PageYoutube> {
       ]),
       initialSettings: InAppWebViewSettings(
         // Seule la page YouTube elle-même peut parler à l'app.
-        javaScriptHandlersOriginAllowList: {RegExp.escape(widget.site)},
+        javaScriptHandlersOriginAllowList: {for (final site in _sites) RegExp.escape(site)},
         javaScriptHandlersForMainFrameOnly: true,
+        // Sous Windows, c'est une option du navigateur lui-même.
+        mediaPlaybackRequiresUserGesture: !_android,
+        useShouldOverrideUrlLoading: _android ? true : null,
       ),
+      shouldOverrideUrlLoading: _android ? (_, action) async => _suivre(action) : null,
       onWebViewCreated: (c) => _creee(c as PlatformInAppWebViewController),
       onUpdateVisitedHistory: (_, url, _) {
         if (!mounted) return;
-        if (url?.host != Uri.parse(widget.site).host || url?.path != '/watch') {
+        if (!_sites.any((site) => Uri.parse(site).host == url?.host) || url?.path != '/watch') {
           widget.suivi?.quitter();
           widget.lecteur?.quitter();
         }

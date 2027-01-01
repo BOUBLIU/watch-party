@@ -20,6 +20,7 @@ String? idVideo(String texte) {
 }
 
 const siteYoutube = 'https://www.youtube.com';
+const siteYoutubeMobile = 'https://m.youtube.com';
 
 /// La page normale de la vidéo (pas le lecteur intégré).
 Uri pageVideo(String id, {String site = siteYoutube}) =>

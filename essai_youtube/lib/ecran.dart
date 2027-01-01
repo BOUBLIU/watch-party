@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube/youtube.dart';
 
@@ -67,51 +68,89 @@ class _EcranEssaiState extends State<EcranEssai> {
     });
   }
 
+  /// Un téléphone n'a pas de dossier à ouvrir : le journal s'affiche ici, à copier au besoin.
+  Future<void> _voirJournal() async {
+    final fichier = widget.journal.fichier;
+    final texte = fichier.existsSync() ? fichier.readAsStringSync() : 'Rien pour l\'instant.';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Journal'),
+        content: SingleChildScrollView(reverse: true, child: SelectableText(texte)),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer'))],
+      ),
+    );
+  }
+
   static String _compte(int n, String mot) => '$n $mot${n > 1 ? 's' : ''}';
 
   @override
   Widget build(BuildContext context) {
     final filtres = _filtres, demande = _demande;
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final lien = Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _lien,
+            onSubmitted: (_) => _ouvrir(),
+            decoration: InputDecoration(
+              hintText: 'Colle un lien YouTube',
+              errorText: _erreurLien,
+              isDense: true,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(onPressed: _ouvrir, child: const Text('Ouvrir')),
+      ],
+    );
+    final bilan = ValueListenableBuilder(
+      valueListenable: widget.journal.bilan,
+      builder: (_, b, _) =>
+          Text([_compte(b.videos, 'vidéo'), _compte(b.pubs, 'pub'), _compte(b.echecs, 'échec')].join(' · ')),
+    );
+    final boutons = [
+      IconButton(
+        tooltip: 'Mettre à jour les filtres',
+        onPressed: _chargement ? null : () => _chargerFiltres(nouveaux: true),
+        icon: const Icon(Icons.refresh),
+      ),
+      if (android)
+        IconButton(tooltip: 'Voir le journal', onPressed: _voirJournal, icon: const Icon(Icons.article_outlined))
+      else
+        IconButton(
+          tooltip: 'Ouvrir le dossier du journal',
+          onPressed: () => Process.run('explorer', [widget.journal.fichier.parent.path]),
+          icon: const Icon(Icons.folder_open),
+        ),
+    ];
     return Scaffold(
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _lien,
-                    onSubmitted: (_) => _ouvrir(),
-                    decoration: InputDecoration(
-                      hintText: 'Colle un lien YouTube',
-                      errorText: _erreurLien,
-                      isDense: true,
-                      border: const OutlineInputBorder(),
-                    ),
+            child: android
+                ? Column(
+                    children: [
+                      lien,
+                      Row(
+                        children: [
+                          Expanded(child: bilan),
+                          ...boutons,
+                        ],
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: lien),
+                      const SizedBox(width: 16),
+                      bilan,
+                      ...boutons,
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(onPressed: _ouvrir, child: const Text('Ouvrir')),
-                const SizedBox(width: 16),
-                ValueListenableBuilder(
-                  valueListenable: widget.journal.bilan,
-                  builder: (_, b, _) => Text(
-                    [_compte(b.videos, 'vidéo'), _compte(b.pubs, 'pub'), _compte(b.echecs, 'échec')].join(' · '),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Mettre à jour les filtres',
-                  onPressed: _chargement ? null : () => _chargerFiltres(nouveaux: true),
-                  icon: const Icon(Icons.refresh),
-                ),
-                IconButton(
-                  tooltip: 'Ouvrir le dossier du journal',
-                  onPressed: () => Process.run('explorer', [widget.journal.fichier.parent.path]),
-                  icon: const Icon(Icons.folder_open),
-                ),
-              ],
-            ),
           ),
           if (_erreurFiltres case final erreur?)
             Padding(

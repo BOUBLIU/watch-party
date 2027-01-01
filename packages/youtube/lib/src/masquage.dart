@@ -5,12 +5,15 @@ import 'filtres.dart';
 /// Les noms sous lesquels uBlock range les règles qui valent pour www.youtube.com.
 const _sites = ['www.youtube.com', 'youtube.com', 'com', '*', 'www.youtube.*', 'youtube.*'];
 
+/// Et en plus pour m.youtube.com, la version des téléphones.
+const _sitesMobiles = ['m.youtube.com', 'm.youtube.*'];
+
 /// Les éléments de YouTube à masquer (cartes sponsorisées, bandeaux) d'après
 /// les [listes] d'uBlock, exceptions retirées.
 ///
 /// Les règles qui demandent plus que du CSS (chercher un texte…) sont laissées
 /// de côté : pour YouTube, il n'y en a que pour les télés.
-List<String> reglesMasquage(List<String> listes) {
+List<String> reglesMasquage(List<String> listes, {bool mobile = false}) {
   final regles = <String>{}, exceptions = <String>{};
   try {
     for (final liste in listes) {
@@ -20,7 +23,7 @@ List<String> reglesMasquage(List<String> listes) {
         'selectorListRefs': List renvois,
         'hostnames': List sites,
       } = jsonDecode(liste) as Map<String, dynamic>;
-      for (final site in _sites) {
+      for (final site in [..._sites, if (mobile) ..._sitesMobiles]) {
         final i = sites.indexOf(site);
         if (i < 0) continue;
         for (final n in (jsonDecode('[${groupes[renvois[i] as int]}]') as List).cast<int>()) {
