@@ -766,8 +766,15 @@ class GameEngine {
 
   // ------------------------------------------------------------- Vue
 
-  Map<String, dynamic> _ratingView(EpisodeRec rec, String me, {Map<String, String>? posters}) {
+  Map<String, dynamic> _ratingView(
+    EpisodeRec rec,
+    String me, {
+    Map<String, String>? posters,
+    Map<String, List<Moment>>? moments,
+    Map<String, int>? myProposals,
+  }) {
     final revealed = ratingsRevealed(rec);
+    final problem = _betTargetProblem(rec);
     final poster = rec.info.poster ?? posters?[rec.info.metaId];
     return {
       'key': rec.key,
@@ -780,7 +787,8 @@ class GameEngine {
       'poster': ?poster,
       // Moments préférés notés pendant cet épisode (frise).
       'moments': [
-        for (final m in data.moments.where((m) => m.videoId == rec.key))
+        for (final m
+            in moments == null ? data.moments.where((m) => m.videoId == rec.key) : moments[rec.key] ?? const <Moment>[])
           {'author': nameOf(m.userId), 'mine': m.userId == me, 'position': m.position, 'note': ?m.note},
       ],
       'watchedTogetherAt': rec.watchedTogetherAt,
@@ -788,9 +796,11 @@ class GameEngine {
       'bigDisagreement': bigDisagreement(rec),
       // Paris sur l'épisode suivant : encore possibles ? combien il m'en reste ?
       if (rec.info.nextLabel != null) 'nextLabel': rec.info.nextLabel,
-      'canPropose': _betTargetProblem(rec) == null,
-      'betsBlocked': ?_betTargetProblem(rec),
-      'proposalsLeft': _proposalsLeft(rec, me),
+      'canPropose': problem == null,
+      'betsBlocked': ?problem,
+      'proposalsLeft': myProposals == null
+          ? _proposalsLeft(rec, me)
+          : GameConfig.betsPerPersonPerEpisode - (myProposals[rec.key] ?? 0),
       'mine': rec.ratings[me]?.toJson(),
       // La note de l'autre reste cachée tant que tout le monde n'a pas voté.
       'others': {
@@ -801,17 +811,23 @@ class GameEngine {
   }
 
   /// Ce que voit un joueur (les secrets de l'autre sont masqués).
-  Map<String, dynamic> view(String me) {
-    final together = data.episodes.values.where((e) => e.watchedTogetherAt != null).toList()
-      ..sort((a, b) => b.watchedTogetherAt!.compareTo(a.watchedTogetherAt!));
+  Map<String, dynamic> view(String me) => _view(me, _SharedView(this));
+
+  /// Vues de plusieurs joueurs d'un coup (une par joueur, même s'il a
+  /// plusieurs appareils) : la partie commune à tous (stats, souvenirs,
+  /// cartes de série) n'est calculée qu'une fois.
+  Map<String, Map<String, dynamic>> views(Iterable<String> users) {
+    final shared = _SharedView(this);
+    return {for (final u in users.toSet()) u: _view(u, shared)};
+  }
+
+  Map<String, dynamic> _view(String me, _SharedView shared) {
     final myLedger = data.ledger.where((e) => e.userId == me).toList().reversed.take(300);
-    // Affiche d'une série : celle d'un de ses épisodes, sinon celle du pacte.
-    final posters = <String, String>{
-      for (final p in data.pacts.values)
-        if (p.poster != null) p.metaId: p.poster!,
-      for (final e in data.episodes.values)
-        if (e.info.poster != null) e.info.metaId: e.info.poster!,
-    };
+    final myProposals = <String, int>{};
+    for (final b in data.bets) {
+      if (b.authorId == me) myProposals[b.sourceKey] = (myProposals[b.sourceKey] ?? 0) + 1;
+    }
+    final betGains = _betGains(me);
     return {
       'me': me,
       'players': [
@@ -821,7 +837,10 @@ class GameEngine {
       'ledger': [for (final e in myLedger) e.toJson()],
       // Tout ce que vous avez vu ensemble, du plus récent au plus ancien
       // (frise, notes, écran de fin d'épisode).
-      'episodes': [for (final e in together.take(GameConfig.timelineSize)) _ratingView(e, me, posters: posters)],
+      'episodes': [
+        for (final e in shared.timeline)
+          _ratingView(e, me, posters: shared.posters, moments: shared.moments, myProposals: myProposals),
+      ],
       'shop': {
         // On ne voit en achat que les offres de l'autre.
         'forSale': [
@@ -848,17 +867,46 @@ class GameEngine {
             ],
           },
       ],
-      'stats': stats(),
-      'yearStats': stats(year: DateTime.fromMillisecondsSinceEpoch(now()).year),
-      'memories': memories(),
-      'seriesCards': seriesCards(),
-      'moments': [for (final m in data.moments.reversed.take(100)) _momentView(m)],
+      'stats': shared.stats,
+      'yearStats': shared.yearStats,
+      'memories': shared.memories,
+      'seriesCards': shared.seriesCards,
+      'moments': shared.momentViews,
       'bets': [
         for (final bet in data.bets.where((b) => b.status != BetStatus.replaced).toList().reversed.take(80))
-          _betView(bet, me),
+          _betView(bet, me, betGains),
       ],
       'notices': [for (final n in data.notices.where((n) => n.toUserId == me).toList().reversed.take(50)) n.toJson()],
       'swipe': swipe.view(me),
     };
   }
+}
+
+/// Partie de la vue du jeu identique pour tous les joueurs : calculée une
+/// seule fois quand le salon envoie la vue à chaque appareil.
+class _SharedView {
+  _SharedView(GameEngine g) {
+    final together = g.data.episodes.values.where((e) => e.watchedTogetherAt != null).toList()
+      ..sort((a, b) => b.watchedTogetherAt!.compareTo(a.watchedTogetherAt!));
+    timeline = together.take(GameConfig.timelineSize).toList();
+    // Affiche d'une série : celle d'un de ses épisodes, sinon celle du pacte.
+    posters = {
+      for (final p in g.data.pacts.values)
+        if (p.poster != null) p.metaId: p.poster!,
+      for (final e in g.data.episodes.values)
+        if (e.info.poster != null) e.info.metaId: e.info.poster!,
+    };
+    moments = _momentsByVideo(g.data.moments);
+    stats = g.stats();
+    yearStats = g.stats(year: DateTime.fromMillisecondsSinceEpoch(g.now()).year);
+    memories = g.memories();
+    seriesCards = g.seriesCards();
+    momentViews = [for (final m in g.data.moments.reversed.take(100)) g._momentView(m, moments)];
+  }
+
+  late final List<EpisodeRec> timeline;
+  late final Map<String, String> posters;
+  late final Map<String, List<Moment>> moments;
+  late final Map<String, dynamic> stats, yearStats;
+  late final List<Map<String, dynamic>> memories, seriesCards, momentViews;
 }
