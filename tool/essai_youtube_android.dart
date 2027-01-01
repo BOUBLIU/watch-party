@@ -1,0 +1,133 @@
+// Essai de l'onglet YouTube dans le vrai Choupiflix, sur un téléphone simulé (lancé
+// par .github/workflows/essai-youtube.yml, jamais dans l'app publiée) :
+//   flutter build apk --release -t tool/essai_youtube_android.dart
+// Le résultat sort dans le journal du téléphone, lignes « ESSAI ».
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:watch_party/main.dart';
+import 'package:watch_party/models.dart';
+import 'package:watch_party/room_controller.dart';
+import 'package:watch_party/services/diag.dart';
+import 'package:watch_party/services/library.dart';
+import 'package:watch_party/services/settings.dart';
+import 'package:watch_party/sync/sync_client.dart';
+import 'package:watch_party/sync/sync_server.dart';
+import 'package:watch_party/ui/youtube/youtube_tab.dart';
+
+var _echecs = 0;
+
+// ignore: avoid_print
+void _noter(String ligne) => print('ESSAI $ligne');
+
+void _verifier(String quoi, bool vrai) {
+  _noter('${vrai ? 'OK    ' : 'ECHEC '} $quoi');
+  if (!vrai) _echecs++;
+}
+
+T? _trouver<T extends Widget>([bool Function(T w)? ok]) {
+  T? trouve;
+  void visiter(Element e) {
+    if (trouve != null) return;
+    final w = e.widget;
+    w is T && (ok == null || ok(w)) ? trouve = w : e.visitChildren(visiter);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visiter);
+  return trouve;
+}
+
+Future<bool> _attendre(bool Function() vrai, {int secondes = 60}) async {
+  for (var i = 0; i < secondes * 4; i++) {
+    if (vrai()) return true;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+  }
+  return false;
+}
+
+/// Le bouton « Retour », tel qu'Android le transmet.
+void _retour() {
+  const canal = SystemChannels.navigation;
+  ServicesBinding.instance.channelBuffers.push(
+    canal.name,
+    canal.codec.encodeMethodCall(const MethodCall('popRoute')),
+    (_) {},
+  );
+}
+
+/// La page du navigateur est à l'écran.
+bool _page() => _trouver<AndroidViewSurface>() != null;
+
+/// Le navigateur d'Android garde ses données ici dès qu'il démarre.
+bool _navigateurLance(Directory app) => Directory('${app.path}/app_webview').existsSync();
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
+  await Diag.init();
+  FlutterError.onError = (d) => _verifier('aucune erreur d\'affichage : ${d.exceptionAsString()}', false);
+  final (settings, library) = await (Settings.load(), Library.load()).wait;
+  settings
+    ..onboarded = true
+    ..launchAnimation = false
+    ..autoTailscale = false;
+  final room = RoomController(settings, library);
+  runApp(WatchPartyApp(room: room));
+  try {
+    await _essai(settings, room).timeout(const Duration(minutes: 6));
+  } catch (e, pile) {
+    _verifier('essai mené au bout : $e\n$pile', false);
+  }
+  _noter('FIN $_echecs');
+}
+
+Future<void> _essai(Settings settings, RoomController room) async {
+  final app = Directory.systemTemp.parent;
+  await Future<void>.delayed(const Duration(seconds: 6));
+  _verifier('éteint par défaut', !settings.youtubeTab.value);
+  _verifier('éteint : pas d\'onglet', _trouver<Text>((t) => t.data == 'YouTube') == null);
+  _verifier('éteint : aucun navigateur', !_navigateurLance(app));
+
+  // Le salon de l'autre, avec la vraie connexion.
+  final serveur = SyncServer();
+  await serveur.start(port: 0);
+  final autre = SyncClient(host: '127.0.0.1', port: serveur.port!, code: serveur.code);
+  await autre.connect(name: 'Boub', isHost: true);
+  await room.join('127.0.0.1:${serveur.port}', serveur.code);
+  _verifier('salon rejoint', await _attendre(() => room.inRoom));
+
+  settings.youtubeTab.value = true;
+  await Future<void>.delayed(const Duration(seconds: 1));
+  _verifier('allumé, pas ouvert : aucun navigateur', !_navigateurLance(app));
+  void lancer(String id) => autre.send({'type': 'load', 'media': MediaInfo.youtube(id, title: 'Essai').toJson()});
+  lancer('aqz-KE-bpKQ');
+  _verifier('vidéo du salon : l\'onglet s\'ouvre tout seul', await _attendre(() => _trouver<YoutubeTab>() != null));
+  _verifier('vidéo du salon : page affichée', await _attendre(_page));
+  final panne = _trouver<Text>((t) => t.data == 'YouTube indisponible');
+  if (panne != null) return _verifier('pas de panne', false);
+  _verifier('la page dit montrer la vidéo', await _attendre(() => room.youtube.watching));
+  _verifier('suivie, sans film en cours', room.youtube.together && room.current == null);
+  await Future<void>.delayed(const Duration(seconds: 5));
+  _noter('       attente : ${room.youtube.waitingFor}, lecture : ${room.remote.playing}');
+
+  // « Retour » : d'abord dans la page, puis l'accueil de Choupiflix, sans fermer l'app.
+  var retours = 0;
+  while (_trouver<YoutubeTab>() != null && retours++ < 10) {
+    _retour();
+    await Future<void>.delayed(const Duration(seconds: 2));
+  }
+  _verifier('Retour mène à l\'accueil ($retours fois)', _trouver<YoutubeTab>() == null);
+  _verifier('onglet quitté : page fermée, salon en pause', !_page() && !room.remote.playing);
+
+  lancer('dQw4w9WgXcQ');
+  _verifier('une autre vidéo : l\'onglet se rouvre', await _attendre(_page));
+  settings.youtubeTab.value = false;
+  await Future<void>.delayed(const Duration(seconds: 2));
+  _verifier('éteint : onglet retiré', _trouver<Text>((t) => t.data == 'YouTube') == null && !_page());
+  await room.leave();
+  await autre.close();
+  await serveur.stop();
+}

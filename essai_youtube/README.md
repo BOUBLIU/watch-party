@@ -1,7 +1,7 @@
 # Essai YouTube
 
 App d'essai Windows et Android : la page YouTube normale, avec les filtres uBlock. Elle sert à savoir si ça tient
-avant de l'ajouter à Choupiflix (fait sous Windows, à l'essai sous Android). Conception :
+avant de l'ajouter à Choupiflix (fait : elle sert encore à isoler une panne). Conception :
 [docs/superpowers/specs/2026-12-28-essai-youtube-design.md](../docs/superpowers/specs/2026-12-28-essai-youtube-design.md).
 
 Le code YouTube est dans `packages/youtube`, partagé avec l'onglet de Choupiflix. Ici : seulement l'écran d'essai,

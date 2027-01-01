@@ -14,7 +14,7 @@ import '../common/components.dart';
 import '../common/theme.dart';
 import 'youtube_room_bar.dart';
 
-/// Onglet YouTube (Windows), pour regarder seul·e ou avec le salon.
+/// Onglet YouTube, pour regarder seul·e ou avec le salon.
 ///
 /// Seul fichier de l'app qui connaît le paquet `youtube` (vérifié par
 /// `test/rules/youtube_test.dart`). Rien de YouTube ne démarre avant que cet
@@ -25,6 +25,7 @@ class YoutubeTab extends StatefulWidget {
     required this.filmOpen,
     required this.testMode,
     this.youtube,
+    this.onExit,
     this.newClient = http.Client.new,
   });
 
@@ -37,6 +38,9 @@ class YoutubeTab extends StatefulWidget {
   /// Le salon, pour regarder à deux.
   final YoutubeRoom? youtube;
 
+  /// Bouton « Retour » d'un téléphone, quand il n'y a plus de page à quitter.
+  final VoidCallback? onExit;
+
   /// Remplacé dans les tests.
   final http.Client Function() newClient;
 
@@ -46,11 +50,13 @@ class YoutubeTab extends StatefulWidget {
 
 class _YoutubeTabState extends State<YoutubeTab> {
   static const _channel = MethodChannel('choupiflix/youtube');
+  final _android = defaultTargetPlatform == TargetPlatform.android;
 
   late final _session = SessionYoutube(
     dossier: _folder,
     client: widget.newClient(),
-    demarrerMoteur: () => _channel.invokeMethod('start'),
+    // Sous Android, le navigateur est celui du système : il ne démarre qu'avec la page.
+    demarrerMoteur: _android ? null : () => _channel.invokeMethod('start'),
     noter: (message) => Diag.log('YouTube : $message'),
   );
   final _page = CommandesPage();
@@ -58,6 +64,19 @@ class _YoutubeTabState extends State<YoutubeTab> {
   /// La vidéo de la page, suivie seulement pour la regarder à deux.
   late final LecteurYoutube? _player = widget.youtube == null ? null : LecteurYoutube();
   late final _screen = _Screen(_player!, _openVideo);
+
+  /// Rien ne joue dans la page : un film est ouvert, ou (téléphone) l'app n'est plus à l'écran.
+  late final _suspended = ValueNotifier(widget.filmOpen.value);
+  AppLifecycleListener? _lifecycle;
+  bool _hidden = false;
+
+  void _updateSuspended() => _suspended.value = _hidden || widget.filmOpen.value;
+
+  void _setHidden(bool hidden) {
+    _hidden = hidden;
+    widget.youtube?.away = hidden;
+    _updateSuspended();
+  }
 
   /// Vidéo affichée, pour la rouvrir quand la page est recréée (filtres changés).
   String? _videoId;
@@ -73,6 +92,10 @@ class _YoutubeTabState extends State<YoutubeTab> {
   void initState() {
     super.initState();
     unawaited(_session.ouvrir());
+    widget.filmOpen.addListener(_updateSuspended);
+    if (_android) {
+      _lifecycle = AppLifecycleListener(onHide: () => _setHidden(true), onShow: () => _setHidden(false));
+    }
     final youtube = widget.youtube;
     if (youtube == null) return;
     _player!
@@ -92,6 +115,10 @@ class _YoutubeTabState extends State<YoutubeTab> {
       widget.youtube!.detach(_screen);
       player.dispose();
     }
+    _lifecycle?.dispose();
+    widget.youtube?.away = false;
+    widget.filmOpen.removeListener(_updateSuspended);
+    _suspended.dispose();
     _session.dispose();
     super.dispose();
   }
@@ -113,8 +140,20 @@ class _YoutubeTabState extends State<YoutubeTab> {
     _session.signalerPanne(reason);
   }
 
+  Future<void> _back() async {
+    if (!await _page.reculer() && mounted) widget.onExit?.call();
+  }
+
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_android,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) unawaited(_back());
+    },
+    child: _content(),
+  );
+
+  Widget _content() => ListenableBuilder(
     listenable: _session,
     builder: (context, _) {
       final browser = _session.navigateur, filters = _session.filtres, failure = _session.panne;
@@ -167,7 +206,7 @@ class _YoutubeTabState extends State<YoutubeTab> {
               demande: _request,
               lecteur: _player,
               commandes: _page,
-              suspendu: widget.filmOpen,
+              suspendu: _suspended,
               onAdresse: (url) => _videoId = idVideo('$url'),
               onPanne: _onFailure,
             ),
@@ -188,18 +227,37 @@ class _YoutubeTabState extends State<YoutubeTab> {
           IconButton(tooltip: 'Recharger la page', onPressed: _page.recharger, icon: const Icon(Icons.refresh)),
           if (roomBar != null) Flexible(flex: 2, child: roomBar),
           const Spacer(),
-          Flexible(
-            child: TextButton(
-              onPressed: busy ? null : () => unawaited(_session.mettreAJour()),
-              child: const Text('Mettre à jour les filtres', overflow: TextOverflow.ellipsis),
+          if (_android)
+            PopupMenuButton<void>(
+              tooltip: 'Filtres',
+              icon: const Icon(Icons.more_vert),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  enabled: !busy,
+                  onTap: () => unawaited(_session.mettreAJour()),
+                  child: const Text('Mettre à jour les filtres'),
+                ),
+                PopupMenuItem(
+                  enabled: !busy && _session.peutRevenir,
+                  onTap: () => unawaited(_session.revenir()),
+                  child: const Text('Filtres précédents'),
+                ),
+              ],
+            )
+          else ...[
+            Flexible(
+              child: TextButton(
+                onPressed: busy ? null : () => unawaited(_session.mettreAJour()),
+                child: const Text('Mettre à jour les filtres', overflow: TextOverflow.ellipsis),
+              ),
             ),
-          ),
-          Flexible(
-            child: TextButton(
-              onPressed: busy || !_session.peutRevenir ? null : () => unawaited(_session.revenir()),
-              child: const Text('Filtres précédents', overflow: TextOverflow.ellipsis),
+            Flexible(
+              child: TextButton(
+                onPressed: busy || !_session.peutRevenir ? null : () => unawaited(_session.revenir()),
+                child: const Text('Filtres précédents', overflow: TextOverflow.ellipsis),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

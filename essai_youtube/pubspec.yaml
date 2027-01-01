@@ -9,8 +9,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # La partie Android du navigateur, à l'essai ici seulement : Choupiflix ne l'a pas.
-  flutter_inappwebview_android: 1.2.0-beta.3
   http: ^1.7.0
   material_ui: ^1.1.0
   path_provider: ^2.1.7

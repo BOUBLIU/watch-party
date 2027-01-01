@@ -10,6 +10,7 @@ import '../../room_controller.dart';
 import '../../services/addons.dart';
 import '../../services/diag.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/settings.dart';
@@ -257,7 +258,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ],
               ]),
-              if (Platform.isWindows) _section('YouTube', [YoutubeTabSwitch(settings: settings)]),
+              if (Platform.isWindows || Platform.isAndroid) _section('YouTube', [YoutubeTabSwitch(settings: settings)]),
               _section('Lecture', [
                 const Text('Qualité choisie automatiquement'),
                 const SizedBox(height: 8),
@@ -720,7 +721,7 @@ class _ReceivedDiagnostics extends StatelessWidget {
   );
 }
 
-/// Interrupteur de l'onglet YouTube (Windows). L'écran principal le suit en direct.
+/// Interrupteur de l'onglet YouTube. L'écran principal le suit en direct.
 class YoutubeTabSwitch extends StatelessWidget {
   const YoutubeTabSwitch({super.key, required this.settings});
   final Settings settings;
@@ -731,8 +732,11 @@ class YoutubeTabSwitch extends StatelessWidget {
     builder: (context, on, _) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: const Text('Onglet YouTube'),
-      subtitle: const Text(
-        'Pour regarder YouTube seul·e ou avec le salon, avec les filtres d\'uBlock. Éteint, rien de YouTube ne démarre.',
+      subtitle: Text(
+        settings.testMode && defaultTargetPlatform == TargetPlatform.android
+            ? 'Pas disponible en mode test sur cet appareil.'
+            : 'Pour regarder YouTube seul·e ou avec le salon, avec les filtres d\'uBlock. '
+                  'Éteint, rien de YouTube ne démarre.',
       ),
       value: on,
       onChanged: (v) => settings.youtubeTab.value = v,

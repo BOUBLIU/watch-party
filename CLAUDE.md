@@ -15,7 +15,7 @@ Le PC de l'hôte fait tourner le salon (serveur WebSocket) ; l'invitée s'y conn
   Ne dépend jamais de `sync/` ni de `ui/`.
 - `lib/ui/` : les écrans, par sujet : `common/` (thème, composants), `app/` (coque, démarrage, mises à jour),
   `catalog/` (accueil, fiches, sources), `player/` (lecteur), `room/` (salon, discussion), `game/`,
-  `swipe/`, `settings/`, `youtube/` (onglet YouTube, Windows seulement).
+  `swipe/`, `settings/`, `youtube/` (onglet YouTube).
 - `packages/youtube/` : tout le code YouTube (navigateur intégré, filtres uBlock). Il ne connaît rien de
   Choupiflix ; seul `lib/ui/youtube/youtube_tab.dart` l'importe. `essai_youtube/` : son app d'essai.
 - `test/` : même rangement que `lib/` (`game/`, `room/`, `services/`, `sync/`, `ui/`), plus `rules/` (règles du code).

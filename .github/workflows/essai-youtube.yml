@@ -14,6 +14,9 @@ on:
       - "lib/room_controller.dart"
       - "test/room/**"
       - "tool/essai_onglet_youtube.dart"
+      - "tool/essai_youtube_android.dart"
+      - "android/**"
+      - "lib/ui/settings/settings_page.dart"
       - "windows/**"
       - "pubspec.lock"
       - ".github/workflows/essai-youtube.yml"
@@ -140,7 +143,7 @@ jobs:
       - run: flutter test integration_test -d windows --dart-define=VERSION_FILTRES="$(git ls-remote https://github.com/uBlockOrigin/uBOL-home refs/heads/main | cut -f1)"
         shell: bash
 
-  # L'app d'essai pour téléphone. Choupiflix, lui, n'a encore rien de YouTube sous Android.
+  # L'app d'essai pour téléphone.
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -165,7 +168,7 @@ jobs:
   # Le vrai navigateur d'Android, sur un téléphone simulé.
   telephone:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -201,6 +204,25 @@ jobs:
           "$ANDROID_HOME/platform-tools/adb" shell dumpsys webviewupdate | head -5
       - run: flutter test integration_test -d emulator-5554 --dart-define=VERSION_FILTRES="$(git ls-remote https://github.com/uBlockOrigin/uBOL-home refs/heads/main | cut -f1)"
         timeout-minutes: 20
+      # Le vrai Choupiflix, en version finale, comme celle qui sera installée.
+      - name: Choupiflix sur le téléphone
+        timeout-minutes: 20
+        working-directory: .
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          flutter pub get
+          flutter build apk --release --target-platform android-x64 -t tool/essai_youtube_android.dart
+          "$adb" logcat -c
+          "$adb" install -r build/app/outputs/flutter-apk/app-release.apk
+          "$adb" shell pm grant com.boubliu.watch_party android.permission.POST_NOTIFICATIONS
+          "$adb" shell am start -n com.boubliu.watch_party/.MainActivity
+          for i in $(seq 1 100); do
+            "$adb" logcat -d -s flutter | grep -o "ESSAI .*" > "$RUNNER_TEMP/essai.txt" || true
+            if grep -q "^ESSAI FIN" "$RUNNER_TEMP/essai.txt"; then break; fi
+            sleep 4
+          done
+          cat "$RUNNER_TEMP/essai.txt"
+          grep -q "^ESSAI FIN 0" "$RUNNER_TEMP/essai.txt"
       - name: Journal du téléphone
         if: failure()
         timeout-minutes: 2

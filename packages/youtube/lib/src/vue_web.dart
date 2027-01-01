@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_inappwebview_android/flutter_inappwebview_android.dart';
 import 'package:flutter_inappwebview_platform_interface/flutter_inappwebview_platform_interface.dart';
 import 'package:flutter_inappwebview_windows/flutter_inappwebview_windows.dart';
 
@@ -64,11 +65,12 @@ class Navigateur {
   /// `null` si WebView2 manque sur ce PC, ou si le navigateur du téléphone est
   /// trop ancien : les filtres passeraient après la page, donc après les pubs.
   ///
-  /// Sous Android, l'app doit ajouter elle-même `flutter_inappwebview_android`,
-  /// et les données restent dans le dossier commun du navigateur.
+  /// Sous Android, cookies et réglages sont dans le dossier du système, le
+  /// même pour toute l'app : [dossier] n'y change rien.
   static Future<Navigateur?> creer(String dossier) async {
     if (_ouverts[dossier] case final deja?) return deja;
     if (_android) {
+      if (InAppWebViewPlatform.instance == null) AndroidInAppWebViewPlatform.registerWith();
       final fonctions = PlatformWebViewFeature.static();
       if (!await fonctions.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null;
       return _ouverts[dossier] = Navigateur._(dossier, null);
@@ -98,6 +100,27 @@ class CommandesPage {
 
   Future<void> retour() => _essayer((c) => c.goBack());
   Future<void> accueil() => _essayer((c) => c.loadUrl(urlRequest: URLRequest(url: WebUri(siteYoutube))));
+
+  /// Le bouton « Retour » d'un téléphone : sort du plein écran, ou revient à
+  /// la page d'avant. Faux s'il n'y a plus rien à quitter.
+  Future<bool> reculer() async {
+    final c = _controleur;
+    if (c == null) return false;
+    try {
+      final pleinEcran = await c.evaluateJavascript(
+        source:
+            '(() => { const oui = !!document.fullscreenElement; if (oui) document.exitFullscreen(); return oui; })()',
+      );
+      if (pleinEcran == true) return true;
+      if (!await c.canGoBack()) return false;
+      await c.goBack();
+      return true;
+    } catch (e) {
+      debugPrint('Page YouTube : retour sans effet ($e)'); // Page en train de se fermer.
+      return false;
+    }
+  }
+
   Future<void> recharger() => _essayer((c) => c.reload());
 
   Future<void> _essayer(Future<void> Function(PlatformInAppWebViewController c) action) async {

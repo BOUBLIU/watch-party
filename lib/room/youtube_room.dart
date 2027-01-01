@@ -117,11 +117,12 @@ class YoutubeRoom extends ChangeNotifier {
       if (launched) {
         _aside = false;
         _open();
+        if (_away) unavailable();
       } else if (!_onVideo && _opening == null) {
         unavailable(); // onglet fermé, ou de son côté : inutile de nous attendre
       }
     }
-    if (_onVideo && _declared == _version) unawaited(_sync?.apply());
+    if (_onVideo && _declared == _version && !_away) unawaited(_sync?.apply());
     _refresh();
     return launched;
   }
@@ -149,6 +150,22 @@ class YoutubeRoom extends ChangeNotifier {
     if (_declared == _version) return;
     _declared = _version;
     send({'type': 'ready', 'version': _version});
+  }
+
+  bool _away = false;
+
+  /// Téléphone : l'app n'est plus à l'écran, rien n'y joue. Comme quitter
+  /// l'onglet : tout le salon se met en pause, et l'autre peut continuer sans
+  /// nous attendre. De retour, on rejoint la vidéo là où elle en est.
+  set away(bool value) {
+    if (value == _away) return;
+    _away = value;
+    if (!value || !together || _screen == null) return;
+    if (_declared != _version) unavailable();
+    if (_onVideo || _opening != null) _pauseRoom();
+    unawaited(_screen!.pause());
+    _loadingSince = 0;
+    reportLoading(false);
   }
 
   // ------------------------------------------------------------- Onglet
@@ -276,7 +293,7 @@ class YoutubeRoom extends ChangeNotifier {
   /// les micro-coupures : tout le monde attend.
   void _reportLoading() {
     final s = _screen;
-    if (s == null || !together) {
+    if (s == null || !together || _away) {
       _loadingSince = 0;
       return;
     }
@@ -296,6 +313,10 @@ class YoutubeRoom extends ChangeNotifier {
     changed();
     final s = _screen, sync = _sync;
     if (s == null || sync == null || !together) return;
+    if (_away) {
+      if (s.playing) await s.pause();
+      return;
+    }
     if (!_onVideo) {
       // Une autre vidéo que celle du salon (enchaînement automatique) : elle attend.
       if (s.videoId != null && _opening == null && s.playing) await s.pause();
