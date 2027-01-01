@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models.dart';
+import 'diag.dart';
+import 'secret_links.dart';
 
 /// Addon Stremio installé : une URL de manifeste et ce qu'il sait faire.
 class Addon {
@@ -22,25 +24,38 @@ class Addon {
 /// Client minimal du protocole des addons Stremio.
 /// Doc : https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md
 class AddonService {
-  AddonService({http.Client? client}) : _http = client ?? http.Client();
+  AddonService({http.Client? client, DateTime Function()? now})
+    : _http = client ?? http.Client(),
+      _now = now ?? DateTime.now;
 
   /// Catalogue Stremio officiel (modifiable à la compilation, pour les tests).
   static const cinemeta = String.fromEnvironment('CINEMETA', defaultValue: 'https://v3-cinemeta.strem.io');
   final http.Client _http;
-  final _manifests = <String, Addon>{};
+  final DateTime Function() _now;
+
+  /// Manifestes déjà lus (ou en cours de lecture) : une seule requête par addon.
+  final _manifests = <String, Future<Addon>>{};
 
   /// Cache mémoire des catalogues et fiches (30 min) : changer d'onglet ou
-  /// revenir sur une fiche est instantané et ne refait pas de requête.
-  final _cache = <String, (DateTime, Object?)>{};
+  /// revenir sur une fiche est instantané et ne refait pas de requête. Une
+  /// requête en cours est partagée ; un échec n'est pas gardé.
+  final _cache = <String, (DateTime, Future<Object?>)>{};
   static const _cacheTtl = Duration(minutes: 30);
 
-  Future<Object?> _getCached(String url) async {
+  Future<Object?> _getCached(String url) {
     final hit = _cache[url];
-    if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) return hit.$2;
-    final value = await _get(url);
-    _cache[url] = (DateTime.now(), value);
-    return value;
+    if (hit != null && _now().difference(hit.$1) < _cacheTtl) return hit.$2;
+    final f = _get(url);
+    _cache[url] = (_now(), f);
+    _forgetOnError(f, () {
+      if (identical(_cache[url]?.$2, f)) _cache.remove(url);
+    });
+    return f;
   }
+
+  /// Retire une requête ratée du cache (l'erreur reste rendue à qui l'attend).
+  static void _forgetOnError(Future<Object?> f, void Function() forget) =>
+      unawaited(f.then<void>((_) {}, onError: (Object _) => forget()));
 
   /// Transforme ce que l'utilisateur colle (lien `stremio://`, URL avec ou sans
   /// `/manifest.json`) en URL de base.
@@ -91,10 +106,24 @@ class AddonService {
     return jsonDecode(body);
   }
 
-  Future<Addon> manifest(String input) async {
+  Future<Addon> manifest(String input) {
     final base = normalize(input);
     final cached = _manifests[base];
     if (cached != null) return cached;
+    final f = _fetchManifest(base);
+    _manifests[base] = f;
+    _forgetOnError(f, () {
+      if (identical(_manifests[base], f)) _manifests.remove(base);
+    });
+    return f;
+  }
+
+  /// Lit à l'avance le manifeste de chaque addon (au démarrage) : la première
+  /// recherche de sources fait alors un aller-retour réseau au lieu de deux.
+  Future<void> warmUp(List<String> addonUrls) =>
+      Future.wait(addonUrls.map((u) => manifest(u).then<void>((_) {}, onError: (Object _) {}))).then((_) {});
+
+  Future<Addon> _fetchManifest(String base) async {
     final json = await _get('$base/manifest.json');
     if (json is! Map) throw Exception('Manifeste invalide');
     final resources = <String>{};
@@ -108,7 +137,6 @@ class AddonService {
       resources: resources,
       types: {for (final t in (json['types'] as List? ?? const [])) t.toString()},
     );
-    _manifests[base] = addon;
     return addon;
   }
 
@@ -133,17 +161,45 @@ class AddonService {
 
   // -------------------------------------------------------------- Sources
 
+  /// Sources déjà cherchées, gardées [streamCacheTtl] : la fiche les cherche
+  /// dès son ouverture, et « Lecture » les trouve prêtes. Une recherche en
+  /// cours est partagée (fiche, bouton, autre appareil du salon).
+  final _streamCache = <String, (DateTime, Future<StreamResults>)>{};
+  static const streamCacheTtl = Duration(minutes: 10);
+
   /// Interroge tous les addons en parallèle. Les erreurs d'un addon
-  /// n'empêchent pas d'afficher les résultats des autres.
-  Future<StreamResults> streams(List<String> addonUrls, String type, String videoId) async {
+  /// n'empêchent pas d'afficher les résultats des autres. [fresh] : ignore les
+  /// sources gardées (une source vient de lâcher, il faut une liste à jour).
+  Future<StreamResults> streams(List<String> addonUrls, String type, String videoId, {bool fresh = false}) {
+    final key = '$type|$videoId|${addonUrls.join(' ')}';
+    final now = _now();
+    _streamCache.removeWhere((_, v) => now.difference(v.$1) >= streamCacheTtl);
+    final hit = _streamCache[key];
+    if (!fresh && hit != null) return hit.$2;
+    final f = _searchStreams(addonUrls, type, videoId);
+    _streamCache[key] = (now, f);
+    // Rien trouvé (addon en panne, réseau coupé) : on recherchera la prochaine fois.
+    unawaited(
+      f.then((r) {
+        if (r.streams.isEmpty && identical(_streamCache[key]?.$2, f)) _streamCache.remove(key);
+      }),
+    );
+    return f;
+  }
+
+  Future<StreamResults> _searchStreams(List<String> addonUrls, String type, String videoId) async {
     final errors = <String>[];
+    final timings = <String>[];
+    final start = _now();
     final lists = await Future.wait(
       addonUrls.map((url) async {
+        final t0 = _now();
         try {
           final addon = await manifest(url);
           if (!addon.supports('stream', type)) return <StreamSource>[];
           final json = await _get('${addon.baseUrl}/stream/$type/${Uri.encodeComponent(videoId)}.json');
           final list = json is Map ? json['streams'] : null;
+          timings.add('${_label(addon)} ${_seconds(_now().difference(t0))}');
           if (list is! List) return <StreamSource>[];
           return list.map((s) => StreamSource.fromJson(addon.name, s)).whereType<StreamSource>().toList();
         } catch (e) {
@@ -155,8 +211,17 @@ class AddonService {
     final all = lists.expand((l) => l).toList();
     // Les sources lisibles d'abord, dans l'ordre des addons.
     all.sort((a, b) => (b.playable ? 1 : 0) - (a.playable ? 1 : 0));
+    // Mesure lisible dans le journal : quel addon fait attendre (noms seulement, aucun lien).
+    Diag.log(
+      LinkSecrets.redact('Sources : ${all.length} en ${_seconds(_now().difference(start))} (${timings.join(' · ')})'),
+    );
     return StreamResults(all, errors);
   }
+
+  /// Nom d'addon pour le journal : jamais son lien (il contient la clé).
+  static String _label(Addon a) => a.name == a.baseUrl ? Uri.parse(a.baseUrl).host : a.name;
+
+  static String _seconds(Duration d) => '${(d.inMilliseconds / 1000).toStringAsFixed(1).replaceAll('.', ',')} s';
 
   /// Sous-titres en ligne : addons installés + OpenSubtitles (gratuit, sans compte).
   Future<List<SubtitleSource>> subtitles(List<String> addonUrls, String type, String videoId) async {

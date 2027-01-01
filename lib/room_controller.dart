@@ -76,6 +76,9 @@ class RoomController extends ChangeNotifier {
       }),
     ]);
     unawaited(_tunePlayer());
+    // Manifestes des addons lus dès le démarrage : la première recherche de
+    // sources gagne un aller-retour réseau.
+    if (settings.addons.isNotEmpty) unawaited(addons.warmUp(settings.addons));
     unawaited(player.setVolume(settings.volume));
     _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       _reportReady();

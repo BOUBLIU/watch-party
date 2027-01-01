@@ -134,6 +134,7 @@ class SyncServer {
   void _sendGameViews() {
     final g = game;
     if (g == null) return;
+    final targets = <_Client>[];
     for (final c in _clients) {
       final u = c.userId;
       if (c.name == null || u == null) continue;
@@ -143,7 +144,15 @@ class SyncServer {
         _askIdentity(c, g);
         continue;
       }
-      c.send({'type': 'gameView', 'view': g.view(u)});
+      targets.add(c);
+    }
+    if (targets.isEmpty) return;
+    // Une vue par joueur (partie commune calculée une fois), mise en texte une
+    // fois même si le joueur a plusieurs appareils.
+    final views = g.views(targets.map((c) => c.userId!));
+    final encoded = <String, String>{};
+    for (final c in targets) {
+      c.sendRaw(encoded[c.userId!] ??= jsonEncode({'type': 'gameView', 'view': views[c.userId!]}));
     }
   }
 

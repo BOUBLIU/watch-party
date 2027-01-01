@@ -40,7 +40,7 @@ class HostServices {
         if (urls.isEmpty) throw GameError('Le PC de l\'hôte n\'a pas d\'addon.');
         final type = data['type'], id = data['id'];
         if (type is! String || id is! String || id.length > 200) throw GameError('Paramètre manquant : id');
-        final res = await addons.streams(urls, type == 'series' ? 'series' : 'movie', id);
+        final res = await addons.streams(urls, type == 'series' ? 'series' : 'movie', id, fresh: data['fresh'] == true);
         return {
           'streams': [
             for (final s in res.streams) {'addon': s.addonName, ...s.toJson()},

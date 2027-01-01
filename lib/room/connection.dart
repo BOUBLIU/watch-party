@@ -24,8 +24,13 @@ extension RoomConnection on RoomController {
     _notify();
   }
 
-  Future<HostServices> _hostServices() async =>
-      hostServices ??= HostServices(dir: await getApplicationSupportDirectory(), addonUrls: () => settings.addons);
+  Future<HostServices> _hostServices() async => hostServices ??= HostServices(
+    dir: await getApplicationSupportDirectory(),
+    addonUrls: () => settings.addons,
+    // Même cache de sources que cet appareil : une recherche de l'invitée
+    // et celle de l'hôte sur le même titre n'en font qu'une.
+    addons: addons,
+  );
 
   /// Journaux de diagnostic reçus des autres appareils.
   Future<List<({String name, File file})>> receivedDiagnostics() async => (await _hostServices()).diagnostics();

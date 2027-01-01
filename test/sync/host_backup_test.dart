@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watch_party/game/engine.dart' show GameError;
 import 'package:watch_party/models.dart';
+import 'package:watch_party/services/addons.dart';
 import 'package:watch_party/services/library.dart';
 import 'package:watch_party/sync/host_services.dart';
 
@@ -111,6 +115,39 @@ void main() {
       final d = host.diagnostics().single;
       expect(d.name, 'Léa');
       expect(d.file.readAsLinesSync(), ['# Journal de Léa', 'a', 'b', 'c']);
+    });
+
+    test('sources pour l\'invitée : gardées, sauf si elle demande une liste à jour', () async {
+      var searches = 0;
+      final addons = AddonService(
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/manifest.json')) {
+            return http.Response(
+              jsonEncode({
+                'name': 'Addon',
+                'resources': ['stream'],
+                'types': ['movie'],
+              }),
+              200,
+            );
+          }
+          searches++;
+          return http.Response(
+            jsonEncode({
+              'streams': [
+                {'name': 'A', 'title': 'Film.mkv', 'url': 'https://cdn.test/film.mkv'},
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      final h = HostServices(dir: dir, addonUrls: () => const ['https://addon.test'], addons: addons);
+      await h.handle('lea', 'Léa', 'host.streams', {'type': 'movie', 'id': 'tt1'});
+      await h.handle('lea', 'Léa', 'host.streams', {'type': 'movie', 'id': 'tt1'});
+      expect(searches, 1, reason: 'même titre : recherche gardée');
+      await h.handle('lea', 'Léa', 'host.streams', {'type': 'movie', 'id': 'tt1', 'fresh': true});
+      expect(searches, 2, reason: 'source en panne chez elle : nouvelle recherche');
     });
 
     test('sans addon sur l\'hôte : erreur claire', () {
