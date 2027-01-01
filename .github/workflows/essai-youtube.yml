@@ -213,6 +213,10 @@ jobs:
           adb="$ANDROID_HOME/platform-tools/adb"
           flutter pub get
           flutter build apk --release --target-platform android-x64 -t tool/essai_youtube_android.dart
+          for site in api.github.com github.com raw.githubusercontent.com www.youtube.com; do
+            getent ahosts "$site" | awk '{print $1}' | sort -u | tr '\n' ' '
+            "$adb" shell "ping -c 1 -W 3 $site | head -2; nc -z -w 5 $site 443 && echo $site joignable || echo $site injoignable"
+          done
           "$adb" logcat -c
           "$adb" install -r build/app/outputs/flutter-apk/app-release.apk
           "$adb" shell pm grant com.boubliu.watch_party android.permission.POST_NOTIFICATIONS

@@ -50,6 +50,34 @@ Future<bool> _attendre(bool Function() vrai, {int secondes = 60}) async {
   return false;
 }
 
+/// Ce que voit l'app du réseau, pour expliquer une panne : chaque adresse de chaque site, puis l'API.
+Future<void> _reseau() async {
+  for (final site in ['api.github.com', 'github.com', 'raw.githubusercontent.com', 'www.youtube.com']) {
+    try {
+      for (final adresse in await InternetAddress.lookup(site)) {
+        final debut = DateTime.now();
+        String resultat;
+        try {
+          (await Socket.connect(adresse, 443, timeout: const Duration(seconds: 5))).destroy();
+          resultat = 'ok';
+        } on SocketException catch (e) {
+          resultat = e.osError?.message ?? e.message;
+        }
+        final duree = DateTime.now().difference(debut).inMilliseconds;
+        _noter('       réseau : $site ${adresse.address} : $resultat ($duree ms)');
+      }
+    } on SocketException catch (e) {
+      _noter('       réseau : $site introuvable (${e.message})');
+    }
+  }
+  try {
+    final api = await http.get(Uri.https('api.github.com', '/repos/uBlockOrigin/uBOL-home/commits/main'));
+    _noter('       GitHub répond : ${api.statusCode}');
+  } on http.ClientException catch (e) {
+    _noter('       GitHub injoignable : ${e.message}');
+  }
+}
+
 /// Le bouton « Retour », tel qu'Android le transmet.
 void _retour() {
   const canal = SystemChannels.navigation;
@@ -94,8 +122,7 @@ Future<void> _essai(Settings settings, RoomController room) async {
   _verifier('éteint : aucun navigateur', !_navigateurLance(app));
 
   // Les serveurs d'essai dépassent souvent la limite de l'API de GitHub : l'app doit s'en passer.
-  final api = await http.get(Uri.https('api.github.com', '/repos/uBlockOrigin/uBOL-home/commits/main'));
-  _noter('       GitHub répond : ${api.statusCode}');
+  await _reseau();
 
   // Le salon de l'autre, avec la vraie connexion.
   final serveur = SyncServer();
