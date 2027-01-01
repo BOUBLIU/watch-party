@@ -20,6 +20,20 @@ void main() {
     expect(reglesMasquage([liste]), ['.www', '.domaine', '.partout', '.entite']);
   });
 
+  test('sur un téléphone : aussi les règles de la version mobile', () {
+    final liste = fausseListe(
+      ['.www', '.mobile', '.entite', '.ailleurs'],
+      {
+        'www.youtube.com': [0],
+        'm.youtube.com': [1],
+        'm.youtube.*': [2],
+        'exemple.fr': [3],
+      },
+    );
+    expect(reglesMasquage([liste]), ['.www']);
+    expect(reglesMasquage([liste], mobile: true), ['.www', '.mobile', '.entite']);
+  });
+
   test('une exception d\'une liste vaut pour toutes', () {
     // -1 : exception sur la règle 0 (comme uBlock : l'inverse binaire).
     final exception = fausseListe(

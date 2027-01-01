@@ -14,6 +14,9 @@ on:
       - "lib/room_controller.dart"
       - "test/room/**"
       - "tool/essai_onglet_youtube.dart"
+      - "tool/essai_youtube_android.dart"
+      - "android/**"
+      - "lib/ui/settings/settings_page.dart"
       - "windows/**"
       - "pubspec.lock"
       - ".github/workflows/essai-youtube.yml"
@@ -137,4 +140,97 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter test integration_test -d windows
+      - run: flutter test integration_test -d windows --dart-define=VERSION_FILTRES="$(git ls-remote https://github.com/uBlockOrigin/uBOL-home refs/heads/main | cut -f1)"
+        shell: bash
+
+  # L'app d'essai pour téléphone.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai-youtube-android
+          path: essai_youtube/build/app/outputs/flutter-apk/app-release.apk
+
+  # Le vrai navigateur d'Android, sur un téléphone simulé.
+  telephone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Construire avant de lancer le téléphone
+        run: flutter build apk --debug
+      - name: Téléphone simulé
+        timeout-minutes: 15
+        run: |
+          # Sinon, l'outil qui crée le téléphone et celui qui le lance ne le cherchent pas au même endroit.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          outils="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-35;google_apis;x86_64"
+          # « yes » s'arrête avec une erreur quand sdkmanager a fini de lire : sans importance.
+          (yes || true) | "$outils/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$outils/avdmanager" create avd -n essai -k "$image" -d pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd essai -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/telephone.txt" 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          "$ANDROID_HOME/platform-tools/adb" shell dumpsys webviewupdate | head -5
+      - run: flutter test integration_test -d emulator-5554 --dart-define=VERSION_FILTRES="$(git ls-remote https://github.com/uBlockOrigin/uBOL-home refs/heads/main | cut -f1)"
+        timeout-minutes: 20
+      # Le vrai Choupiflix, en version finale, comme celle qui sera installée.
+      - name: Choupiflix sur le téléphone
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        working-directory: .
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          flutter pub get
+          flutter build apk --release --target-platform android-x64 -t tool/essai_youtube_android.dart
+          for site in api.github.com github.com raw.githubusercontent.com www.youtube.com; do
+            getent ahosts "$site" | awk '{print $1}' | sort -u | tr '\n' ' '
+            "$adb" shell "ping -c 1 -W 3 $site | head -2; nc -z -w 5 $site 443 && echo $site joignable || echo $site injoignable"
+          done
+          "$adb" logcat -c
+          "$adb" install -r build/app/outputs/flutter-apk/app-release.apk
+          "$adb" shell pm grant com.boubliu.watch_party android.permission.POST_NOTIFICATIONS
+          "$adb" shell am start -n com.boubliu.watch_party/.MainActivity
+          for i in $(seq 1 100); do
+            "$adb" logcat -d -s flutter | grep -o "ESSAI .*" > "$RUNNER_TEMP/essai.txt" || true
+            if grep -q "^ESSAI FIN" "$RUNNER_TEMP/essai.txt"; then break; fi
+            sleep 4
+          done
+          cat "$RUNNER_TEMP/essai.txt"
+          grep -q "^ESSAI FIN 0" "$RUNNER_TEMP/essai.txt"
+      - name: Journal du téléphone
+        if: failure()
+        timeout-minutes: 2
+        run: |
+          tail -30 "$RUNNER_TEMP/telephone.txt"
+          "$ANDROID_HOME/platform-tools/adb" logcat -d -t 400 '*:W' | tail -200

@@ -193,9 +193,12 @@ Future<void> _essai(Settings settings, RoomController room) async {
   await room.launch(video);
   _verifier('YouTube de nouveau : le lecteur se referme', await _attendre(() => !playerOpen.value));
   _verifier('YouTube de nouveau : onglet affiché', await _attendre(page) && room.current == null);
+  // Quitté avant que la vidéo soit prête, l'onglet laisse l'autre regarder : on attend la lecture.
+  final lecture = await _attendre(() => room.remote.playing);
+  _noter('       le salon joue : $lecture');
   ouvrirOnglet('Films');
   _verifier('onglet quitté : navigateur fermé', await _attendre(() async => await _processus() == 0));
-  _verifier('onglet quitté : salon en pause', !room.remote.playing);
+  if (lecture) _verifier('onglet quitté : salon en pause', !room.remote.playing);
 
   settings.youtubeTab.value = false;
   await Future<void>.delayed(const Duration(seconds: 1));

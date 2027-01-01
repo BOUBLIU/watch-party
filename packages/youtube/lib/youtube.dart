@@ -1,4 +1,4 @@
-/// La page YouTube normale dans une app Windows, avec les filtres uBlock.
+/// La page YouTube normale dans une app Windows ou Android, avec les filtres uBlock.
 ///
 /// Ce paquet ne connaît aucune app en particulier : il ne contient ni écran ni
 /// réglage, et n'écrit que dans le dossier qu'on lui donne.

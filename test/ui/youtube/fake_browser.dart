@@ -28,7 +28,23 @@ class FakeBrowser {
       }
       return id;
     });
+    // Android : la page est une vue du système, et ses fonctions dépendent du téléphone.
+    _reply('$_base/flutter_inappwebview_webviewfeature', (_) async => version != null);
+    _reply('flutter/platform_views', (c) async {
+      if (c.method == 'create') {
+        final args = c.arguments as Map;
+        _id = args['id'] as int;
+        _reply('$_base/flutter_inappwebview_$_id', (c) async => answers[c.method]);
+        final bytes = ByteData.sublistView(args['params'] as Uint8List);
+        final page = const StandardMessageCodec().decodeMessage(bytes) as Map;
+        urls.add((page['initialUrlRequest'] as Map)['url'] as String);
+      }
+      return null;
+    });
   }
+
+  /// Ce que répond la page Android, par question.
+  final answers = <String, Object?>{};
 
   static const _base = 'com.pichillilorenzo';
   static int _id = 0;

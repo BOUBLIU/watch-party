@@ -34,6 +34,42 @@ class _BarreCommandesState extends State<BarreCommandes> {
           : l.playing
           ? 'lecture'
           : 'pause';
+      final details = switch (l.videoId) {
+        null => null,
+        final id => Text(
+          '$etat · $id · écart ${switch (l.ecartEstimation) {
+            final e? => '${(e * 1000).round()} ms',
+            null => '—',
+          }}',
+          textAlign: TextAlign.end,
+          overflow: TextOverflow.ellipsis,
+        ),
+      };
+      final boutons = [
+        IconButton(
+          tooltip: 'Reculer de 10 s',
+          onPressed: pret ? () => l.seek(l.position - 10) : null,
+          icon: const Icon(Icons.replay_10),
+        ),
+        IconButton(
+          tooltip: l.playing ? 'Pause' : 'Lecture',
+          // Une pub avant la vidéo n'a pas encore de durée, mais peut être lancée.
+          onPressed: l.videoId == null ? null : () => l.playing ? l.pause() : l.play(),
+          icon: Icon(l.playing ? Icons.pause : Icons.play_arrow),
+        ),
+        IconButton(
+          tooltip: 'Avancer de 10 s',
+          onPressed: pret ? () => l.seek(l.position + 10) : null,
+          icon: const Icon(Icons.forward_10),
+        ),
+        for (final v in [0.95, 1.0, 1.05])
+          TextButton(
+            onPressed: pret ? () => l.setRate(v) : null,
+            child: Text('×$v', style: TextStyle(fontWeight: l.rate == v ? FontWeight.bold : null)),
+          ),
+      ];
+      // Sur un téléphone, les boutons prennent toute la ligne.
+      final etroit = MediaQuery.sizeOf(context).width < 600;
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Column(
@@ -55,43 +91,17 @@ class _BarreCommandesState extends State<BarreCommandes> {
                 ),
               ],
             ),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: 'Reculer de 10 s',
-                  onPressed: pret ? () => l.seek(l.position - 10) : null,
-                  icon: const Icon(Icons.replay_10),
-                ),
-                IconButton(
-                  tooltip: l.playing ? 'Pause' : 'Lecture',
-                  // Une pub avant la vidéo n'a pas encore de durée, mais peut être lancée.
-                  onPressed: l.videoId == null ? null : () => l.playing ? l.pause() : l.play(),
-                  icon: Icon(l.playing ? Icons.pause : Icons.play_arrow),
-                ),
-                IconButton(
-                  tooltip: 'Avancer de 10 s',
-                  onPressed: pret ? () => l.seek(l.position + 10) : null,
-                  icon: const Icon(Icons.forward_10),
-                ),
-                for (final v in [0.95, 1.0, 1.05])
-                  TextButton(
-                    onPressed: pret ? () => l.setRate(v) : null,
-                    child: Text('×$v', style: TextStyle(fontWeight: l.rate == v ? FontWeight.bold : null)),
-                  ),
-                const SizedBox(width: 8),
-                if (l.videoId case final id?)
-                  Expanded(
-                    child: Text(
-                      '$etat · $id · écart ${switch (l.ecartEstimation) {
-                        final e? => '${(e * 1000).round()} ms',
-                        null => '—',
-                      }}',
-                      textAlign: TextAlign.end,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-            ),
+            if (etroit) ...[
+              Wrap(alignment: WrapAlignment.center, children: boutons),
+              ?details,
+            ] else
+              Row(
+                children: [
+                  ...boutons,
+                  const SizedBox(width: 8),
+                  if (details != null) Expanded(child: details),
+                ],
+              ),
           ],
         ),
       );

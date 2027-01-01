@@ -452,6 +452,39 @@ void main() {
     await until(() => boub.remote.playing, 'lecture chez Boub');
   });
 
+  test('app plus à l\'écran : pause pour tous, puis l\'autre peut continuer sans nous', () async {
+    await together();
+    lea.youtube.away = true;
+    await until(() => !boub.remote.playing, 'pause');
+    lea.page
+      ..ad = true
+      ..load(true);
+    await wait(1200);
+    expect(lea.loading, isFalse, reason: 'une pub en pause ne finirait jamais');
+    boub.page.clickPlay();
+    await until(() => boub.remote.playing && boub.page.playing, 'lecture chez Boub');
+    await wait(1200);
+    expect(lea.page.playing, isFalse, reason: 'rien ne joue en arrière-plan');
+    lea.page
+      ..ad = false
+      ..load(false);
+    lea.youtube.away = false;
+    await until(() => lea.page.playing, 'de retour, Léa rejoint');
+  });
+
+  test('vidéo lancée quand l\'app n\'est plus à l\'écran : l\'autre n\'attend pas', () async {
+    boub.youtube.attach(boub.page);
+    lea.youtube
+      ..attach(lea.page)
+      ..away = true;
+    boub.page.show(a);
+    boub.youtube.launch();
+    await until(() => boub.remote.playing && boub.page.playing, 'lecture chez Boub');
+    expect(lea.page.playing, isFalse);
+    lea.youtube.away = false;
+    await until(() => lea.page.playing, 'de retour, Léa rejoint');
+  });
+
   test('un film lancé pendant une pub : le salon n\'attend plus YouTube', () async {
     await together();
     lea.page

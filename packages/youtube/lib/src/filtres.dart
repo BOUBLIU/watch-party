@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'masquage.dart';
@@ -52,9 +53,13 @@ String assembler(String debut, String filtres, String fin) {
 /// Ces fichiers sont sous licence GPL : ils ne sont ni dans le dépôt ni dans le
 /// zip, chaque appareil les prend chez uBlock.
 class DepotFiltres {
-  DepotFiltres(this._fichier, this._client);
+  DepotFiltres(this._fichier, this._client, {bool? mobile})
+    : _mobile = mobile ?? defaultTargetPlatform == TargetPlatform.android;
   final File _fichier;
   final http.Client _client;
+
+  /// Masquer aussi ce qui est propre à la version mobile de YouTube.
+  final bool _mobile;
 
   /// La version d'avant, pour y revenir si YouTube marche moins bien avec la nouvelle.
   File get _precedents => File('${_fichier.path}.precedents');
@@ -63,6 +68,10 @@ class DepotFiltres {
   File get _ecartes => File('${_fichier.path}.ecartes');
 
   static final _dernierCommit = Uri.https('api.github.com', '/repos/uBlockOrigin/uBOL-home/commits/main');
+
+  /// La liste des branches, telle que la lit `git` : pas limitée comme l'API.
+  static final _branches = Uri.https('github.com', '/uBlockOrigin/uBOL-home/info/refs', {'service': 'git-upload-pack'});
+  static final _brancheMain = RegExp(r'([0-9a-f]{40}) refs/heads/main\n');
   static const _dossier = 'chromium/rulesets/scripting';
   static const _scripts = ['scriptlet-begin.js', 'ublock-filters.js', 'scriptlet-end.js'];
   static const _listes = ['ublock-filters.json', 'easylist.json'];
@@ -127,8 +136,7 @@ class DepotFiltres {
     try {
       // D'abord le commit, puis les fichiers de CE commit : une
       // publication pendant le téléchargement ne peut pas mélanger deux versions.
-      final commit = (await _obtenir(_dernierCommit, {'Accept': 'application/vnd.github.sha'})).trim();
-      if (!_commit.hasMatch(commit)) throw FiltresInvalides('Réponse inattendue de GitHub.');
+      final commit = await _trouverCommit();
       Future<List<String>> prendre(String dossier, List<String> noms) => Future.wait([
         for (final nom in noms)
           _obtenir(Uri.https('raw.githubusercontent.com', '/uBlockOrigin/uBOL-home/$commit/$_dossier/$dossier/$nom')),
@@ -142,7 +150,8 @@ class DepotFiltres {
         commit,
         assembler(page[0], page[1], page[2]),
         // Le masquage d'abord : la fin des scripts d'uBlock prouve que le fichier gardé est entier.
-        isole: '${scriptMasquage(reglesMasquage(listes))}\n${assembler(isoles[0], isoles[1], isoles[2])}',
+        isole:
+            '${scriptMasquage(reglesMasquage(listes, mobile: _mobile))}\n${assembler(isoles[0], isoles[1], isoles[2])}',
       );
       await _fichier.parent.create(recursive: true);
       final actuels = await _lire(_fichier);
@@ -160,6 +169,21 @@ class DepotFiltres {
     } on Exception catch (e) {
       throw FiltresInvalides('Téléchargement des filtres impossible : $e');
     }
+  }
+
+  /// L'API de GitHub n'accepte que 60 demandes par heure et par adresse
+  /// internet, et en 4G beaucoup de téléphones partagent la même.
+  Future<String> _trouverCommit() async {
+    final String commit;
+    try {
+      commit = (await _obtenir(_dernierCommit, {'Accept': 'application/vnd.github.sha'})).trim();
+    } on FiltresInvalides {
+      final main = _brancheMain.firstMatch(await _obtenir(_branches));
+      if (main == null) rethrow;
+      return main[1]!;
+    }
+    if (!_commit.hasMatch(commit)) throw FiltresInvalides('Réponse inattendue de GitHub.');
+    return commit;
   }
 
   Future<String> _obtenir(Uri adresse, [Map<String, String>? entetes]) async {

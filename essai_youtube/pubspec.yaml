@@ -1,5 +1,5 @@
 name: essai_youtube
-description: "App d'essai Windows : YouTube avec les filtres uBlock, avant de l'ajouter à Choupiflix."
+description: "App d'essai Windows et Android : YouTube avec les filtres uBlock, avant de l'ajouter à Choupiflix."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -25,3 +25,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Pour integration_test : sur un téléphone, le dossier du projet n'existe pas.
+  assets:
+    - test/pages/fausse_page.html

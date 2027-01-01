@@ -67,4 +67,16 @@ void main() {
       expect(find.textContaining('$texte · aqz-KE-bpKQ'), findsOneWidget);
     }
   });
+
+  testWidgets('tient sur un téléphone, état compris', (t) async {
+    t.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await monter(t);
+    lecteur.recevoir(etat());
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(t.getSize(find.textContaining('pause · aqz-KE-bpKQ')).width, greaterThan(300));
+  });
 }

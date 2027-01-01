@@ -1,5 +1,5 @@
 name: youtube
-description: "La page YouTube dans une app Windows : navigateur intégré, filtres uBlock, commandes."
+description: "La page YouTube dans une app Windows ou Android : navigateur intégré, filtres uBlock, commandes."
 publish_to: 'none'
 version: 0.1.0
 
@@ -9,8 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # Seulement la partie Windows du plugin : rien n'est ajouté à l'APK Android.
+  # Seulement les parties Windows et Android du plugin.
   # Bêtas voulues : la dernière version stable date d'octobre 2024.
+  flutter_inappwebview_android: 1.2.0-beta.3
   flutter_inappwebview_platform_interface: 1.4.0-beta.3
   flutter_inappwebview_windows: 0.7.0-beta.3
   http: ^1.6.0

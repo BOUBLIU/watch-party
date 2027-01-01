@@ -80,7 +80,7 @@ différents refusent de se connecter.
 
 C'est la **nouvelle version qui s'installe elle-même** : décompressée dans `%TEMP%`, elle est lancée sans fenêtre, attend la fermeture de l'ancienne (et la ferme au bout de 30 s si elle reste bloquée, après avoir vérifié que c'est bien Choupiflix), garde une copie des seuls fichiers qu'elle remplace, copie, puis relance l'app en fenêtre visible. Si la copie échoue, l'ancienne version est remise en place. Pas de script PowerShell (ce type de script est souvent bloqué par les antivirus). Un fichier encore utilisé est mis de côté puis remplacé ; les restes, les dossiers décompressés et les téléchargements déjà installés sont nettoyés au démarrage suivant, sans jamais parcourir d'autres dossiers. Le journal est dans `%TEMP%\choupiflix-update.log` ; si l'installation échoue, la dernière tentative est recopiée dans le diagnostic au démarrage suivant (lignes « Mise à jour (installation) »).
 
-## Onglet YouTube (Windows)
+## Onglet YouTube
 
 Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e, ou à deux avec « Regarder ensemble ».
 
@@ -94,7 +94,11 @@ Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e, ou à deux av
   `windows/runner/youtube_plugin.cpp` garde celui du navigateur de côté et ne charge sa DLL (`/DELAYLOAD`) qu'à la
   première ouverture de l'onglet (canal `choupiflix/youtube`). Une fois chargé, il reste en mémoire jusqu'à la
   fermeture de l'app, mais quitter l'onglet ferme la page et les processus du navigateur.
-- **Pannes** : WebView2 absent, plugin, filtres, connexion, plantage de la page ou du navigateur → un message et
+- **Android** : le navigateur est celui du système (Android System WebView), qui ne démarre qu'avec la page. Il n'a pas
+  de vrai monde isolé : tous les scripts d'uBlock tournent dans la page, sur `m.youtube.com`. Ses cookies sont
+  communs à toute l'app, donc pas de YouTube en mode test. « Retour » quitte le plein écran, puis la page, puis
+  l'onglet. App plus à l'écran : la page s'arrête et le salon se met en pause (`YoutubeRoom.away`).
+- **Pannes** : WebView2 absent (ou navigateur d'Android trop ancien), plugin, filtres, connexion, plantage de la page ou du navigateur → un message et
   « Réessayer » dans l'onglet. Limite : un plantage du plugin lui-même (dans le processus de l'app) fermerait l'app.
 - **Film** : tant que l'écran du lecteur est ouvert (`playerOpen`, dans `shell.dart`), tout reste en pause dans la page,
   pubs comprises. Elle ne repart pas toute seule après.
@@ -103,7 +107,7 @@ Réglage `youtubeTab`, éteint par défaut. Pour regarder seul·e, ou à deux av
   (`PlaybackSync`). `RoomController.current` est alors vide, ce qui met au repos sources, jeu et « Reprendre ».
   Une pub compte comme un chargement : l'autre attend. La page signale les gestes de la personne (un vrai clic ou une
   vraie touche juste avant) ; tout autre changement est corrigé par la synchro. À la fin, seul l'hôte enchaîne.
-  Sans onglet (éteint, Android), l'appareil se dit prêt tout de suite : personne ne l'attend.
+  Sans onglet (éteint), l'appareil se dit prêt tout de suite : personne ne l'attend.
 - **Données** : dossier `youtube` à côté de celles de l'app (`youtube-test` en mode test) : `navigateur/` (cookies),
   `filtres.js`, `filtres.js.precedents` (version d'avant) et `filtres.js.ecartes` (version dont on est revenu, que la
   vérification quotidienne ne remet pas).

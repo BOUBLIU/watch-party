@@ -23,6 +23,8 @@ class SessionYoutube extends ChangeNotifier {
   /// Pour le journal de l'app : ni adresse ni vidéo regardée.
   final void Function(String message) _noter;
 
+  static bool get _android => defaultTargetPlatform == TargetPlatform.android;
+
   static const _attenteMax = Duration(seconds: 30);
 
   DepotFiltres? _depot;
@@ -64,8 +66,11 @@ class SessionYoutube extends ChangeNotifier {
       if (_fermee) return;
       _navigateur = await Navigateur.creer('${dossier.path}/navigateur').timeout(_attenteMax);
       if (_navigateur == null) {
-        _noter('WebView2 absent');
-        _panne = 'Il manque « WebView2 Runtime » de Microsoft sur ce PC. Installe-le, puis réessaie.';
+        _noter(_android ? 'navigateur du système trop ancien' : 'WebView2 absent');
+        _panne = _android
+            ? 'Le navigateur de cet appareil est trop ancien. Mets à jour « Android System WebView » '
+                  'dans le Play Store, puis réessaie.'
+            : 'Il manque « WebView2 Runtime » de Microsoft sur ce PC. Installe-le, puis réessaie.';
         return;
       }
     }
@@ -158,7 +163,7 @@ class SessionYoutube extends ChangeNotifier {
     } catch (e) {
       // Tout le reste (plugin absent, dossier interdit, navigateur muet) reste dans l'onglet.
       _noter('démarrage impossible ($e)');
-      _panne = 'YouTube n\'a pas pu démarrer sur ce PC.';
+      _panne = 'YouTube n\'a pas pu démarrer sur ${_android ? 'cet appareil' : 'ce PC'}.';
     } finally {
       _occupee = false;
       _changer();

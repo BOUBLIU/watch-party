@@ -28,14 +28,14 @@ import '../youtube/youtube_tab.dart';
 /// Écran principal : Accueil, Films, Séries, Ma liste, Recherche.
 class Shell extends StatefulWidget {
   Shell({super.key, required this.room, this.youtube, bool? youtubeSupported})
-    : youtubeSupported = youtubeSupported ?? Platform.isWindows;
+    : youtubeSupported = youtubeSupported ?? (Platform.isWindows || Platform.isAndroid);
 
   final RoomController room;
 
   /// YouTube à deux.
   final YoutubeRoom? youtube;
 
-  /// L'onglet YouTube n'existe que sur Windows (et s'il est allumé dans les réglages).
+  /// L'onglet YouTube existe sur Windows et Android (s'il est allumé dans les réglages).
   final bool youtubeSupported;
 
   @override
@@ -125,7 +125,12 @@ class _ShellState extends State<Shell> {
   List<int> get _wideTabs => [0, 1, 2, 3, 6, 5, if (_youtube) _youtubeTab];
   List<int> get _phoneTabs => [0, 1, 2, 6, 5, 4, if (_youtube) _youtubeTab];
 
-  bool get _youtube => widget.youtubeSupported && widget.room.settings.youtubeTab.value;
+  bool get _youtube => _youtubeAvailable && widget.room.settings.youtubeTab.value;
+
+  /// Sous Android, les cookies de YouTube sont les mêmes pour toute l'app : le
+  /// mode test, qui ne touche jamais aux vraies données, s'en passe.
+  bool get _youtubeAvailable =>
+      widget.youtubeSupported && !(widget.room.testMode && defaultTargetPlatform == TargetPlatform.android);
 
   /// Onglet YouTube allumé ou éteint dans les réglages : éteint, il se ferme aussitôt.
   void _onYoutubeSetting() => setState(() {
@@ -145,11 +150,13 @@ class _ShellState extends State<Shell> {
       SnackBar(
         duration: const Duration(seconds: 12),
         content: Text(
-          widget.youtubeSupported
+          _youtubeAvailable
               ? 'Une vidéo YouTube est lancée dans le salon. Allume l\'onglet YouTube pour la regarder ensemble.'
+              : widget.youtubeSupported
+              ? 'YouTube n\'est pas disponible en mode test sur cet appareil.'
               : 'Une vidéo YouTube est lancée dans le salon. YouTube à deux ne marche que sur un PC Windows.',
         ),
-        action: !widget.youtubeSupported
+        action: !_youtubeAvailable
             ? null
             : SnackBarAction(
                 label: 'Allumer',
@@ -162,11 +169,12 @@ class _ShellState extends State<Shell> {
     );
   }
 
-  late bool _testMode = widget.room.testMode;
+  late bool _testMode;
 
   @override
   void initState() {
     super.initState();
+    _testMode = widget.room.testMode;
     // Quand quelqu'un lance un film dans le salon, le lecteur s'ouvre tout seul.
     _sub = widget.room.mediaLoaded.listen(
       (media) => media.youtubeId == null ? openPlayer(widget.room) : _openYoutube(),
@@ -283,7 +291,10 @@ class _ShellState extends State<Shell> {
 
   void _onRoom() {
     // L'onglet YouTube change de dossier avec le mode test.
-    if (_testMode != widget.room.testMode) setState(() => _testMode = widget.room.testMode);
+    if (_testMode != widget.room.testMode) {
+      _testMode = widget.room.testMode;
+      _onYoutubeSetting();
+    }
     final choices = widget.room.identityChoices;
     if (choices != null && !_askingIdentity) {
       _askingIdentity = true;
@@ -341,6 +352,7 @@ class _ShellState extends State<Shell> {
       filmOpen: playerOpen,
       testMode: _testMode,
       youtube: widget.youtube,
+      onExit: () => setState(() => _tab = 0),
     ),
     _ => SearchView(room: widget.room, onOpen: _open),
   };
