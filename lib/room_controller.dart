@@ -30,6 +30,7 @@ import 'services/tmdb.dart';
 import 'services/update.dart';
 import 'sync/playback_sync.dart';
 import 'sync/protocol.dart';
+import 'room/youtube_room.dart';
 import 'services/secret_links.dart';
 import 'sync/sync_client.dart';
 import 'sync/host_services.dart';
@@ -82,6 +83,7 @@ class RoomController extends ChangeNotifier {
     _syncTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       _reportReady();
       _correctDrift();
+      _followYoutube();
     });
     _progressTimer = Timer.periodic(const Duration(seconds: 10), (_) => _saveProgress());
     _endTimer = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -327,6 +329,20 @@ class RoomController extends ChangeNotifier {
         inRoom && watching && !_opening && current != null && remote.media != null && remote.version == _loadedVersion,
   );
 
+  /// YouTube à deux. Pendant une vidéo YouTube, il n'y a pas de film en cours
+  /// ([current] est vide) : tout ce qui concerne les films est au repos.
+  late final youtube = YoutubeRoom(
+    remote: () => remote,
+    serverNow: () => _client?.serverNow() ?? 0,
+    inRoom: () => inRoom,
+    isHost: () => isHost,
+    send: (message) => _client?.send(message),
+    reportLoading: (loading) => _reportBuffering(loading),
+    transport: (type, position, {required playing}) {
+      if (inRoom) _sendTransport(type, position, playing: playing);
+    },
+  );
+
   /// Écart mesuré avec le salon, en secondes (positif = en avance).
   double get drift => sync.drift;
 
@@ -405,7 +421,8 @@ class RoomController extends ChangeNotifier {
   }
 
   /// Lecteur ouvert ou vidéo en cours (ici ou dans le salon) : jamais de mise à jour à ce moment-là.
-  bool get busyWatching => watching || (remote.media != null && remote.playing) || player.state.playing;
+  bool get busyWatching =>
+      watching || youtube.watching || (remote.media != null && remote.playing) || player.state.playing;
 
   @override
   void dispose() {
@@ -422,6 +439,7 @@ class RoomController extends ChangeNotifier {
     if (_testEngine != null) _testStore?.saveNow(_testEngine!.data);
     _retryTimer?.cancel();
     sync.dispose();
+    youtube.dispose();
     _bufferingDebounce?.cancel();
     _backupTimer?.cancel();
     _diagTimer?.cancel();

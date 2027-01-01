@@ -8,6 +8,7 @@ Le PC de l'hôte fait tourner le salon (serveur WebSocket) ; l'invitée s'y conn
 - `lib/main.dart` : démarrage. `lib/models.dart` : modèles partagés (média, état de lecture, sources).
 - `lib/room_controller.dart` + `lib/room/` : le cerveau de l'app (une extension par sujet) : lecteur,
   connexion au salon, sources, pistes, jeu, mode test.
+- `lib/room/youtube_room.dart` : YouTube à deux, à part des films (pendant une vidéo YouTube, `current` est vide).
 - `lib/sync/` : le salon côté réseau : serveur (PC de l'hôte), client, protocole, synchro de lecture.
 - `lib/game/` : jeu (règles, paris, boutique, stats, swipe, goûts) ; valeurs dans `game/config.dart`.
 - `lib/services/` : briques sans écran (réglages, addons, TMDB, mises à jour, journal, petite fenêtre…).

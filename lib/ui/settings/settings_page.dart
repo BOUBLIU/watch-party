@@ -732,7 +732,7 @@ class YoutubeTabSwitch extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       title: const Text('Onglet YouTube'),
       subtitle: const Text(
-        'Pour regarder YouTube seul·e, avec les filtres d\'uBlock. Éteint, rien de YouTube ne démarre.',
+        'Pour regarder YouTube seul·e ou avec le salon, avec les filtres d\'uBlock. Éteint, rien de YouTube ne démarre.',
       ),
       value: on,
       onChanged: (v) => settings.youtubeTab.value = v,

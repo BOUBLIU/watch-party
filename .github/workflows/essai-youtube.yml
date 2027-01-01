@@ -9,6 +9,10 @@ on:
       - "packages/youtube/**"
       - "lib/ui/youtube/**"
       - "lib/ui/app/shell.dart"
+      - "lib/room/**"
+      - "lib/sync/**"
+      - "lib/room_controller.dart"
+      - "test/room/**"
       - "tool/essai_onglet_youtube.dart"
       - "windows/**"
       - "pubspec.lock"
@@ -42,6 +46,26 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  # Film → YouTube → film, avec le vrai lecteur mpv.
+  salon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmpv2
+      - run: flutter pub get
+      - run: flutter test test/room/film_youtube_test.dart
+        env:
+          MPV_OBLIGATOIRE: "1"
 
   # Le vrai Choupiflix, piloté sous Windows : onglet éteint, rien de YouTube
   # n'est chargé ; ouvert, la page s'affiche ; quitté, le navigateur se ferme.

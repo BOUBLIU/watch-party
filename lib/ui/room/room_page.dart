@@ -395,7 +395,7 @@ class _InRoom extends StatelessWidget {
         if (room.remote.media != null)
           Card(
             child: ListTile(
-              leading: const Icon(Icons.movie),
+              leading: Icon(room.remote.media!.youtubeId == null ? Icons.movie : Icons.smart_display),
               title: Text(room.remote.media!.title),
               subtitle: Text('Lancé par ${room.remote.by ?? '?'}'),
             ),

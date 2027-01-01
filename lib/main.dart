@@ -78,7 +78,7 @@ class _WatchPartyAppState extends State<WatchPartyApp> {
         ),
       ),
       home: _onboarded
-          ? Shell(room: widget.room)
+          ? Shell(room: widget.room, youtube: widget.room.youtube)
           : OnboardingPage(room: widget.room, onDone: () => setState(() => _onboarded = true)),
     );
   }

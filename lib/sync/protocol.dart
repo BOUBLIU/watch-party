@@ -5,4 +5,6 @@
 /// proposent la mise à jour, au lieu de se comprendre de travers.
 // 2 : liens sans clé TorBox (références, relais obligatoire), message
 //     `ready` et démarrage quand tout le monde a ouvert la vidéo.
-const protocolVersion = 2;
+// 3 : vidéos YouTube (`youtube:<identifiant>`), qu'une version d'avant
+//     ouvrirait dans le lecteur de films.
+const protocolVersion = 3;
