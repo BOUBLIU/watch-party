@@ -234,6 +234,7 @@ extension RoomConnection on RoomController {
     _lastCode = code;
     error = null;
     _loadedVersion = -1;
+    youtube.reconnected();
     _reportedBuffering = false;
     _sentList = null;
     _swipeSynced = false;

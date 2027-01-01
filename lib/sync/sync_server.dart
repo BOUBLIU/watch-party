@@ -681,6 +681,24 @@ class SyncServer {
     final position = max(0.0, (msg['position'] as num?)?.toDouble() ?? 0);
     final autoplay = msg['autoplay'] != false;
 
+    if (media.url.startsWith(MediaInfo.youtubeScheme)) {
+      final id = media.youtubeId;
+      if (id == null) {
+        c.send({
+          'type': 'chat',
+          'message': ChatMessage(
+            from: '',
+            text: 'Cette vidéo YouTube n\'est pas valable : choisis-en une autre.',
+            at: now(),
+            system: true,
+          ).toJson(),
+        });
+        return;
+      }
+      // Rien d'autre que l'identifiant et le titre n'est repris du message.
+      return _share(c, MediaInfo.youtube(id, title: media.title), position, autoplay);
+    }
+
     var url = media.url;
     var headers = media.httpHeaders;
     ({String url, Map<String, String>? headers})? private;
@@ -747,12 +765,24 @@ class SyncServer {
         headers = null;
       }
     }
+    _share(c, media.withSource(url, headers), position, autoplay, private: private, origin: origin, trusted: trusted);
+  }
+
+  /// [shared] devient la vidéo du salon, lancée par [c].
+  void _share(
+    _Client c,
+    MediaInfo shared,
+    double position,
+    bool autoplay, {
+    ({String url, Map<String, String>? headers})? private,
+    ({String url, Map<String, String>? headers})? origin,
+    bool trusted = false,
+  }) {
     if (c.name == null || !_clients.contains(c)) return;
     _cancelWait();
     _private = private;
     _origin = origin;
     _relayTrusted = trusted;
-    final shared = media.withSource(url, headers);
     _state = PlaybackState(
       media: shared,
       playing: false,

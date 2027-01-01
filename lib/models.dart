@@ -22,6 +22,23 @@ class MediaInfo {
     this.origin,
   });
 
+  /// Une vidéo YouTube : rien que son identifiant (et son titre). Chaque
+  /// appareil ouvre la page lui-même, il n'y a ni lien à chercher ni relais.
+  factory MediaInfo.youtube(String id, {String? title}) {
+    final t = (title ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    return MediaInfo(
+      title: t.isEmpty ? 'Vidéo YouTube' : String.fromCharCodes(t.runes.take(200)),
+      url: '$youtubeScheme$id',
+      metaType: 'youtube',
+    );
+  }
+
+  static const youtubeScheme = 'youtube:';
+  static final _youtubeUrl = RegExp('^$youtubeScheme([A-Za-z0-9_-]{11})\$');
+
+  /// Identifiant de la vidéo YouTube, `null` pour un film ou une série.
+  String? get youtubeId => _youtubeUrl.firstMatch(url)?.group(1);
+
   /// Titre affiché (ex. « Dune — S01E02 »).
   final String title;
 

@@ -52,6 +52,7 @@ extension RoomPlayback on RoomController {
   /// afin qu'il mette tout le monde en pause le temps de rattraper.
   void _onBuffering(bool buffering) {
     _bufferingDebounce?.cancel();
+    if (current == null) return; // pas de film : c'est YouTube qui dit s'il charge
     if (buffering) {
       _bufferingDebounce = Timer(const Duration(milliseconds: 700), () {
         if (player.state.buffering && watching && current != null) _reportBuffering(true);
@@ -112,7 +113,8 @@ extension RoomPlayback on RoomController {
   /// attend que tout le monde le soit). Vérifié toutes les 0,5 s.
   void _reportReady() {
     final c = _client;
-    if (c == null || !inRoom || _opening || remote.media == null || remote.version != _loadedVersion) return;
+    if (c == null || !inRoom || _opening || current == null) return;
+    if (remote.media == null || remote.version != _loadedVersion) return;
     if (player.state.duration == Duration.zero) return;
     final mark = '${identityHashCode(c)}:$_loadedVersion';
     if (_readySent == mark) return;
@@ -127,6 +129,15 @@ extension RoomPlayback on RoomController {
   Future<void> _applyRemote() async {
     final media = remote.media;
     if (media == null || _client == null) return;
+    if (media.youtubeId != null) {
+      _loadedVersion = -1; // ce n'est pas un film : sa synchro ne suit plus
+      if (youtube.apply()) {
+        _closeFilm();
+        _mediaLoaded.add(media);
+      }
+      return;
+    }
+    youtube.clear();
     if (remote.version != _loadedVersion) {
       // Simple reconnexion (Wi-Fi qui saute, changement de joueur en mode
       // test…) alors que la même vidéo est déjà chargée : on ne la rouvre pas,
@@ -143,6 +154,27 @@ extension RoomPlayback on RoomController {
     if (_opening || !watching) return;
     // Une action (avance, pause…) vient d'arriver : on se cale tout de suite.
     await sync.apply();
+  }
+
+  /// Une vidéo YouTube prend la place du film : il s'arrête, position gardée.
+  void _closeFilm() {
+    _saveProgress();
+    library.flush();
+    _bufferingDebounce?.cancel();
+    current = null;
+    usingRelay = false;
+    // Encore en train de s'ouvrir : [_openRemote] l'arrête à la fin.
+    if (!_openRunning) unawaited(player.stop());
+    _notify();
+  }
+
+  /// Toutes les 0,5 s, comme [_correctDrift].
+  Future<void> _followYoutube() async {
+    try {
+      await youtube.tick();
+    } catch (e) {
+      Diag.log('Synchro YouTube : correction impossible (${e.runtimeType})');
+    }
   }
 
   /// Ouvre le média du salon. Les ouvertures sont faites UNE À LA FOIS : si on
@@ -173,7 +205,8 @@ extension RoomPlayback on RoomController {
         _openAgain = false;
         _openFailed = false;
         timedOut = false;
-        final m = current!;
+        final m = current;
+        if (m == null) break; // YouTube lancé entre-temps
         Diag.log('Ouverture : ${m.title} (${usingRelay ? 'relais' : 'direct'}, ${isHost ? 'hôte' : 'invité'})');
         try {
           final start = _expected();
@@ -193,6 +226,7 @@ extension RoomPlayback on RoomController {
           while (player.state.duration == Duration.zero &&
               !_openAgain &&
               !_openFailed &&
+              current != null &&
               DateTime.now().isBefore(deadline)) {
             await Future<void>.delayed(const Duration(milliseconds: 100));
           }
@@ -206,6 +240,10 @@ extension RoomPlayback on RoomController {
     } finally {
       _openRunning = false;
       _opening = false;
+    }
+    if (current == null) {
+      unawaited(player.stop());
+      return;
     }
     _notify();
     // Lien mort (rien au bout de 25 s) : on n'insiste pas.
