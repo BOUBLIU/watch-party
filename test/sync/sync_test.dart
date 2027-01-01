@@ -43,6 +43,15 @@ void main() {
     expect(() => bad.connect(name: 'X'), throwsA(isA<WebSocketException>()));
   });
 
+  test('quitter juste après être entré : aucune mesure d\'horloge sur la connexion fermée', () async {
+    // Les mesures rapides du départ (pendant 600 ms) écrivaient sur la connexion
+    // fermée : erreur « StreamSink is closed » non rattrapée.
+    final c = client();
+    await c.connect(name: 'Léa');
+    await c.close();
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+  });
+
   test('deux personnes : chargement, lecture, pause, avance et chat', () async {
     final host = client();
     final guest = client();

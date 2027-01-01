@@ -15,6 +15,13 @@ class SyncClient {
 
   WebSocket? _socket;
   Timer? _pingTimer;
+
+  /// Mesures d'horloge rapides du départ : annulées à la fermeture.
+  final _startPings = <Timer>[];
+
+  /// Fermeture demandée : plus rien n'est envoyé, même si la connexion
+  /// n'a pas encore fini de se fermer.
+  var _closing = false;
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _closed = Completer<void>();
 
@@ -61,7 +68,7 @@ class SyncClient {
     send({'type': 'hello', 'protocol': protocolVersion, 'name': name, 'host': isHost, 'userId': ?userId});
     // Quelques mesures rapides au départ, puis une toutes les 5 s.
     for (var i = 0; i < 5; i++) {
-      Future.delayed(Duration(milliseconds: 150 * i), _ping);
+      _startPings.add(Timer(Duration(milliseconds: 150 * i), _ping));
     }
     _pingTimer = Timer.periodic(const Duration(seconds: 5), (_) => _ping());
   }
@@ -85,16 +92,23 @@ class SyncClient {
 
   void send(Map<String, dynamic> msg) {
     final s = _socket;
-    if (s != null && s.readyState == WebSocket.open) s.add(jsonEncode(msg));
+    if (s != null && !_closing && s.readyState == WebSocket.open) s.add(jsonEncode(msg));
   }
 
   void _finish() {
     _pingTimer?.cancel();
+    for (final t in _startPings) {
+      t.cancel();
+    }
     if (!_closed.isCompleted) _closed.complete();
   }
 
   Future<void> close() async {
+    _closing = true;
     _pingTimer?.cancel();
+    for (final t in _startPings) {
+      t.cancel();
+    }
     await _socket?.close();
     _finish();
     await _messages.close();
